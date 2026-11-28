@@ -931,6 +931,14 @@
    "cost": 100000.0,
    "signal_week": "2026-11-13"
   },
+  "IEX": {
+   "id": "IEX-2026-11-13",
+   "entry_date": "2026-11-16",
+   "entry_px": 117.0,
+   "units": 853.1651574175032,
+   "cost": 100000.0,
+   "signal_week": "2026-11-13"
+  },
   "HAVELLS": {
    "id": "HAVELLS-2026-11-13",
    "entry_date": "2026-11-16",
@@ -1117,7 +1125,6 @@
    "green": 64.9,
    "red": 58.7,
    "roc63_pct": 23.0,
-   "nifty_ok": "Y",
    "origin": "live"
   },
   {
@@ -1128,7 +1135,6 @@
    "green": 55.9,
    "red": 52.7,
    "roc63_pct": 2.1,
-   "nifty_ok": "Y",
    "origin": "live"
   },
   {
@@ -1139,7 +1145,6 @@
    "green": 52.3,
    "red": 48.6,
    "roc63_pct": 0.6,
-   "nifty_ok": "Y",
    "origin": "live"
   },
   {
@@ -1150,7 +1155,6 @@
    "green": 50.2,
    "red": 49.7,
    "roc63_pct": -4.6,
-   "nifty_ok": "Y",
    "origin": "live"
   },
   {
@@ -1161,7 +1165,6 @@
    "green": 48.1,
    "red": 35.7,
    "roc63_pct": -5.9,
-   "nifty_ok": "Y",
    "origin": "live"
   },
   {
@@ -1172,7 +1175,6 @@
    "green": 49.9,
    "red": 45.8,
    "roc63_pct": -6.5,
-   "nifty_ok": "Y",
    "origin": "live"
   },
   {
@@ -1183,7 +1185,6 @@
    "green": 47.6,
    "red": 40.5,
    "roc63_pct": -8.2,
-   "nifty_ok": "Y",
    "origin": "live"
   },
   {
@@ -1194,7 +1195,6 @@
    "green": 47.3,
    "red": 44.2,
    "roc63_pct": -8.5,
-   "nifty_ok": "Y",
    "origin": "live"
   },
   {
@@ -1205,7 +1205,6 @@
    "green": 45.7,
    "red": 34.7,
    "roc63_pct": -10.0,
-   "nifty_ok": "Y",
    "origin": "live"
   }
  ],
@@ -1220,6 +1219,7 @@
    "roc63_pct": -0.2,
    "entry_px": 1416.9,
    "entry_date": "2026-11-09",
+   "origin": "backtest seed",
    "ret_pct": -6.3
   },
   {
@@ -1232,6 +1232,7 @@
    "roc63_pct": -2.5,
    "entry_px": 383.75,
    "entry_date": "2026-11-09",
+   "origin": "backtest seed",
    "ret_pct": -1.6
   },
   {
@@ -1244,6 +1245,7 @@
    "roc63_pct": -13.3,
    "entry_px": 176.93,
    "entry_date": "2026-11-09",
+   "origin": "backtest seed",
    "ret_pct": -14.4
   },
   {
@@ -1256,6 +1258,7 @@
    "roc63_pct": -10.1,
    "entry_px": 2136.0,
    "entry_date": "2026-11-09",
+   "origin": "backtest seed",
    "ret_pct": -6.1
   },
   {
@@ -1268,6 +1271,7 @@
    "roc63_pct": -11.6,
    "entry_px": 526.75,
    "entry_date": "2026-11-09",
+   "origin": "backtest seed",
    "ret_pct": -7.9
   },
   {
@@ -1280,6 +1284,7 @@
    "roc63_pct": -16.1,
    "entry_px": 1449.9,
    "entry_date": "2026-11-09",
+   "origin": "backtest seed",
    "ret_pct": -7.8
   },
   {
@@ -1292,6 +1297,7 @@
    "roc63_pct": -29.4,
    "entry_px": 2269.0,
    "entry_date": "2026-11-16",
+   "origin": "backtest seed",
    "ret_pct": -33.5
   },
   {
@@ -1304,6 +1310,7 @@
    "roc63_pct": -3.9,
    "entry_px": 173.0,
    "entry_date": "2026-11-16",
+   "origin": "backtest seed",
    "ret_pct": -3.7
   },
   {
@@ -1316,6 +1323,7 @@
    "roc63_pct": -3.7,
    "entry_px": 83.65,
    "entry_date": "2026-11-16",
+   "origin": "backtest seed",
    "ret_pct": -1.7
   },
   {
@@ -1328,6 +1336,7 @@
    "roc63_pct": -18.9,
    "entry_px": 980.0,
    "entry_date": "2026-11-16",
+   "origin": "backtest seed",
    "ret_pct": -5.8
   },
   {
@@ -1340,6 +1349,7 @@
    "roc63_pct": -6.7,
    "entry_px": 402.9,
    "entry_date": "2026-11-23",
+   "origin": "backtest seed",
    "ret_pct": -4.4
   },
   {
@@ -1352,6 +1362,7 @@
    "roc63_pct": -13.2,
    "entry_px": 223.55,
    "entry_date": "2026-11-23",
+   "origin": "backtest seed",
    "ret_pct": -5.6
   },
   {
@@ -1364,6 +1375,7 @@
    "roc63_pct": -11.0,
    "entry_px": 1328.0,
    "entry_date": "2026-11-23",
+   "origin": "backtest seed",
    "ret_pct": -0.8
   }
  ],
@@ -4673,7 +4685,7 @@
   {
    "id": "IEX-2026-11-13",
    "sym": "IEX",
-   "status": "CLOSED",
+   "status": "OPEN",
    "origin": "backtest seed",
    "nifty_ok": "Y",
    "buy_signal_week": "2026-11-13",
@@ -4683,18 +4695,18 @@
    "entry_date": "2026-11-16",
    "entry_px": 117.0,
    "nifty_entry": 25291.1,
-   "last_px": 113.5,
-   "ret_pct": -2.99,
-   "net_ret_pct": -3.34,
-   "nifty_ret_pct": 0.23,
-   "vs_nifty_pct": -3.57,
-   "pnl": -3340.0,
-   "weeks_held": 1,
-   "sell_signal_week": "2026-11-20",
-   "sell_signal_close": 113.15,
-   "sell_rsi": 49.8,
-   "exit_date": "2026-11-23",
-   "exit_px": 113.5
+   "last_px": 117.0,
+   "ret_pct": 0.0,
+   "net_ret_pct": null,
+   "nifty_ret_pct": 1.25,
+   "vs_nifty_pct": null,
+   "pnl": -180.0,
+   "weeks_held": 2,
+   "sell_signal_week": null,
+   "sell_signal_close": null,
+   "sell_rsi": null,
+   "exit_date": null,
+   "exit_px": null
   },
   {
    "id": "HAVELLS-2026-11-13",
@@ -4883,7 +4895,6 @@
    "sym": "MAXHEALTH",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 1081.0,
    "buy_rsi": 64.2,
@@ -4909,7 +4920,6 @@
    "sym": "SAGILITY",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 45.25,
    "buy_rsi": 57.6,
@@ -4935,7 +4945,6 @@
    "sym": "RBLBANK",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 398.3,
    "buy_rsi": 56.9,
@@ -4961,7 +4970,6 @@
    "sym": "POWERGRID",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 269.0,
    "buy_rsi": 56.2,
@@ -4987,7 +4995,6 @@
    "sym": "BPCL",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 314.1,
    "buy_rsi": 55.1,
@@ -5013,7 +5020,6 @@
    "sym": "IDFCFIRSTB",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 87.26,
    "buy_rsi": 65.5,
@@ -5039,7 +5045,6 @@
    "sym": "PNBHOUSING",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 1191.3,
    "buy_rsi": 63.6,
@@ -5065,7 +5070,6 @@
    "sym": "VOLTAS",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 1235.0,
    "buy_rsi": 61.0,
@@ -5091,7 +5095,6 @@
    "sym": "GODREJCP",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 919.5,
    "buy_rsi": 55.0,
@@ -5117,7 +5120,6 @@
    "sym": "LICI",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 410.7,
    "buy_rsi": 56.2,
@@ -5143,7 +5145,6 @@
    "sym": "DABUR",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 393.1,
    "buy_rsi": 53.4,
@@ -5169,7 +5170,6 @@
    "sym": "INDUSINDBK",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 1003.0,
    "buy_rsi": 64.7,
@@ -5195,7 +5195,6 @@
    "sym": "AMBUJACEM",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 400.0,
    "buy_rsi": 54.9,
@@ -5221,7 +5220,6 @@
    "sym": "PIDILITIND",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 1620.0,
    "buy_rsi": 60.5,
@@ -5247,7 +5245,6 @@
    "sym": "SRF",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 2514.8,
    "buy_rsi": 50.5,
@@ -5273,7 +5270,6 @@
    "sym": "GRASIM",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 3103.7,
    "buy_rsi": 51.6,
@@ -5299,7 +5295,6 @@
    "sym": "MFSL",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 1435.1,
    "buy_rsi": 52.4,
@@ -5325,7 +5320,6 @@
    "sym": "CROMPTON",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 223.4,
    "buy_rsi": 50.3,
@@ -5351,7 +5345,6 @@
    "sym": "NESTLEIND",
    "status": "OPEN",
    "origin": "backtest seed",
-   "nifty_ok": "Y",
    "buy_signal_week": "2026-11-20",
    "buy_signal_close": 1325.0,
    "buy_rsi": 50.3,
@@ -5375,7 +5368,7 @@
  ],
  "signals": [
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "ADANIGREEN",
@@ -5387,7 +5380,7 @@
    "note": "bought 2026-11-09 at 1416.9, -6.3% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "INDUSTOWER",
@@ -5399,7 +5392,7 @@
    "note": "bought 2026-11-09 at 383.75, -1.6% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "ASHOKLEY",
@@ -5411,7 +5404,7 @@
    "note": "bought 2026-11-09 at 176.93, -14.4% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "HYUNDAI",
@@ -5423,7 +5416,7 @@
    "note": "bought 2026-11-09 at 2136.0, -6.1% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "JSWENERGY",
@@ -5435,7 +5428,7 @@
    "note": "bought 2026-11-09 at 526.75, -7.9% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "ADANIENSOL",
@@ -5447,7 +5440,7 @@
    "note": "bought 2026-11-09 at 1449.9, -7.8% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "APLAPOLLO",
@@ -5459,7 +5452,7 @@
    "note": "bought 2026-11-16 at 2269.0, -33.5% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "BANDHANBNK",
@@ -5471,7 +5464,7 @@
    "note": "bought 2026-11-16 at 173.0, -3.7% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "IRFC",
@@ -5483,7 +5476,7 @@
    "note": "bought 2026-11-16 at 83.65, -1.7% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "SHRIRAMFIN",
@@ -5495,7 +5488,7 @@
    "note": "bought 2026-11-16 at 980.0, -5.8% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "AMBUJACEM",
@@ -5507,7 +5500,7 @@
    "note": "bought 2026-11-23 at 402.9, -4.4% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "CROMPTON",
@@ -5519,7 +5512,7 @@
    "note": "bought 2026-11-23 at 223.55, -5.6% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "NESTLEIND",
@@ -5531,7 +5524,7 @@
    "note": "bought 2026-11-23 at 1328.0, -0.8% to this close"
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "ACUTAAS",
@@ -5543,7 +5536,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "TORNTPHARM",
@@ -5555,7 +5548,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "INFY",
@@ -5567,7 +5560,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "LTM",
@@ -5579,7 +5572,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "BRITANNIA",
@@ -5591,7 +5584,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "POWERINDIA",
@@ -5603,7 +5596,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "ICICILIFE",
@@ -5615,7 +5608,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "ENRIN",
@@ -5627,7 +5620,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "FORTIS",
@@ -5639,7 +5632,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "COFORGE",
@@ -5651,7 +5644,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "ZYDUSLIFE",
@@ -5663,7 +5656,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "BOSCHLTD",
@@ -5675,7 +5668,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "AUROPHARMA",
@@ -5687,7 +5680,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "NYKAA",
@@ -5699,7 +5692,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "CUB",
@@ -5711,7 +5704,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "BHEL",
@@ -5723,7 +5716,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "MOTHERSON",
@@ -5738,13 +5731,11 @@
  "weekly": [
   {
    "week": "2026-11-27",
-   "alert_time": "2026-11-28 18:38",
+   "alert_time": "2026-11-28 19:30",
    "nifty": 25607.2,
-   "nifty_50dma": 23660.17,
-   "nifty_filter": "ON",
    "buy_signals": 9,
    "sell_signals": 13,
-   "open_signals": 138,
+   "open_signals": 139,
    "open_live": 0,
    "invested": 0.0,
    "unrealised": 0.0,
@@ -5754,10 +5745,7 @@
    "win_rate_pct": null,
    "avg_net_pct": null,
    "avg_vs_nifty_pct": null,
-   "avg_open_pct": null,
-   "rule_closed": 0,
-   "rule_win_rate_pct": null,
-   "rule_avg_net_pct": null
+   "avg_open_pct": null
   }
  ],
  "fno_list": [
