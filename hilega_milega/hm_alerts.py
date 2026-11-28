@@ -8,8 +8,7 @@ Indicator (weekly candles, Friday close):  RSI(9) of weekly closes,
 Rule (weekly "B2" rule from the 2016-2026 backtest), EVERY signal, no 15-stock cap:
   BUY   first week RSI is above 50 AND above both green and red (it was not the week before),
         stock is in today's NSE F&O list, 20-day average turnover above Rs 5 crore.
-        Every such stock is alerted and tracked. NIFTY above/below its 50-day average is shown
-        and recorded (the backtest only bought when above), so both can be compared later.
+        Every such stock is alerted and tracked. No NIFTY filter (removed at the user's request).
   SELL  an open signal's weekly RSI closes below 50.
   Both are acted on at the next trading day's open (normally Monday).
   Performance is per signal: net return after 0.18% a side, the same period's NIFTY return,
@@ -246,12 +245,12 @@ def r2(x, n=2):
     return None if x is None or (isinstance(x, float) and np.isnan(x)) else round(float(x), n)
 
 
-def perf(trades, flt=None):
+def perf(trades):
     """Per-signal numbers for LIVE signals (closed: net return; open: return so far).
     Signals carried in from the backtest seed get alerts but are left out of these numbers."""
     trades = [t for t in trades if t.get("origin", "live") == "live"]
-    closed = [t for t in trades if t["status"] == "CLOSED" and (flt is None or t.get("nifty_ok") == flt)]
-    opn = [t for t in trades if t["status"] == "OPEN" and (flt is None or t.get("nifty_ok") == flt)]
+    closed = [t for t in trades if t["status"] == "CLOSED"]
+    opn = [t for t in trades if t["status"] == "OPEN"]
     nets = [t["net_ret_pct"] for t in closed if t.get("net_ret_pct") is not None]
     alpha = [t["vs_nifty_pct"] for t in closed if t.get("vs_nifty_pct") is not None]
     return {"closed": len(closed), "open": len(opn),
@@ -327,7 +326,7 @@ def process_week(st, W, wend, fno, now_str):
         st["positions"][o["sym"]] = {"id": tid, "entry_date": d2s(day), "entry_px": px,
                                      "units": per / (px * (1 + COST)), "cost": per, "signal_week": o["signal_week"]}
         st["trades"].append({"id": tid, "sym": o["sym"], "status": "OPEN", "origin": o.get("origin", "live"),
-                             "nifty_ok": o.get("nifty_ok", "Y"), "buy_signal_week": o["signal_week"],
+                             "buy_signal_week": o["signal_week"],
                              "buy_signal_close": o["close"], "buy_rsi": o["rsi"], "roc63_pct": o["roc63_pct"],
                              "entry_date": d2s(day), "entry_px": r2(px), "nifty_entry": r2(W.nifty_on(day)),
                              "last_px": r2(px), "ret_pct": 0.0, "net_ret_pct": None, "nifty_ret_pct": None,
@@ -337,7 +336,7 @@ def process_week(st, W, wend, fno, now_str):
     st["pending_buys"], st["pending_sells"] = [], []
 
     # 2) mark every open signal at this week's close
-    nifty, n50 = float(W.nifty.loc[wend]), float(W.nifty50.loc[wend])
+    nifty = float(W.nifty.loc[wend])
     for s, p in st["positions"].items():
         c = W.close_at(wend, s) or p["entry_px"]
         t = trade(p["id"])
@@ -347,7 +346,6 @@ def process_week(st, W, wend, fno, now_str):
                      nifty_ret_pct=r2((nifty / t["nifty_entry"] - 1) * 100) if t.get("nifty_entry") else None)
     if st["start_week"] is None:
         st["start_week"] = wkey
-    market_ok = bool(nifty > n50)
 
     def facts(s):
         return {"sym": s, "signal_week": wkey, "close": r2(W.Cw[s].loc[wend]), "rsi": r2(W.R[s].loc[wend], 1),
@@ -361,7 +359,7 @@ def process_week(st, W, wend, fno, now_str):
             continue
         if W.R[s].loc[wend] < 50:
             f = facts(s)
-            f.update(entry_px=r2(p["entry_px"]), entry_date=p["entry_date"],
+            f.update(entry_px=r2(p["entry_px"]), entry_date=p["entry_date"], origin=(trade(p["id"]) or {}).get("origin", "live"),
                      ret_pct=r2((W.Cw[s].loc[wend] / p["entry_px"] - 1) * 100, 1))
             st["pending_sells"].append(f)
             events["sells"].append(f)
@@ -381,9 +379,7 @@ def process_week(st, W, wend, fno, now_str):
         if s in st["positions"] or s not in W.buy:
             continue
         if bool(W.buy[s].loc[wend]) and bool(W.liquid[s].loc[wend]):
-            f = facts(s)
-            f["nifty_ok"] = "Y" if market_ok else "N"
-            events["buys"].append(f)
+            events["buys"].append(facts(s))
     events["buys"].sort(key=lambda f: -(f["roc63_pct"] if f["roc63_pct"] is not None else -1e9))
     st["pending_buys"] = [dict(f, origin="live") for f in events["buys"]]
 
@@ -393,103 +389,99 @@ def process_week(st, W, wend, fno, now_str):
             note = ""
             if kind == "SELL" and f.get("ret_pct") is not None:
                 note = f"bought {f['entry_date']} at {f['entry_px']}, {f['ret_pct']:+.1f}% to this close"
-            elif kind == "BUY" and f.get("nifty_ok") == "N":
-                note = "NIFTY below its 50-day average (the backtest skipped these)"
             st["signals"].append({"alert_time": now_str, "signal_week": wkey, "signal": kind, "sym": f["sym"],
                                   "close": f["close"], "rsi": f["rsi"], "green": f["green"], "red": f["red"],
                                   "roc63_pct": f["roc63_pct"], "note": note})
-    a, y = perf(st["trades"]), perf(st["trades"], "Y")
-    st["weekly"].append({"week": wkey, "alert_time": now_str, "nifty": r2(nifty), "nifty_50dma": r2(n50),
-                         "nifty_filter": "ON" if market_ok else "OFF", "buy_signals": len(events["buys"]),
+    a = perf(st["trades"])
+    st["weekly"].append({"week": wkey, "alert_time": now_str, "nifty": r2(nifty), "buy_signals": len(events["buys"]),
                          "sell_signals": len(events["sells"]), "open_signals": len(st["positions"]),
                          "open_live": a["open"], "invested": r2(a["open"] * per, 0), "unrealised": a["unrealised"],
                          "realised": a["realised"], "total_pnl": r2((a["unrealised"] or 0) + (a["realised"] or 0), 0),
                          "closed": a["closed"], "win_rate_pct": a["win_rate_pct"], "avg_net_pct": a["avg_net_pct"],
-                         "avg_vs_nifty_pct": a["avg_vs_nifty_pct"], "avg_open_pct": a["avg_open_pct"],
-                         "rule_closed": y["closed"], "rule_win_rate_pct": y["win_rate_pct"], "rule_avg_net_pct": y["avg_net_pct"]})
-    events.update(market_ok=market_ok, nifty=nifty, n50=n50)
+                         "avg_vs_nifty_pct": a["avg_vs_nifty_pct"], "avg_open_pct": a["avg_open_pct"]})
+    events.update(nifty=nifty)
     st["last_week"] = wkey
     return events
 
 
 # ------------------------------------------------------------------ the message
-def fmt_day(s):
-    return pd.Timestamp(s).strftime("%a %d %b %Y")
+TOP_PICKS = int(os.environ.get("HM_TOP_PICKS", "5"))
 
 
 def message(st, ev, W, wend, fno_src):
-    L = [f"📈 Hilega-Milega weekly · week ending {fmt_day(ev['week'])}",
-         f"NIFTY {ev['nifty']:,.0f} vs 50-day avg {ev['n50']:,.0f}: "
-         + ("above (backtest rule takes buys)" if ev["market_ok"] else "BELOW (the backtest skipped buys in such weeks)"),
-         "Alerts only, no orders placed. Every signal, no cap. Act at the next open (normally Monday).", ""]
-    if ev["sells"]:
-        L.append(f"🔴 SELL {len(ev['sells'])} · weekly RSI closed below 50")
-        for f in ev["sells"]:
-            L.append(f"• {f['sym']}  close {f['close']:,} · RSI {f['rsi']} · bought {pd.Timestamp(f['entry_date']).strftime('%d %b %y')} "
-                     f"@ {f['entry_px']:,} · {f['ret_pct']:+.1f}%")
-        L.append("")
-    if ev["buys"]:
-        L.append(f"🟢 BUY {len(ev['buys'])} · RSI above 50 and above green & red (biggest 3-month gain first)"
-                 + ("" if ev["market_ok"] else " ⚠️ NIFTY below 50-DMA"))
-        for f in ev["buys"]:
-            L.append(f"• {f['sym']}  close {f['close']:,} · RSI {f['rsi']} (green {f['green']}, red {f['red']}) · 3M {f['roc63_pct']:+.1f}%")
-        L.append("")
-    if not (ev["sells"] or ev["buys"]):
-        L.append("No new buy or sell signal this week.")
-        L.append("")
-    sells = {f["sym"] for f in ev["sells"]}
-    held = sorted((s for s in st["positions"] if s not in sells), key=lambda s: st["positions"][s]["entry_date"])
-    txt, watch = [], []
-    for s in held:
-        p = st["positions"][s]
-        c = W.close_at(wend, s) or p["entry_px"]
-        txt.append(f"{s} {(c / p['entry_px'] - 1) * 100:+.1f}%")
-        try:
-            if W.R[s].loc[wend] < W.E[s].loc[wend] and W.R[s].loc[wend] < W.W[s].loc[wend]:
-                watch.append(s)
-        except KeyError:
-            pass
-    L.append(f"📋 Open buy signals: {len(held) + len(ev['buys'])} ({len(held)} earlier + {len(ev['buys'])} new)")
-    if txt:
-        L.append("  " + " · ".join(txt))
-    if watch:
-        L.append("Weakening (RSI under both lines, still above 50): " + ", ".join(watch))
-    wk = st["weekly"][-1]
+    """Short, action-first alert. Full lists live in the sheet (HM_Trades / HM_Signals)."""
+    per = st.get("per_signal", PER_SIGNAL)
+    L = [f"📈 Hilega-Milega weekly · week ending {pd.Timestamp(ev['week']).strftime('%a %d %b %Y')}"]
     L.append("")
-    L.append(f"Live tracking (signals from {fmt_day(st['start_week'])} on, ₹{st.get('per_signal', PER_SIGNAL):,.0f} each): "
-             f"{wk['open_live']} open, P&L ₹{wk['unrealised']:,.0f} · {wk['closed']} closed, booked ₹{wk['realised']:,.0f}"
-             + (f", win rate {wk['win_rate_pct']}%, avg net {wk['avg_net_pct']:+.2f}%, vs NIFTY {wk['avg_vs_nifty_pct']:+.2f}%"
-                if wk["closed"] else ""))
-    L.append(f"F&O list: {fno_src}")
+
+    live_sells = [f for f in ev["sells"] if f.get("origin", "live") == "live"]
+    buys = ev["buys"]
+    top = [f for f in buys if (f["roc63_pct"] or 0) > 0][:TOP_PICKS]
+    rest = [f for f in buys if f not in top]
+    if not (live_sells or buys):
+        L.append("Nothing to do this week.")
+    else:
+        L.append("▶️ TO DO AT MONDAY'S OPEN")
+    if live_sells:
+        L.append(f"🔴 SELL {len(live_sells)} (weekly RSI closed below 50)")
+        for f in live_sells:
+            L.append(f"• {f['sym']}: bought {pd.Timestamp(f['entry_date']).strftime('%d %b')} @ {f['entry_px']:,} → "
+                     f"now {f['close']:,} ({f['ret_pct']:+.1f}%)")
+        L.append("")
+    if top:
+        L.append(f"🟢 BUY, top {len(top)} by 3-month gain (₹ equal amount each)")
+        for i, f in enumerate(top, 1):
+            L.append(f"{i}. {f['sym']}  {f['close']:,}  · 3M {f['roc63_pct']:+.1f}%")
+        L.append("")
+    if rest:
+        head = "Other buy signals (weaker 3-month trend, optional)" if top else "BUY signals (3-month trend negative)"
+        L.append(f"{head}: " + ", ".join(f"{f['sym']} {f['roc63_pct']:+.0f}%" for f in rest))
+        L.append("")
+
+    live_open = [s for s, p in st["positions"].items()
+                 if next((t for t in st["trades"] if t["id"] == p["id"]), {}).get("origin", "live") == "live"]
+    weak = [f["sym"] for f in ev["weak"] if f["sym"] in live_open]
+    if weak:
+        L.append("👀 Weakening, no action yet (RSI under both lines, still above 50): " + ", ".join(weak))
+    wk = st["weekly"][-1]
+    line = f"📊 Alerts so far: {wk['open_live']} open (₹{wk['unrealised']:,.0f} on ₹{per / 1e5:g}L each)"
+    if wk["closed"]:
+        line += (f" · {wk['closed']} closed, {wk['win_rate_pct']}% won, avg {wk['avg_net_pct']:+.1f}% net "
+                 f"({wk['avg_vs_nifty_pct']:+.1f}% vs NIFTY), booked ₹{wk['realised']:,.0f}")
+    L.append(line)
+    L.append("Full lists: Google Sheet tabs HM_Trades and HM_Signals, and the dashboard.")
+    notes = []
+    if not fno_src.startswith("NSE"):
+        notes.append(fno_src)
     if ev["revised"]:
-        L.append("Last week's signal no longer shows on corrected (split-adjusted) prices, not acted on: "
-                 + ", ".join(ev["revised"]))
+        notes.append("not acted on (signal gone after split adjustment): " + ", ".join(ev["revised"]))
     if ev["missing"]:
-        L.append("⚠️ No price data for: " + ", ".join(sorted(set(ev["missing"]))))
+        notes.append("⚠️ no price data: " + ", ".join(sorted(set(ev["missing"]))))
+    if notes:
+        L.append("Note: " + " · ".join(notes))
     return "\n".join(L)
 
 
 # ------------------------------------------------------------------ Google Sheet
 TABS = {
-    "HM_Trades": ["Trade id", "Symbol", "Status", "Source", "NIFTY above 50-DMA at signal", "Buy signal week",
+    "HM_Trades": ["Trade id", "Symbol", "Status", "Source", "Buy signal week",
                   "Buy signal close", "Buy RSI", "3M gain % at signal", "Entry date (next open)", "Entry price",
                   "Sell signal week", "Sell signal close", "Sell RSI", "Exit date (next open)", "Exit price", "Last price",
                   "Return %", "Net return % (after 0.18%/side)", "NIFTY same period %", "Net vs NIFTY %",
                   "P&L ₹ per signal", "Weeks held"],
     "HM_Signals": ["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)", "Green EMA3",
                    "Red WMA21", "3M gain %", "Note"],
-    "HM_Weekly": ["Week ending", "Alert time (IST)", "NIFTY", "NIFTY 50-DMA", "NIFTY filter", "Buy signals",
+    "HM_Weekly": ["Week ending", "Alert time (IST)", "NIFTY", "Buy signals",
                   "Sell signals", "Open signals (all)", "Open live signals", "Invested ₹ (live)", "Open P&L ₹ (live)",
-                  "Booked P&L ₹ (live)", "Total P&L ₹ (live)", "Closed live signals", "Win rate %", "Avg net return %", "Avg net vs NIFTY %", "Avg open return %",
-                  "Closed (filter on)", "Win rate % (filter on)", "Avg net % (filter on)"],
+                  "Booked P&L ₹ (live)", "Total P&L ₹ (live)", "Closed live signals", "Win rate %", "Avg net return %", "Avg net vs NIFTY %", "Avg open return %"],
 }
-T_KEYS = ["id", "sym", "status", "origin", "nifty_ok", "buy_signal_week", "buy_signal_close", "buy_rsi", "roc63_pct",
+T_KEYS = ["id", "sym", "status", "origin", "buy_signal_week", "buy_signal_close", "buy_rsi", "roc63_pct",
           "entry_date", "entry_px", "sell_signal_week", "sell_signal_close", "sell_rsi", "exit_date", "exit_px", "last_px",
           "ret_pct", "net_ret_pct", "nifty_ret_pct", "vs_nifty_pct", "pnl", "weeks_held"]
 S_KEYS = ["alert_time", "signal_week", "signal", "sym", "close", "rsi", "green", "red", "roc63_pct", "note"]
-W_KEYS = ["week", "alert_time", "nifty", "nifty_50dma", "nifty_filter", "buy_signals", "sell_signals", "open_signals",
+W_KEYS = ["week", "alert_time", "nifty", "buy_signals", "sell_signals", "open_signals",
           "open_live", "invested", "unrealised", "realised", "total_pnl", "closed", "win_rate_pct", "avg_net_pct", "avg_vs_nifty_pct",
-          "avg_open_pct", "rule_closed", "rule_win_rate_pct", "rule_avg_net_pct"]
+          "avg_open_pct"]
 
 
 def sheet_rows(st):
@@ -499,7 +491,7 @@ def sheet_rows(st):
     open_t = [t for t in trades if t["status"] == "OPEN"]
     closed_t = sorted([t for t in trades if t["status"] != "OPEN"], key=lambda t: t["exit_date"] or "", reverse=True)
     pend = [{"id": "", "sym": o["sym"], "status": "BUY AT NEXT OPEN", "origin": o.get("origin", "live"),
-             "nifty_ok": o.get("nifty_ok"), "buy_signal_week": o["signal_week"],
+             "buy_signal_week": o["signal_week"],
              "buy_signal_close": o["close"], "buy_rsi": o["rsi"], "roc63_pct": o["roc63_pct"]} for o in st["pending_buys"]]
     open_rows = []
     for t in open_t:
@@ -573,7 +565,8 @@ def main():
         st["prev"] = prev
         msg = message(st, ev, W, w, fno_src)
         log("\n" + msg + "\n")
-        sent.append((msg, bool(ev["buys"] or ev["sells"])))
+        loud = any(f.get("origin", "live") == "live" for f in ev["sells"]) or bool(ev["buys"])
+        sent.append((msg, loud))
     st["fno_list"], st["fno_list_date"] = (fno, now.strftime("%Y-%m-%d")) if fno_src.startswith("NSE") else (st["fno_list"], st["fno_list_date"])
     if dry:
         log("HM_DRY_RUN: no Telegram, no sheet, state not saved")

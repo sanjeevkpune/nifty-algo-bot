@@ -246,7 +246,7 @@ def build(raw, errors):
     last_w = hm_w[0] if hm_w else {}
     hm_curve = sorted(({"date": str(r.get("week_ending")), "total": r.get("total_p_l_live"), "booked": r.get("booked_p_l_live")}
                        for r in hm_w if isinstance(r.get("total_p_l_live"), float)), key=lambda r: r["date"])
-    hm = {"summary": {"week": str(last_w.get("week_ending") or ""), "nifty_filter": last_w.get("nifty_filter"),
+    hm = {"summary": {"week": str(last_w.get("week_ending") or ""),
                       "open_all": last_w.get("open_signals_all"), "open_live": last_w.get("open_live_signals"),
                       "closed_live": last_w.get("closed_live_signals"), "win_rate": last_w.get("win_rate"),
                       "avg_net": last_w.get("avg_net_return"), "vs_nifty": last_w.get("avg_net_vs_nifty"),
@@ -284,18 +284,18 @@ def demo_raw():
         "v3_legs": [["Date", "Session", "Symbol", "Leg_PnL", "Paper"], ["2026-11-23", "AFTERNOON_ATM", "SAMPLE", "-100", "TRUE"]],
         "adaptive_log": [["Date", "Timestamp", "Strategy_Version", "Session_Status", "Net_PnL"],
                          ["2026-11-24", "15:20:00", "SAMPLE LIVE", "TRADED", "500"]],
-        "hm_trades": [["Trade id", "Symbol", "Status", "Source", "NIFTY above 50-DMA at signal", "Buy signal week",
+        "hm_trades": [["Trade id", "Symbol", "Status", "Source", "Buy signal week",
                        "Entry date (next open)", "Entry price", "Last price", "Return %", "Net return % (after 0.18%/side)",
                        "NIFTY same period %", "Net vs NIFTY %", "P&L ₹ per signal", "Weeks held"],
-                      ["", "SAMPLE2", "BUY AT NEXT OPEN", "live", "Y", "2026-11-27", "", "", "", "", "", "", "", "", ""],
-                      ["SAMPLE1-2026-11-06", "SAMPLE1", "OPEN", "backtest seed", "Y", "2026-11-06", "2026-11-09", "100", "104",
+                      ["", "SAMPLE2", "BUY AT NEXT OPEN", "live", "2026-11-27", "", "", "", "", "", "", "", "", ""],
+                      ["SAMPLE1-2026-11-06", "SAMPLE1", "OPEN", "backtest seed", "2026-11-06", "2026-11-09", "100", "104",
                        "4", "", "1.2", "", "3800", "3"]],
         "hm_signals": [["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)"],
                        ["2026-11-27 16:45", "2026-11-27", "BUY", "SAMPLE2", "250", "61.2"]],
-        "hm_weekly": [["Week ending", "NIFTY filter", "Buy signals", "Sell signals", "Open signals (all)", "Open live signals",
+        "hm_weekly": [["Week ending", "Buy signals", "Sell signals", "Open signals (all)", "Open live signals",
                        "Open P&L ₹ (live)", "Booked P&L ₹ (live)", "Total P&L ₹ (live)", "Closed live signals"],
-                      ["2026-12-04", "ON", "9", "3", "140", "9", "12000", "0", "12000", "0"],
-                      ["2026-11-27", "ON", "8", "12", "138", "0", "0", "0", "0", "0"]],
+                      ["2026-12-04", "9", "3", "140", "9", "12000", "0", "12000", "0"],
+                      ["2026-11-27", "8", "12", "138", "0", "0", "0", "0", "0"]],
     }
 
 
