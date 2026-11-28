@@ -34,6 +34,8 @@ th{color:var(--muted);font-weight:600}td.n,th.n{text-align:right}
 .tip{position:absolute;pointer-events:none;background:var(--tip);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .err{color:var(--bad);font-size:12px}
 a{color:var(--accent)}
+th button.sort{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit;white-space:nowrap}
+th button.sort:hover{color:var(--fg);text-decoration:underline}th button.sort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -41,7 +43,7 @@ a{color:var(--accent)}
   <header>
     <h1>Strategy Desk</h1>
     <p>Across the four bots the running P&amp;L is <b id="total">…</b>. <span class="muted">Updated <span id="updated">…</span> · refreshes every minute.</span></p>
-    <p class="muted">The option bots write to the sheet at the end of each day; the ETF bot writes at about 3:10 pm.</p>
+    <p class="muted">The option bots write to the sheet at the end of each day; the ETF bot writes at about 3:10 pm. Click any column header to sort a table (click again to reverse, a third time for the original order).</p>
     <p class="err" id="errors" hidden></p>
   </header>
   <nav class="tabs" id="tabs">
@@ -138,15 +140,35 @@ function cards(id, items) {
     const b = el('span', 'big', v === null || v === undefined ? '—' : fmt(v, f)); if (signed) sign(b, v); c.append(b); return c;
   }));
 }
+const SORT = {}, TABLES = {};
+function sortVal(v) { return v === null || v === undefined || v === '' ? null : v; }
+function sortRows(rows, k, dir) {
+  return rows.slice().sort((a, b) => { const x = sortVal(a[k]), y = sortVal(b[k]);
+    if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1;   // blanks always last
+    const r = (isN(x) && isN(y)) ? x - y : String(x).localeCompare(String(y), 'en', {numeric: true});
+    return dir * r; });
+}
 function table(id, rows, cols, empty) {
+  TABLES[id] = [rows, cols, empty];
+  const st = SORT[id]; if (st && rows && rows.length) rows = sortRows(rows, st.k, st.dir);
   const t = $(id); const thead = el('thead'); const tr = el('tr');
-  cols.forEach(([k, label, f]) => tr.append(el('th', f ? 'n' : '', label))); thead.append(tr);
+  cols.forEach(([k, label, f]) => { const th = el('th', f ? 'n' : '');
+    const b = el('button', 'sort', label + (st && st.k === k ? (st.dir > 0 ? ' ▲' : ' ▼') : ''));
+    b.type = 'button'; b.title = 'Sort by ' + label;
+    th.setAttribute('aria-sort', st && st.k === k ? (st.dir > 0 ? 'ascending' : 'descending') : 'none');
+    b.addEventListener('click', () => { const cur = SORT[id];
+      // first click: numbers high-to-low, text A-Z; second click flips; third click back to the sheet's order
+      const first = f ? -1 : 1;
+      SORT[id] = !cur || cur.k !== k ? {k, dir: first} : (cur.dir === first ? {k, dir: -first} : undefined);
+      if (!SORT[id]) delete SORT[id];
+      table(id, ...TABLES[id]); });
+    th.append(b); tr.append(th); }); thead.append(tr);
   const tb = el('tbody');
   if (!rows || !rows.length) { const r = el('tr'); const td = el('td', 'muted', empty || 'No rows yet.'); td.colSpan = cols.length; r.append(td); tb.append(r); }
   else rows.forEach((row) => { const r = el('tr'); cols.forEach(([k, , f]) => {
     let v = row[k]; const td = el('td', f ? 'n' : '');
     if (f === 'link') { td.className = ''; if (typeof v === 'string' && /^https:\/\//.test(v)) { const a = el('a', '', 'Report'); a.href = v; a.target = '_blank'; a.rel = 'noopener'; td.append(a); } }
-    else { td.textContent = fmt(v, f); if (/pnl|p_l|profit/.test(k)) sign(td, v); }
+    else { td.textContent = fmt(v, f); if (/pnl|p_l|profit|return|vs_nifty/.test(k)) sign(td, v); }
     r.append(td); }); tb.append(r); });
   t.replaceChildren(thead, tb);
 }

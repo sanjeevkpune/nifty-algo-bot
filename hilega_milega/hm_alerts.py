@@ -361,7 +361,7 @@ def process_week(st, W, wend, fno, now_str):
             continue
         if W.R[s].loc[wend] < 50:
             f = facts(s)
-            f.update(entry_px=r2(p["entry_px"]), entry_date=p["entry_date"],
+            f.update(entry_px=r2(p["entry_px"]), entry_date=p["entry_date"], origin=(trade(p["id"]) or {}).get("origin", "live"),
                      ret_pct=r2((W.Cw[s].loc[wend] / p["entry_px"] - 1) * 100, 1))
             st["pending_sells"].append(f)
             events["sells"].append(f)
@@ -413,59 +413,66 @@ def process_week(st, W, wend, fno, now_str):
 
 
 # ------------------------------------------------------------------ the message
-def fmt_day(s):
-    return pd.Timestamp(s).strftime("%a %d %b %Y")
+TOP_PICKS = int(os.environ.get("HM_TOP_PICKS", "5"))
 
 
 def message(st, ev, W, wend, fno_src):
-    L = [f"📈 Hilega-Milega weekly · week ending {fmt_day(ev['week'])}",
-         f"NIFTY {ev['nifty']:,.0f} vs 50-day avg {ev['n50']:,.0f}: "
-         + ("above (backtest rule takes buys)" if ev["market_ok"] else "BELOW (the backtest skipped buys in such weeks)"),
-         "Alerts only, no orders placed. Every signal, no cap. Act at the next open (normally Monday).", ""]
-    if ev["sells"]:
-        L.append(f"🔴 SELL {len(ev['sells'])} · weekly RSI closed below 50")
-        for f in ev["sells"]:
-            L.append(f"• {f['sym']}  close {f['close']:,} · RSI {f['rsi']} · bought {pd.Timestamp(f['entry_date']).strftime('%d %b %y')} "
-                     f"@ {f['entry_px']:,} · {f['ret_pct']:+.1f}%")
-        L.append("")
-    if ev["buys"]:
-        L.append(f"🟢 BUY {len(ev['buys'])} · RSI above 50 and above green & red (biggest 3-month gain first)"
-                 + ("" if ev["market_ok"] else " ⚠️ NIFTY below 50-DMA"))
-        for f in ev["buys"]:
-            L.append(f"• {f['sym']}  close {f['close']:,} · RSI {f['rsi']} (green {f['green']}, red {f['red']}) · 3M {f['roc63_pct']:+.1f}%")
-        L.append("")
-    if not (ev["sells"] or ev["buys"]):
-        L.append("No new buy or sell signal this week.")
-        L.append("")
-    sells = {f["sym"] for f in ev["sells"]}
-    held = sorted((s for s in st["positions"] if s not in sells), key=lambda s: st["positions"][s]["entry_date"])
-    txt, watch = [], []
-    for s in held:
-        p = st["positions"][s]
-        c = W.close_at(wend, s) or p["entry_px"]
-        txt.append(f"{s} {(c / p['entry_px'] - 1) * 100:+.1f}%")
-        try:
-            if W.R[s].loc[wend] < W.E[s].loc[wend] and W.R[s].loc[wend] < W.W[s].loc[wend]:
-                watch.append(s)
-        except KeyError:
-            pass
-    L.append(f"📋 Open buy signals: {len(held) + len(ev['buys'])} ({len(held)} earlier + {len(ev['buys'])} new)")
-    if txt:
-        L.append("  " + " · ".join(txt))
-    if watch:
-        L.append("Weakening (RSI under both lines, still above 50): " + ", ".join(watch))
-    wk = st["weekly"][-1]
+    """Short, action-first alert. Full lists live in the sheet (HM_Trades / HM_Signals)."""
+    per = st.get("per_signal", PER_SIGNAL)
+    ok = ev["market_ok"]
+    L = [f"📈 Hilega-Milega weekly · week ending {pd.Timestamp(ev['week']).strftime('%a %d %b %Y')}"]
+    if ok:
+        L.append(f"✅ NIFTY {ev['nifty']:,.0f} is above its 50-day avg {ev['n50']:,.0f}: buy signals are valid.")
+    else:
+        L.append(f"⛔ NIFTY {ev['nifty']:,.0f} is below its 50-day avg {ev['n50']:,.0f}: skip new buys this week "
+                 "(the backtest did). Sells still apply.")
     L.append("")
-    L.append(f"Live tracking (signals from {fmt_day(st['start_week'])} on, ₹{st.get('per_signal', PER_SIGNAL):,.0f} each): "
-             f"{wk['open_live']} open, P&L ₹{wk['unrealised']:,.0f} · {wk['closed']} closed, booked ₹{wk['realised']:,.0f}"
-             + (f", win rate {wk['win_rate_pct']}%, avg net {wk['avg_net_pct']:+.2f}%, vs NIFTY {wk['avg_vs_nifty_pct']:+.2f}%"
-                if wk["closed"] else ""))
-    L.append(f"F&O list: {fno_src}")
+
+    live_sells = [f for f in ev["sells"] if f.get("origin", "live") == "live"]
+    buys = ev["buys"]
+    top = [f for f in buys if (f["roc63_pct"] or 0) > 0][:TOP_PICKS] if ok else []
+    rest = [f for f in buys if f not in top]
+    if not (live_sells or top or (buys and ok)):
+        L.append("Nothing to do this week.")
+    else:
+        L.append("▶️ TO DO AT MONDAY'S OPEN")
+    if live_sells:
+        L.append(f"🔴 SELL {len(live_sells)} (weekly RSI closed below 50)")
+        for f in live_sells:
+            L.append(f"• {f['sym']}: bought {pd.Timestamp(f['entry_date']).strftime('%d %b')} @ {f['entry_px']:,} → "
+                     f"now {f['close']:,} ({f['ret_pct']:+.1f}%)")
+        L.append("")
+    if top:
+        L.append(f"🟢 BUY, top {len(top)} by 3-month gain (₹ equal amount each)")
+        for i, f in enumerate(top, 1):
+            L.append(f"{i}. {f['sym']}  {f['close']:,}  · 3M {f['roc63_pct']:+.1f}%")
+        L.append("")
+    if rest:
+        head = "Other buy signals (weaker 3-month trend, optional)" if ok else "Buy signals this week (info only, NIFTY filter is off)"
+        L.append(f"{head}: " + ", ".join(f"{f['sym']} {f['roc63_pct']:+.0f}%" for f in rest))
+        L.append("")
+
+    live_open = [s for s, p in st["positions"].items()
+                 if next((t for t in st["trades"] if t["id"] == p["id"]), {}).get("origin", "live") == "live"]
+    weak = [f["sym"] for f in ev["weak"] if f["sym"] in live_open]
+    if weak:
+        L.append("👀 Weakening, no action yet (RSI under both lines, still above 50): " + ", ".join(weak))
+    wk = st["weekly"][-1]
+    line = f"📊 Alerts so far: {wk['open_live']} open (₹{wk['unrealised']:,.0f} on ₹{per / 1e5:g}L each)"
+    if wk["closed"]:
+        line += (f" · {wk['closed']} closed, {wk['win_rate_pct']}% won, avg {wk['avg_net_pct']:+.1f}% net "
+                 f"({wk['avg_vs_nifty_pct']:+.1f}% vs NIFTY), booked ₹{wk['realised']:,.0f}")
+    L.append(line)
+    L.append("Full lists: Google Sheet tabs HM_Trades and HM_Signals, and the dashboard.")
+    notes = []
+    if not fno_src.startswith("NSE"):
+        notes.append(fno_src)
     if ev["revised"]:
-        L.append("Last week's signal no longer shows on corrected (split-adjusted) prices, not acted on: "
-                 + ", ".join(ev["revised"]))
+        notes.append("not acted on (signal gone after split adjustment): " + ", ".join(ev["revised"]))
     if ev["missing"]:
-        L.append("⚠️ No price data for: " + ", ".join(sorted(set(ev["missing"]))))
+        notes.append("⚠️ no price data: " + ", ".join(sorted(set(ev["missing"]))))
+    if notes:
+        L.append("Note: " + " · ".join(notes))
     return "\n".join(L)
 
 
@@ -573,7 +580,8 @@ def main():
         st["prev"] = prev
         msg = message(st, ev, W, w, fno_src)
         log("\n" + msg + "\n")
-        sent.append((msg, bool(ev["buys"] or ev["sells"])))
+        loud = any(f.get("origin", "live") == "live" for f in ev["sells"]) or (bool(ev["buys"]) and ev["market_ok"])
+        sent.append((msg, loud))
     st["fno_list"], st["fno_list_date"] = (fno, now.strftime("%Y-%m-%d")) if fno_src.startswith("NSE") else (st["fno_list"], st["fno_list_date"])
     if dry:
         log("HM_DRY_RUN: no Telegram, no sheet, state not saved")
