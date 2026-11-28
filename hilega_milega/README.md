@@ -29,9 +29,16 @@ latest week again).
 
 ## What you get
 
-* **Telegram** (same bot and chat as the other bots): sells, buys (biggest 3-month gain first), every
-  stock now in a buy state with its gain, the ones weakening (RSI under both lines but still above 50),
-  and live performance. It rings when there is a buy or sell.
+* **Telegram** (same bot and chat as the other bots), short and action-first:
+  1. NIFTY vs its 50-day average: ✅ buys valid, or ⛔ skip new buys this week (sells still apply).
+  2. "To do at Monday's open": SELLs for stocks that were alerted as BUY, with buy price and gain.
+  3. BUY top picks: up to 5 signals with the biggest positive 3-month gain (`HM_TOP_PICKS`).
+  4. One line with the other buy signals (weaker 3-month trend, optional).
+  5. Weakening alerted stocks (no action yet) and the running score of all alerts.
+  Stocks that were already in a buy state before the alerts started (`backtest seed`) are tracked in the
+  sheet only, not in Telegram. It rings only when there is something to do.
+  Backtest note: the NIFTY filter clearly helps (+3.0% vs +1.9% average per signal); ranking by
+  3-month gain only slightly (top picks +3.4% vs +3.0% for all valid signals).
 * **Google Sheet** "V2-Algo Trade Logs", three tabs rewritten each run (don't edit them by hand):
   * `HM_Trades`: one row per signal: buy signal week and close, entry (next open), sell signal, exit,
     return, net return after 0.18% a side, NIFTY over the same period, net vs NIFTY, ₹ P&L on a notional
