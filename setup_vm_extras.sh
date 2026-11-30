@@ -5,6 +5,7 @@
 #     bash /home/<user>/trading-bot/setup_vm_extras.sh <user> <trading-bot dir>
 #
 #   1. Crontab line: daily_summary.py at 15:45 IST Mon-Fri (tagged "# VM-DAILY-SUMMARY", replaced each boot)
+#   1b. Crontab lines: Hilega-Milega paper trading 09:25 and 15:30 IST Mon-Fri (tagged "# HM-PAPER")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 set -u
@@ -17,6 +18,12 @@ echo "=== VM extras ==="
 echo "1. Daily summary cron line (3:45 pm IST, Mon-Fri)..."
 CRON_LINE="45 15 * * 1-5 cd ${TARGET_DIR} && /usr/bin/python3 daily_summary.py >> ${TARGET_DIR}/daily_summary.log 2>&1 # VM-DAILY-SUMMARY"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# VM-DAILY-SUMMARY" ; echo "${CRON_LINE}" ) | crontab -u "${USER_NAME}" -
+
+echo "1b. Hilega-Milega paper trading cron lines (9:25 am and 3:30 pm IST, Mon-Fri)..."
+mkdir -p "${TARGET_DIR}/hilega_milega/logs" && chown "${USER_NAME}" "${TARGET_DIR}/hilega_milega/logs" 2>/dev/null || true
+HM_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hm_paper.lock /usr/bin/python3 hilega_milega/hm_paper.py >> ${TARGET_DIR}/hilega_milega/logs/paper.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HM-PAPER" ; \
+  echo "25 9 * * 1-5 ${HM_CMD} # HM-PAPER" ; echo "30 15 * * 1-5 ${HM_CMD} # HM-PAPER" ) | crontab -u "${USER_NAME}" -
 
 echo "2. journald size limit..."
 mkdir -p /etc/systemd/journald.conf.d

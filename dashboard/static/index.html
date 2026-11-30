@@ -42,7 +42,7 @@ th button.sort:hover{color:var(--fg);text-decoration:underline}th button.sort:fo
 <div class="wrap">
   <header>
     <h1>Strategy Desk</h1>
-    <p>Across the four bots the running P&amp;L is <b id="total">…</b>. <span class="muted">Updated <span id="updated">…</span> · refreshes every minute.</span></p>
+    <p>Across the bots the running P&amp;L is <b id="total">…</b>. <span class="muted">Updated <span id="updated">…</span> · refreshes every minute.</span></p>
     <p class="muted">The option bots write to the sheet at the end of each day; the ETF bot writes at about 3:10 pm. Click any column header to sort a table (click again to reverse, a third time for the original order).</p>
     <p class="err" id="errors" hidden></p>
   </header>
@@ -53,6 +53,7 @@ th button.sort:hover{color:var(--fg);text-decoration:underline}th button.sort:fo
     <button class="tab" data-t="v3">Lemonn v3 dual session</button>
     <button class="tab" data-t="adaptive">Adaptive strangle</button>
     <button class="tab" data-t="hm">Hilega-Milega alerts</button>
+    <button class="tab" data-t="hmp">Hilega-Milega paper</button>
     <button class="tab" data-t="backtests">Backtests</button>
   </nav>
 
@@ -102,6 +103,16 @@ th button.sort:hover{color:var(--fg);text-decoration:underline}th button.sort:fo
     <h3>Open signals and next-open orders</h3><div class="tw"><table id="hm-open"></table></div>
     <h3>Alerts, newest first</h3><div class="tw"><table id="hm-signals"></table></div>
     <h3>Closed signals, newest first</h3><div class="tw"><table id="hm-closed"></table></div>
+  </section>
+
+  <section id="hmp" hidden>
+    <h2>Hilega-Milega swing, paper trading <span class="pill" id="hmp-mode"></span></h2>
+    <p class="muted">Paper only, no real orders. Takes every buy and sell from the weekly alerts at AngelOne's opening price on the first trading day after the signal week (normally Monday). ₹40 lakh capital, ₹50,000 per buy in whole shares; when cash is short the biggest 3-month gain goes first and the rest are skipped. Whole position sold when the weekly RSI closes below 50, no profit target. P&amp;L is after estimated AngelOne delivery charges. Started with the signals of the week ending 27 Nov 2026 (bought 30 Nov). Updated by the VM at 9:25 am and 3:30 pm into the HM_Paper_ tabs of the V2 sheet.</p>
+    <div class="grid" id="hmp-cards"></div>
+    <h3>Total P&amp;L by day (bars) and booked P&amp;L (line)</h3><div class="chart" id="hmp-chart"></div>
+    <h3>Open positions</h3><div class="tw"><table id="hmp-open"></table></div>
+    <h3>Closed trades, newest first</h3><div class="tw"><table id="hmp-closed"></table></div>
+    <h3>Skipped signals</h3><div class="tw"><table id="hmp-skipped"></table></div>
   </section>
 
   <section id="backtests" hidden>
@@ -256,6 +267,16 @@ function render() {
   table('hm-open', hm.open, [['symbol', 'Symbol'], ['status', 'Status'], ['source', 'Source'], ['buy_signal_week', 'Buy signal week'], ['entry_date_next_open', 'Entry date'], ['entry_price', 'Entry', 'p'], ['last_price', 'Last', 'p'], ['return', 'Return %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n'], ['sell_signal_week', 'Sell signal week']], 'No open signals.');
   table('hm-signals', hm.signals, [['alert_time_ist', 'Alert time'], ['signal_week', 'Week'], ['signal', 'Signal'], ['symbol', 'Symbol'], ['weekly_close', 'Close', 'p'], ['rsi_9', 'RSI', 'p'], ['green_ema3', 'Green', 'p'], ['red_wma21', 'Red', 'p'], ['3m_gain_at_signal', '3M %', 'p'], ['note', 'Note']], 'No alerts yet.');
   table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['sell_signal_week', 'Sell signal week'], ['exit_date_next_open', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
+
+  const p = d.hmp || {summary: {}}, ps = p.summary || {}; pill('hmp-mode', 'Paper');
+  cards('hmp-cards', [['Net worth', ps.net_worth, 'rs'], ['Total P&L', ps.total_p_l, 'rs', 1], ['Return on ₹40L', ps.return, 'pct', 1],
+    ['Open P&L', ps.open_p_l, 'rs', 1], ['Booked P&L', ps.booked_p_l, 'rs', 1], ['Cash', ps.cash, 'rs'],
+    ['Open / closed', (ps.open_positions ?? '—') + ' / ' + (ps.closed_trades ?? '—')], ['Win rate, closed', ps.win_rate, 'pct'],
+    ['Last update', ps.date || null]]);
+  chart('hmp-chart', p.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Paper P&L', empty: 'No paper runs yet. The VM runs at 9:25 am and 3:30 pm.'});
+  table('hmp-open', p.open, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['buy_value', 'Cost ₹', 'r'], ['last_price', 'Last', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No open positions.');
+  table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['sell_signal_week', 'Sell signal week'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
+  table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
 
   const bt = d.backtests;
   table('bt-table', bt.tradetron, [['strategy', 'Strategy'], ['window', 'Window'], ['capital', 'Capital', 'r'], ['net_p_l', 'Net P&L', 'r'], ['cagr', 'CAGR %', 'p'], ['win_rate', 'Win rate %', 'p'], ['max_dd', 'Max DD (₹)', 'r'], ['sharpe', 'Sharpe', 'p'], ['trades', 'Trades', 'n'], ['high_caveats', 'High caveats'], ['report', 'Report', 'link'], ['updated', 'Copied on']], 'The "Tradetron Backtests" tab is empty.');
