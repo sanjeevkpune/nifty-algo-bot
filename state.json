@@ -83,6 +83,14 @@
    "cost": 100000.0,
    "signal_week": "2026-10-16"
   },
+  "TECHM": {
+   "id": "TECHM-2026-10-16",
+   "entry_date": "2026-10-19",
+   "entry_px": 880.0,
+   "units": 113.43218570209984,
+   "cost": 100000.0,
+   "signal_week": "2026-10-16"
+  },
   "HAL": {
    "id": "HAL-2026-10-16",
    "entry_date": "2026-10-19",
@@ -931,14 +939,6 @@
    "cost": 100000.0,
    "signal_week": "2026-11-13"
   },
-  "IEX": {
-   "id": "IEX-2026-11-13",
-   "entry_date": "2026-11-16",
-   "entry_px": 117.0,
-   "units": 853.1651574175032,
-   "cost": 100000.0,
-   "signal_week": "2026-11-13"
-  },
   "HAVELLS": {
    "id": "HAVELLS-2026-11-13",
    "entry_date": "2026-11-16",
@@ -1643,7 +1643,7 @@
   {
    "id": "TECHM-2026-10-16",
    "sym": "TECHM",
-   "status": "CLOSED",
+   "status": "OPEN",
    "origin": "backtest seed",
    "nifty_ok": "N",
    "buy_signal_week": "2026-10-16",
@@ -1651,20 +1651,20 @@
    "buy_rsi": 73.2,
    "roc63_pct": 13.8,
    "entry_date": "2026-10-19",
-   "entry_px": 1752.78,
+   "entry_px": 880.0,
    "nifty_entry": 22888.95,
-   "last_px": 878.5,
-   "ret_pct": -49.88,
-   "net_ret_pct": -50.06,
-   "nifty_ret_pct": 10.75,
-   "vs_nifty_pct": -60.81,
-   "pnl": -50060.0,
-   "weeks_held": 5,
-   "sell_signal_week": "2026-11-20",
-   "sell_signal_close": 873.1,
-   "sell_rsi": 20.0,
-   "exit_date": "2026-11-23",
-   "exit_px": 878.5
+   "last_px": 906.95,
+   "ret_pct": 3.06,
+   "net_ret_pct": null,
+   "nifty_ret_pct": 11.88,
+   "vs_nifty_pct": null,
+   "pnl": 2877.0,
+   "weeks_held": 6,
+   "sell_signal_week": null,
+   "sell_signal_close": null,
+   "sell_rsi": null,
+   "exit_date": null,
+   "exit_px": null
   },
   {
    "id": "HAL-2026-10-16",
@@ -4685,7 +4685,7 @@
   {
    "id": "IEX-2026-11-13",
    "sym": "IEX",
-   "status": "OPEN",
+   "status": "CLOSED",
    "origin": "backtest seed",
    "nifty_ok": "Y",
    "buy_signal_week": "2026-11-13",
@@ -4695,18 +4695,18 @@
    "entry_date": "2026-11-16",
    "entry_px": 117.0,
    "nifty_entry": 25291.1,
-   "last_px": 117.0,
-   "ret_pct": 0.0,
-   "net_ret_pct": null,
-   "nifty_ret_pct": 1.25,
-   "vs_nifty_pct": null,
-   "pnl": -180.0,
-   "weeks_held": 2,
-   "sell_signal_week": null,
-   "sell_signal_close": null,
-   "sell_rsi": null,
-   "exit_date": null,
-   "exit_px": null
+   "last_px": 113.5,
+   "ret_pct": -2.99,
+   "net_ret_pct": -3.34,
+   "nifty_ret_pct": 0.23,
+   "vs_nifty_pct": -3.57,
+   "pnl": -3340.0,
+   "weeks_held": 1,
+   "sell_signal_week": "2026-11-20",
+   "sell_signal_close": 113.15,
+   "sell_rsi": 49.8,
+   "exit_date": "2026-11-23",
+   "exit_px": 113.5
   },
   {
    "id": "HAVELLS-2026-11-13",
@@ -5368,7 +5368,7 @@
  ],
  "signals": [
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "ADANIGREEN",
@@ -5380,7 +5380,7 @@
    "note": "bought 2026-11-09 at 1416.9, -6.3% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "INDUSTOWER",
@@ -5392,7 +5392,7 @@
    "note": "bought 2026-11-09 at 383.75, -1.6% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "ASHOKLEY",
@@ -5404,7 +5404,7 @@
    "note": "bought 2026-11-09 at 176.93, -14.4% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "HYUNDAI",
@@ -5416,7 +5416,7 @@
    "note": "bought 2026-11-09 at 2136.0, -6.1% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "JSWENERGY",
@@ -5428,7 +5428,7 @@
    "note": "bought 2026-11-09 at 526.75, -7.9% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "ADANIENSOL",
@@ -5440,7 +5440,7 @@
    "note": "bought 2026-11-09 at 1449.9, -7.8% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "APLAPOLLO",
@@ -5452,7 +5452,7 @@
    "note": "bought 2026-11-16 at 2269.0, -33.5% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "BANDHANBNK",
@@ -5464,7 +5464,7 @@
    "note": "bought 2026-11-16 at 173.0, -3.7% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "IRFC",
@@ -5476,7 +5476,7 @@
    "note": "bought 2026-11-16 at 83.65, -1.7% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "SHRIRAMFIN",
@@ -5488,7 +5488,7 @@
    "note": "bought 2026-11-16 at 980.0, -5.8% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "AMBUJACEM",
@@ -5500,7 +5500,7 @@
    "note": "bought 2026-11-23 at 402.9, -4.4% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "CROMPTON",
@@ -5512,7 +5512,7 @@
    "note": "bought 2026-11-23 at 223.55, -5.6% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "SELL",
    "sym": "NESTLEIND",
@@ -5524,7 +5524,7 @@
    "note": "bought 2026-11-23 at 1328.0, -0.8% to this close"
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "ACUTAAS",
@@ -5536,7 +5536,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "TORNTPHARM",
@@ -5548,7 +5548,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "INFY",
@@ -5560,7 +5560,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "LTM",
@@ -5572,7 +5572,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "BRITANNIA",
@@ -5584,7 +5584,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "POWERINDIA",
@@ -5596,7 +5596,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "ICICILIFE",
@@ -5608,7 +5608,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "ENRIN",
@@ -5620,7 +5620,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "BUY",
    "sym": "FORTIS",
@@ -5632,7 +5632,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "COFORGE",
@@ -5644,7 +5644,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "ZYDUSLIFE",
@@ -5656,7 +5656,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "BOSCHLTD",
@@ -5668,7 +5668,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "AUROPHARMA",
@@ -5680,7 +5680,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "NYKAA",
@@ -5692,7 +5692,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "CUB",
@@ -5704,7 +5704,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "BHEL",
@@ -5716,7 +5716,7 @@
    "note": ""
   },
   {
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "signal_week": "2026-11-27",
    "signal": "WATCH: RSI under both lines",
    "sym": "MOTHERSON",
@@ -5731,7 +5731,7 @@
  "weekly": [
   {
    "week": "2026-11-27",
-   "alert_time": "2026-11-28 19:30",
+   "alert_time": "2026-11-30 15:51",
    "nifty": 25607.2,
    "buy_signals": 9,
    "sell_signals": 13,
@@ -5968,7 +5968,7 @@
   "TMPV",
   "IDEA"
  ],
- "fno_list_date": "2026-11-28",
+ "fno_list_date": "2026-11-30",
  "start_week": "2026-11-27",
  "prev": {
   "version": 2,
