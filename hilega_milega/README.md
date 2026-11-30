@@ -1,4 +1,6 @@
-# Hilega-Milega weekly F&O alerts
+# Hilega-Milega weekly F&O alerts (+ paper trading)
+
+**Paper trading** (from 30 Nov 2026, `hm_paper.py`, on the trading VM): see the last section.
 
 **Alerts only.** Nothing here logs in to a broker or places an order. It runs on GitHub Actions, so the
 trading VM can be off. **Every signal is alerted, no 15-stock cap** (a separate setup from the backtest's
@@ -63,3 +65,31 @@ branch `hilega-milega-state` (only `state.json`; main is never touched). To star
 ## Test
 
     python3 hilega_milega/test_hm_alerts.py        # offline, synthetic prices
+
+## Paper trading on AngelOne prices (`hm_paper.py`)
+
+**Paper only: no order is ever placed.** Runs on the trading VM at 9:25 am and 3:30 pm IST, Mon-Fri
+(cron lines tagged `# HM-PAPER`, written on every boot by `setup_vm_extras.sh`; log
+`hilega_milega/logs/paper.log`).
+
+* Follows this alert run exactly: every BUY and SELL line from the week ending 27 Nov 2026 onwards
+  (`HM_PAPER_START_WEEK`), read from the `hilega-milega-state` branch. Stocks that were already in a buy
+  state before the alerts started (backtest seed) are not bought.
+* Filled at **AngelOne's opening price** of the first trading day after the signal week (normally
+  Monday). A late run (Tuesday, or after the VM was off) still fills at that Monday's open.
+* **₹40 lakh capital, ₹50,000 per buy**, whole shares (`HM_PAPER_CAPITAL`, `HM_PAPER_PER_BUY`). When cash
+  is short, the biggest 3-month gain goes first; the rest are logged as SKIPPED. A share priced above
+  ₹50,000 is skipped.
+* **Sell** the whole position at the open after the weekly RSI closes below 50. No profit target (your
+  choice, 30 Nov 2026).
+* Charges: AngelOne delivery estimate (₹20 or 0.1% brokerage, STT, stamp, exchange, SEBI, GST), the same
+  formula as the ETF bot. Open positions are marked at AngelOne LTP, after the charges a sell would cost.
+* Google Sheet "V2-Algo Trade Logs": `HM_Paper_Trades` (open, closed, skipped), `HM_Paper_Daily` (one
+  row per day: cash, invested, open and booked P&L, net worth), hidden `HM_Paper_State` (backup, restored
+  if the VM loses `hilega_milega/state/paper_state.json`). Dashboard tab "Hilega-Milega paper".
+* Telegram: a message when something is bought, sold or skipped, and a line in the 3:45 pm daily summary.
+* Uses the AngelOne login in `/etc/trade-config/config.env` for prices only (`HM_API_KEY` etc. override).
+  Turn it off with `HM_PAPER_ENABLED=0`.
+
+Commands on the VM: `python3 hilega_milega/hm_paper.py status` (portfolio), `... --print` (run without
+Telegram or sheet). Test: `python3 hilega_milega/test_hm_paper.py` (offline).

@@ -8,6 +8,7 @@ never disturb a bot:
   Lemonn v3 dual-session (Dhan) state/lemonn_dual_<yyyymmdd>.json
   Lemonn v4 sideways (Dhan)     state/lemonn_v4_<yyyymmdd>.json
   ETF ki Dukan (AngelOne)       etf_dukan/logs/<mode>_bot_log.csv + etf_dukan/locks/run_<date>_<mode>.json
+  Hilega-Milega paper (AngelOne prices) hilega_milega/state/paper_state.json
 plus the VM's disk use.
 
 Totals are REALISED P&L only, live and paper kept apart (never mixed with unrealised gains).
@@ -198,6 +199,36 @@ class Summary:
         if status and status not in ("done", "skipped"):
             self.issues.append(f"ETF ki Dukan stopped part-way (status {status}). Check the AngelOne order book.")
 
+    # ---------------- Hilega-Milega weekly swing, paper (hilega_milega/hm_paper.py) ----------------
+    def hm_paper(self):
+        head = "🧪 Hilega-Milega swing"
+        if os.environ.get("HM_PAPER_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+            return
+        st = read_json(os.environ.get("HM_PAPER_STATE", os.path.join(HERE, "hilega_milega", "state", "paper_state.json")))
+        if not st:
+            self.add(f"{head} [PAPER]: no paper record yet")
+            return
+        d = str(self.day)
+        last = (st.get("daily") or [{}])[-1]
+        if last.get("date") != d:
+            self.add(f"{head} [PAPER]: did not run today (last run {st.get('last_run') or 'never'})")
+            self.issues.append("Hilega-Milega paper did not run today (cron 09:25 / 15:30).")
+            return
+        self.ran += 1
+        tr = st.get("trades") or []
+        sold = [t for t in tr if t.get("status") == "CLOSED" and t.get("exit_date") == d]
+        bought = [t for t in tr if t.get("status") in ("OPEN", "CLOSED") and t.get("entry_date") == d]
+        realised = sum(num(t.get("pnl")) for t in sold)
+        parts = []
+        if sold:
+            parts.append("sold " + ", ".join(f"{t['sym']} {inr(t.get('pnl'))}" for t in sold))
+        if bought:
+            parts.append(f"bought {len(bought)}: " + ", ".join(t["sym"] for t in bought))
+        txt = f"{head} [PAPER]: " + ("; ".join(parts) if parts else "no trades")
+        txt += (f"\n   net worth ₹{num(last.get('net_worth')) / 1e5:,.2f}L ({num(last.get('return_pct')):+.2f}%) · "
+                f"{last.get('open', 0)} open, P&L {inr(last.get('open_pnl'))} · booked {inr(last.get('realised'))}")
+        self.add(txt, realised, "PAPER")
+
     # ---------------- VM ----------------
     def vm(self):
         try:
@@ -266,6 +297,7 @@ def main():
     s.dhan("🔶 Lemonn v4 Sideways", f"lemonn_v4_{day:%Y%m%d}.json",
            paper=not env_on("DHAN_V4_LIVE"))
     s.etf()
+    s.hm_paper()
     s.vm()
 
     if is_holiday(day):

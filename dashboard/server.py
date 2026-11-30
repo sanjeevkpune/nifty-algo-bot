@@ -129,6 +129,8 @@ RANGES = {  # name: (sheet, range)
     "hm_trades": ("v2", "HM_Trades!A1:T3000"),
     "hm_signals": ("v2", "HM_Signals!A1:J400"),
     "hm_weekly": ("v2", "HM_Weekly!A1:P1000"),
+    "hmp_trades": ("v2", "HM_Paper_Trades!A1:V3000"),
+    "hmp_daily": ("v2", "HM_Paper_Daily!A1:O3000"),
 }
 
 
@@ -254,6 +256,23 @@ def build(raw, errors):
                       "buys": last_w.get("buy_signals"), "sells": last_w.get("sell_signals")},
           "curve": hm_curve, "open": hm_open, "closed": hm_closed, "signals": R.get("hm_signals", [])[:200]}
 
+    # Hilega-Milega paper trading (hilega_milega/hm_paper.py on the VM): ₹40L, ₹50k per buy, AngelOne prices
+    pt, pd_ = R.get("hmp_trades", []), R.get("hmp_daily", [])
+    p_last = pd_[0] if pd_ else {}
+    p_closed = [r for r in pt if r.get("status") == "CLOSED"]
+    hmp = {"summary": p_last,
+           "curve": sorted(({"date": str(r.get("date")), "total": r.get("total_p_l"), "booked": r.get("booked_p_l")}
+                            for r in pd_ if isinstance(r.get("total_p_l"), float)), key=lambda r: r["date"]),
+           "open": [r for r in pt if r.get("status") == "OPEN"], "closed": p_closed,
+           "skipped": [r for r in pt if r.get("status") == "SKIPPED"]}
+    strategies.append({"id": "hmp", "name": "Hilega-Milega swing", "broker": "AngelOne prices",
+                       "basis": "realised + unrealised, after charges", "mode": "Paper",
+                       "pnl": round(num(p_last.get("total_p_l")), 2),
+                       "trade_days": len({str(r.get("buy_date")) for r in pt if r.get("status") in ("OPEN", "CLOSED")}
+                                         | {str(r.get("sell_date")) for r in p_closed}),
+                       "wins": sum(1 for r in p_closed if num(r.get("p_l_after_charges")) > 0),
+                       "last": str(p_last.get("date") or "")})
+
     return {
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         "errors": errors,
@@ -266,6 +285,7 @@ def build(raw, errors):
         "v3": {"days": v3_days, "legs": list(reversed(legs)), "sessions": list(reversed(sess))},
         "adaptive": {"days": ad_days, "log": list(reversed(ad))},
         "hm": hm,
+        "hmp": hmp,
         "backtests": {"tradetron": R.get("tt_backtests", []), "v4_monthly": R.get("tt_v4_monthly", []),
                       "etf_summary": etf_bt_summary, "etf_yearly": etf_bt_yearly},
     }
@@ -290,6 +310,19 @@ def demo_raw():
                       ["", "SAMPLE2", "BUY AT NEXT OPEN", "live", "2026-11-27", "", "", "", "", "", "", "", "", ""],
                       ["SAMPLE1-2026-11-06", "SAMPLE1", "OPEN", "backtest seed", "2026-11-06", "2026-11-09", "100", "104",
                        "4", "", "1.2", "", "3800", "3"]],
+        "hmp_trades": [["Trade id", "Symbol", "Status", "Buy signal week", "Buy RSI", "3M gain % at signal", "Buy date",
+                        "Buy price", "Qty", "Buy value ₹", "Buy charges ₹", "Sell signal week", "Sell RSI", "Sell date",
+                        "Sell price", "Sell value ₹", "Sell charges ₹", "Last price", "P&L ₹ (after charges)", "Return %",
+                        "Days held", "Note"],
+                       ["SAMPLE2-2026-11-27", "SAMPLE2", "OPEN", "2026-11-27", "56", "12", "2026-11-30", "250", "200",
+                        "50000", "73", "", "", "", "", "", "", "262", "2290", "4.6", "0", ""],
+                       ["SAMPLE3-2026-11-27", "SAMPLE3", "SKIPPED", "2026-11-27", "55", "3", "2026-11-30", "61000", "0",
+                        "", "", "", "", "", "", "", "", "", "", "", "", "price above ₹50,000 per buy"]],
+        "hmp_daily": [["Date", "Time (IST)", "Capital ₹", "Cash ₹", "Invested ₹ (cost)", "Market value ₹", "Open P&L ₹",
+                       "Booked P&L ₹", "Total P&L ₹", "Net worth ₹", "Return %", "Open positions", "Closed trades",
+                       "Win rate %", "Skipped signals"],
+                      ["2026-11-30", "15:30", "4000000", "3949927", "50073", "52400", "2290", "0", "2290", "4002290",
+                       "0.06", "1", "0", "", "1"]],
         "hm_signals": [["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)"],
                        ["2026-11-27 16:45", "2026-11-27", "BUY", "SAMPLE2", "250", "61.2"]],
         "hm_weekly": [["Week ending", "Buy signals", "Sell signals", "Open signals (all)", "Open live signals",
