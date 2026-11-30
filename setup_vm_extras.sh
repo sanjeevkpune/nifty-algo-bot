@@ -6,6 +6,8 @@
 #
 #   1. Crontab line: daily_summary.py at 15:45 IST Mon-Fri (tagged "# VM-DAILY-SUMMARY", replaced each boot)
 #   1b. Crontab lines: Hilega-Milega paper trading 09:25 and 15:30 IST Mon-Fri (tagged "# HM-PAPER")
+#   1c. Crontab line: Sunshine & Sunset paper bot, every 5 min 09:00-15:55 IST Mon-Thu with flock (tagged "# SNS-PAPER");
+#       one process runs the day, a crashed one is restarted and resumes from its state file
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 set -u
@@ -24,6 +26,12 @@ mkdir -p "${TARGET_DIR}/hilega_milega/logs" && chown "${USER_NAME}" "${TARGET_DI
 HM_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hm_paper.lock /usr/bin/python3 hilega_milega/hm_paper.py >> ${TARGET_DIR}/hilega_milega/logs/paper.log 2>&1"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HM-PAPER" ; \
   echo "25 9 * * 1-5 ${HM_CMD} # HM-PAPER" ; echo "30 15 * * 1-5 ${HM_CMD} # HM-PAPER" ) | crontab -u "${USER_NAME}" -
+
+echo "1c. Sunshine & Sunset paper bot cron line (every 5 min 9:00-15:55 IST, Mon-Thu)..."
+mkdir -p "${TARGET_DIR}/sunshine_sunset/logs" && chown "${USER_NAME}" "${TARGET_DIR}/sunshine_sunset/logs" 2>/dev/null || true
+SNS_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/sns_paper.lock /usr/bin/python3 sunshine_sunset/sns_paper.py >> ${TARGET_DIR}/sunshine_sunset/logs/paper.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# SNS-PAPER" ; \
+  echo "*/5 9-15 * * 1-4 ${SNS_CMD} # SNS-PAPER" ) | crontab -u "${USER_NAME}" -
 
 echo "2. journald size limit..."
 mkdir -p /etc/systemd/journald.conf.d

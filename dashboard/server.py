@@ -131,6 +131,8 @@ RANGES = {  # name: (sheet, range)
     "hm_weekly": ("v2", "HM_Weekly!A1:P1000"),
     "hmp_trades": ("v2", "HM_Paper_Trades!A1:V3000"),
     "hmp_daily": ("v2", "HM_Paper_Daily!A1:O3000"),
+    "sns_trades": ("v2", "SnS_Paper_Trades!A1:AO3000"),
+    "sns_daily": ("v2", "SnS_Paper_Daily!A1:P2000"),
     "strat_rules": ("v2", "'Strategy Rules'!A1:N60"),
     "strat_bt": ("v2", "'Strategy Backtests 5L'!A1:AA60"),
     "strat_monthly": ("v2", "'Strategy Monthly 5L'!A1:Z240"),
@@ -322,6 +324,22 @@ def build(raw, errors):
                        "wins": sum(1 for r in p_closed if num(r.get("p_l_after_charges")) > 0),
                        "last": str(p_last.get("date") or "")})
 
+    # Sunshine & Sunset paper (sunshine_sunset/sns_paper.py on the VM): NIFTY Mon/Tue, SENSEX Wed/Thu, near expiry only
+    st_, sd_ = R.get("sns_trades", []), R.get("sns_daily", [])
+    sns_days = by_date_sum((str(r.get("date")), r["day_net"]) for r in sd_ if isinstance(r.get("day_net"), float))
+    margins = [r["margin_required_with_hedges"] for r in st_ if isinstance(r.get("margin_required_with_hedges"), float)]
+    sns = {"days": sns_days, "daily": sorted(sd_, key=lambda r: str(r.get("date")), reverse=True),
+           "trades": sorted(st_, key=lambda r: (str(r.get("date")), str(r.get("entry_time") or "")), reverse=True),
+           "summary": {"sessions": sum(1 for r in st_ if r.get("status") in ("OPEN", "CLOSED")),
+                       "sl_hits": sum(1 for r in st_ for k in ("ce_exit_reason", "pe_exit_reason")
+                                      if str(r.get(k) or "").startswith("SL")),
+                       "avg_margin": round(sum(margins) / len(margins), 0) if margins else None,
+                       "max_margin": max(margins) if margins else None,
+                       "open_now": next((f"{r.get('index')} {r.get('session')}" for r in st_ if r.get("status") == "OPEN"), "Flat")}}
+    strategies.append(dict(id="sns", name="Sunshine & Sunset", broker="AngelOne prices", basis="net of charges",
+                           **summ(sns_days, "Paper", sns_days[-1]["date"] if sns_days else
+                                  (str(sd_[-1].get("date")) if sd_ else ""))))
+
     return {
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         "errors": errors,
@@ -335,6 +353,7 @@ def build(raw, errors):
         "adaptive": {"days": ad_days, "log": list(reversed(ad))},
         "hm": hm,
         "hmp": hmp,
+        "sns": sns,
         "backtests": {"library": strategy_library(raw, errors), "tradetron": R.get("tt_backtests", []), "v4_monthly": R.get("tt_v4_monthly", []),
                       "etf_summary": etf_bt_summary, "etf_yearly": etf_bt_yearly},
     }
@@ -372,6 +391,22 @@ def demo_raw():
                        "Win rate %", "Skipped signals"],
                       ["2026-11-30", "15:30", "4000000", "3949927", "50073", "52400", "2290", "0", "2290", "4002290",
                        "0.06", "1", "0", "", "1"]],
+        "sns_trades": [["Entry id", "Date", "Day", "Index", "Expiry", "DTE", "Session", "Status", "Lots", "Qty",
+                        "Spot at entry", "ATM strike", "Hedge CE", "Hedge CE buy", "Hedge CE sell", "Hedge PE",
+                        "Hedge PE buy", "Hedge PE sell", "Hedges confirmed at", "Short CE", "CE sell", "CE SL", "CE exit",
+                        "CE exit time", "CE exit reason", "Short PE", "PE sell", "PE SL", "PE exit", "PE exit time",
+                        "PE exit reason", "Premium collected ₹", "Gross P&L ₹", "Charges ₹", "Net P&L ₹",
+                        "Margin required ₹ (with hedges)", "Margin without hedges ₹", "Margin source", "Entry time",
+                        "Exit time", "Note"],
+                       ["2026-12-01 NIFTY AM", "2026-12-01", "Tue", "NIFTY", "2026-12-01", "0", "AM", "CLOSED", "5", "325",
+                        "26010", "26000", "SAMPLE26250CE", "4.9", "1.2", "SAMPLE25750PE", "4.7", "2.1", "09:21:01",
+                        "SAMPLE26000CE", "120", "180", "95", "10:16:00", "TIME EXIT", "SAMPLE26000PE", "110", "165",
+                        "166", "09:48:12", "SL 50%", "74750", "-11427", "512", "-11939", "98765", "456789",
+                        "AngelOne API", "09:22:01", "10:16:01", ""]],
+        "sns_daily": [["Date", "Day", "Index", "Expiry", "DTE", "Status", "AM net ₹", "PM net ₹", "Day gross ₹", "Charges ₹",
+                       "Day net ₹", "Trailing SL", "Max margin ₹ (with hedges)", "Lots", "Note", "Updated (IST)"],
+                      ["2026-12-01", "Tue", "NIFTY", "2026-12-01", "0", "TRADED", "-11939", "6200", "-4700", "1039",
+                       "-5739", "", "98765", "5", "", "2026-12-01 15:14"]],
         "hm_signals": [["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)"],
                        ["2026-11-27 16:45", "2026-11-27", "BUY", "SAMPLE2", "250", "61.2"]],
         "hm_weekly": [["Week ending", "Buy signals", "Sell signals", "Open signals (all)", "Open live signals",

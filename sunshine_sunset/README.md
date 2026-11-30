@@ -1,0 +1,65 @@
+# Sunshine & Sunset, paper trading on AngelOne
+
+`sns_paper.py` paper-trades the Lemonn "Sunshine & Sunset" index straddle (user's version of 30 Nov 2026,
+"expiry day + day before"). **It never places an order.** It logs in to AngelOne for prices and the margin
+calculator only, and never logs out, so the live Adaptive Strangle's session is left alone.
+
+## Rules
+
+| | NIFTY (NFO) | SENSEX (BFO) |
+|---|---|---|
+| Days | Mon, Tue | Wed, Thu |
+| Only when | weekly expiry is today or the next trading day | same |
+| Morning | hedges 09:21, sell ATM straddle 09:22, exit 10:16 | hedges 09:21, sell 09:22, exit 10:30 |
+| Afternoon | hedges 14:26, sell 14:27, exit 15:14 | hedges 13:34, sell 13:35, exit 15:14 |
+| Stop loss | 50% on each short leg; only that leg closes | same |
+| Trailing stop | none | one for the whole day, per lot: at ₹2,000/lot profit lock ₹750/lot, +₹10/lot for every further ₹20/lot (5 lots: ₹10,000 → ₹3,750, +₹50 per ₹100). When hit, everything closes and the afternoon is not traded |
+
+* Size: 5 lots on every leg (`SNS_LOTS`). Lot size comes from AngelOne's scrip master.
+* Hedges: the OTM call and the OTM put nearest to ATM whose premium is ₹5 or less (scanning 40 strikes;
+  if nothing is that cheap, the cheapest one; with no quotes at all, 20 strikes OTM).
+* **Hedges first, then sells**: both hedges must be bought and confirmed filled before the straddle is sold.
+  If either hedge cannot be filled, the other is sold back and the session is skipped. The sell step checks
+  the confirmation again before selling.
+* Hedges stay on until the session exit, even if both short legs are stopped out. No re-entry.
+* Friday is never traded. Holidays come from `etf_dukan/nse_holidays.txt`.
+
+## Paper fills and charges
+
+Buys fill at the best ask and sells at the best bid of AngelOne's FULL quote (LTP when there is no depth).
+Stops are checked on LTP every 3 s (`SNS_POLL_SECS`), kept slow so the live bot's AngelOne data limit is not used up.
+P&L after charges: ₹20 per order, STT on sell premium, exchange and SEBI fees, stamp duty, 18% GST.
+
+## Margin
+
+At each entry the bot asks AngelOne's margin calculator (`getMarginApi`, product `INTRADAY`) for the margin of the
+whole 5-lot position (2 hedges + 2 shorts) and of the straddle without hedges, and writes both. If the API does not
+answer, a rough estimate is written instead and the "Margin source" column says so.
+
+## Where to look
+
+* Google Sheet (V2, `GSHEET_ID_V2`): tab **SnS_Paper_Trades** (one row per session entry, written at entry with the
+  margin and updated at exit) and tab **SnS_Paper_Daily** (one row per day). Both are created on the first run.
+* Dashboard (port 8080): tab **Sunshine & Sunset paper**.
+* Telegram: day plan, hedges confirmed, straddle sold with margin, each stop loss, each session close, day end;
+  plus a line in the 3:45 pm daily summary.
+* VM: `sunshine_sunset/logs/paper.log`, state `sunshine_sunset/state/sns_<yyyymmdd>.json`.
+
+## Running
+
+Cron (written by `setup_vm_extras.sh` on every boot, tag `# SNS-PAPER`): every 5 minutes 09:00-15:55 Mon-Thu under
+`flock`. The first start runs the whole day; if it crashes, the next cron tick restarts it and it resumes from the
+state file (an open straddle is monitored again, never sold twice). A start after an entry time + 5 min skips that session.
+
+```
+python3 sunshine_sunset/sns_paper.py          # run today
+python3 sunshine_sunset/sns_paper.py plan     # what today would trade (no login)
+python3 sunshine_sunset/sns_paper.py status   # today's state
+python3 sunshine_sunset/test_sns_paper.py     # offline tests (simulated clock and broker)
+```
+
+Settings (config.env, all optional): `SNS_ENABLED` (1), `SNS_LOTS` (5), `SNS_SL_PCT` (50), `SNS_HEDGE_MAX_PREMIUM` (5),
+`SNS_POLL_SECS` (3), `SNS_ENTRY_GRACE_MIN` (5), `SNS_MARGIN_PRODUCT` (INTRADAY), `SNS_GSHEET_ID` (defaults to
+`GSHEET_ID_V2`), `SNS_API_KEY` / `SNS_CLIENT_CODE` / `SNS_PIN` / `SNS_TOTP_SECRET` (default: the AngelOne ones).
+
+Live trading is not built: `SNS_PAPER_MODE=0` only sends a warning and keeps paper mode.
