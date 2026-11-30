@@ -154,7 +154,10 @@ def fetch_raw():
                 try:
                     out[n] = gc.open_by_key(sid).values_get(RANGES[n][1]).get("values", [])
                 except Exception as e2:
-                    errors[n] = str(e2)[:200]
+                    if "Unable to parse range" in str(e2):   # tab not created yet (bot has not run): show as empty
+                        out[n] = []
+                    else:
+                        errors[n] = str(e2)[:200]
     return out, errors
 
 
