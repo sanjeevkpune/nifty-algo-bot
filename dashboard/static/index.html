@@ -36,6 +36,17 @@ th{color:var(--muted);font-weight:600}td.n,th.n{text-align:right}
 a{color:var(--accent)}
 th button.sort{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit;white-space:nowrap}
 th button.sort:hover{color:var(--fg);text-decoration:underline}th button.sort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:inherit;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;color:var(--muted);cursor:pointer}
+.chip:hover{color:var(--fg)}.chip.on{color:var(--fg);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strat{display:flex;flex-direction:column;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
+.strat .card{background:var(--bg)}
+.rules{display:grid;grid-template-columns:minmax(110px,170px) 1fr;gap:8px 16px;margin:0}
+.rules dt{color:var(--muted);font-size:12px;font-weight:600}.rules dd{margin:0;max-width:90ch}
+@media (max-width:560px){.rules{grid-template-columns:1fr}.rules dd{margin-bottom:6px}}
+tr.pick{cursor:pointer}tr.pick:hover td{background:var(--bg)}tr.sel td{background:var(--bg);font-weight:600}
+.note{border-left:3px solid var(--accent);padding:6px 10px;font-size:13px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -116,8 +127,14 @@ th button.sort:hover{color:var(--fg);text-decoration:underline}th button.sort:fo
   </section>
 
   <section id="backtests" hidden>
-    <h2>Tradetron backtests</h2>
-    <p class="muted">Copied from each finished run's Tradetron report into the "Tradetron Backtests" tab of your V2 sheet. COVERAGE_PARTIAL means Tradetron lacked data for part of the window. Lemonn v3 dual session and Adaptive V4.2 have no finished run yet.</p>
+    <h2>Option-selling strategies: 5 lots, ₹12 lakh</h2>
+    <p class="muted">Every strategy discussed so far, tested the same way: 5 lots (NIFTY 65, SENSEX 20 per lot for the whole period), net of taxes, 0.05% slippage and ₹20 per order + GST. "% per year" is the average month × 12 on ₹12 lakh. "Oct23-Oct26" puts every strategy on the same 37 months. Click a row or a name below to see its rules. From the V2 sheet tabs Strategy Rules, Strategy Backtests 5L and Strategy Monthly 5L<span id="lib-src"></span>.</p>
+    <div class="tw"><table id="lib-table"></table></div>
+    <div class="chips" id="lib-chips" role="tablist" aria-label="Strategy"></div>
+    <article class="strat" id="lib-detail"></article>
+    <p class="muted">Backtests use Tradetron 1-minute option data. Past results are not a promise of future returns.</p>
+    <h2>Tradetron backtests (earlier runs, ₹1 lakh basis)</h2>
+    <p class="muted">Copied from each finished run's Tradetron report into the "Tradetron Backtests" tab of your V2 sheet. COVERAGE_PARTIAL means Tradetron lacked data for part of the window.</p>
     <div class="tw"><table id="bt-table"></table></div>
     <h3>Straddle Seller v4: monthly P&amp;L in the backtest</h3><div class="chart" id="bt-v4"></div>
     <h2>ETF ki Dukan backtest (new setup, Python engine)</h2>
@@ -151,7 +168,7 @@ function cards(id, items) {
     const b = el('span', 'big', v === null || v === undefined ? '—' : fmt(v, f)); if (signed) sign(b, v); c.append(b); return c;
   }));
 }
-const SORT = {}, TABLES = {};
+const SORT = {}, TABLES = {}, ROWHOOK = {};
 function sortVal(v) { return v === null || v === undefined || v === '' ? null : v; }
 function sortRows(rows, k, dir) {
   return rows.slice().sort((a, b) => { const x = sortVal(a[k]), y = sortVal(b[k]);
@@ -180,7 +197,7 @@ function table(id, rows, cols, empty) {
     let v = row[k]; const td = el('td', f ? 'n' : '');
     if (f === 'link') { td.className = ''; if (typeof v === 'string' && /^https:\/\//.test(v)) { const a = el('a', '', 'Report'); a.href = v; a.target = '_blank'; a.rel = 'noopener'; td.append(a); } }
     else { td.textContent = fmt(v, f); if (/pnl|p_l|profit|return|vs_nifty/.test(k)) sign(td, v); }
-    r.append(td); }); tb.append(r); });
+    r.append(td); }); if (ROWHOOK[id]) ROWHOOK[id](r, row); tb.append(r); });
   t.replaceChildren(thead, tb);
 }
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -221,6 +238,55 @@ function chart(id, rows, o) {
 }
 function pill(id, mode) { const p = $(id); p.textContent = mode || '—'; p.className = 'pill ' + (mode || ''); }
 
+let PICK = null;
+function libRows(lib) {
+  return lib.list.map((s) => { const p = s.perf || {}, r = s.rules;
+    return {id: s.id, name: r.strategy, group: p.type || r.group, window: p.window || 'Backtest pending', months: p.months, total: p.total_net,
+      pct: p.per_year_on_12l, c_pct: p.oct23_oct26_per_year, losing: p.losing_months, dd: p.worst_drawdown_month_end,
+      dd_daily: p.worst_drawdown_daily, worst: p.worst_month, margin: isN(p.margin_low) ? short(p.margin_low) + '-' + short(p.margin_high).replace('₹', '') : ''}; });
+}
+function renderLibrary(lib) {
+  $('lib-src').textContent = lib.source === 'snapshot' ? ' (those tabs could not be read, so the repo copy of 30 Nov 2026 is shown)' : '';
+  const list = lib.list || [];
+  if (!list.length) { $('lib-chips').replaceChildren(); $('lib-detail').replaceChildren(el('p', 'muted', 'No strategies in the Strategy Rules tab yet.')); table('lib-table', [], [['name', 'Strategy']]); return; }
+  if (!PICK || !list.some((s) => s.id === PICK)) PICK = list[0].id;
+  ROWHOOK['lib-table'] = (tr, row) => { tr.classList.add('pick'); tr.classList.toggle('sel', row.id === PICK); tr.tabIndex = 0;
+    const go = () => { PICK = row.id; renderLibrary(lib); };
+    tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }); };
+  table('lib-table', libRows(lib), [['name', 'Strategy'], ['group', 'Type'], ['window', 'Window'], ['total', 'Total net ₹', 'r'], ['pct', '% / yr on ₹12L', 'p'], ['c_pct', 'Oct23-Oct26 % / yr', 'p'], ['losing', 'Losing months', 'n'], ['months', 'Months', 'n'], ['dd', 'Worst DD month-end ₹', 'r'], ['dd_daily', 'Worst DD daily ₹', 'r'], ['worst', 'Worst month ₹', 'r'], ['margin', 'Margin (approx.)']], 'No rows.');
+  $('lib-chips').replaceChildren(...list.map((s) => { const b = el('button', 'chip' + (s.id === PICK ? ' on' : ''), s.rules.strategy);
+    b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', s.id === PICK ? 'true' : 'false');
+    b.addEventListener('click', () => { PICK = s.id; renderLibrary(lib); }); return b; }));
+  const s = list.find((x) => x.id === PICK), r = s.rules, p = s.perf;
+  const box = $('lib-detail'); box.replaceChildren();
+  const h = el('h3'); h.style.fontSize = '16px'; h.textContent = r.strategy + ' '; h.append(el('span', 'pill', r.group || '')); box.append(h);
+  box.append(el('p', 'muted', r.where_status || ''));
+  if (p) {
+    const g = el('div', 'grid'); g.id = 'lib-cards'; box.append(g);
+    cards('lib-cards', [['Total net, ' + (p.window || ''), p.total_net, 'rs', 1], ['% per year on ₹12L', p.per_year_on_12l, 'pct', 1],
+      ['Oct23-Oct26 % per year', p.oct23_oct26_per_year, 'pct', 1], ['Losing months', (p.losing_months ?? '—') + ' of ' + (p.months ?? '—')],
+      ['Worst drawdown, month-end', p.worst_drawdown_month_end, 'rs', 1], ['Worst drawdown, daily', p.worst_drawdown_daily, 'rs', 1],
+      ['Worst month (' + (p.worst_month_when || '') + ')', p.worst_month, 'rs', 1], ['Margin, approx.', isN(p.margin_low) ? short(p.margin_low) + ' to ' + short(p.margin_high) : null]]);
+  } else box.append(el('p', 'note', 'Backtest not in yet. The rules are below; the performance card appears once a row with id "' + s.id + '" is added to the Strategy Backtests 5L tab.'));
+  const dl = el('dl', 'rules');
+  [['Instrument', 'instrument_and_expiry'], ['Holding', 'holding'], ['Trading days', 'trading_days'], ['Entry', 'entry'], ['Exit', 'exit'],
+   ['Stop loss', 'stop_loss'], ['No-trade days and filters', 'no_trade_days_and_filters'], ['Size', 'size_5_lots'],
+   ['Assumptions and caveats', 'assumptions_and_caveats'], ['Source', 'source']].forEach(([lab, k]) => {
+    if (r[k] === null || r[k] === undefined || r[k] === '') return; dl.append(el('dt', '', lab), el('dd', '', String(r[k]))); });
+  box.append(dl);
+  if (s.monthly && s.monthly.length) {
+    box.append(el('h3', '', 'Net P&L by month (bars) and running total (line)'));
+    const c = el('div', 'chart'); c.id = 'lib-chart'; box.append(c);
+    chart('lib-chart', s.monthly, {x: 'month', y: 'pnl', line: 'cum', label: r.strategy + ' monthly net P&L'});
+  }
+  if (p) {
+    const yt = el('div', 'tw'), t = el('table'); t.id = 'lib-years'; yt.append(t); box.append(el('h3', '', 'Net P&L by calendar year (2021 = Oct-Dec, 2026 = to Oct)'), yt);
+    table('lib-years', [Object.fromEntries([['label', 'Net ₹']].concat(s.years.map((y) => [y.year, y.pnl])))],
+      [['label', '']].concat(s.years.map((y) => [y.year, y.year, 'r'])));
+    if (p.notes) box.append(el('p', 'note', String(p.notes)));
+    if (typeof p.report === 'string' && /^https:\/\//.test(p.report)) { const a = el('a', '', 'Open the Tradetron report'); a.href = p.report; a.target = '_blank'; a.rel = 'noopener'; const q = el('p'); q.append(a); box.append(q); }
+  }
+}
 let DATA = null;
 function render() {
   const d = DATA; if (!d) return;
@@ -279,6 +345,7 @@ function render() {
   table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
 
   const bt = d.backtests;
+  renderLibrary(bt.library || {list: []});
   table('bt-table', bt.tradetron, [['strategy', 'Strategy'], ['window', 'Window'], ['capital', 'Capital', 'r'], ['net_p_l', 'Net P&L', 'r'], ['cagr', 'CAGR %', 'p'], ['win_rate', 'Win rate %', 'p'], ['max_dd', 'Max DD (₹)', 'r'], ['sharpe', 'Sharpe', 'p'], ['trades', 'Trades', 'n'], ['high_caveats', 'High caveats'], ['report', 'Report', 'link'], ['updated', 'Copied on']], 'The "Tradetron Backtests" tab is empty.');
   chart('bt-v4', bt.v4_monthly, {x: 'month', y: 'p_l', label: 'v4 backtest monthly P&L', empty: 'No monthly rows.'});
   const e = bt.etf_summary || {};

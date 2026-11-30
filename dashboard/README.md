@@ -10,9 +10,16 @@ One password-protected page for every bot in this repo, served by the trading VM
 | Lemonn v3 dual session | V2 sheet: `Lemonn_Dual_v3`, `Lemonn_Log` |
 | Adaptive strangle | V2 sheet: `Sheet1` |
 | Hilega-Milega alerts | V2 sheet: `HM_Trades`, `HM_Signals`, `HM_Weekly` (written by the weekly GitHub workflow; every signal, no cap) |
-| Backtests | V2 sheet: `Tradetron Backtests`, `Tradetron v4 Monthly`, `ETF Backtest` |
+| Backtests | V2 sheet: `Strategy Rules`, `Strategy Backtests 5L`, `Strategy Monthly 5L` (every option-selling strategy on one basis: 5 lots, ₹12L), then `Tradetron Backtests`, `Tradetron v4 Monthly`, `ETF Backtest` |
 
-The backtest tabs are copies of the Tradetron reports (and the ETF new-setup report), so the VM needs
+The Backtests tab starts with one entry per option-selling strategy (the three VM bots and the YouTube strategies):
+its rules (entry, exit, stop loss, no-trade days), a performance card at 5 lots on ₹12L, monthly and yearly P&L.
+To add or change a strategy, edit the three `Strategy ...` tabs: one row per strategy in `Strategy Rules` and
+`Strategy Backtests 5L` with the same `id`, and a column named by that `id` in `Strategy Monthly 5L`. A strategy with
+rules but no backtest row shows "Backtest not in yet". `strategy_snapshot.json` is a copy of those tabs (30 Nov 2026),
+used only when the tabs are empty or unreadable, and in demo mode.
+
+The other backtest tabs are copies of the Tradetron reports (and the ETF new-setup report), so the VM needs
 no Tradetron login. Ask Claude to refresh them after a new backtest.
 
 Nothing private is in the repo: sheet ids come from `/etc/trade-config/*.env`, the sheets are read with the

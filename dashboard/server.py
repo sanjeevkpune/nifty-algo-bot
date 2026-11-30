@@ -131,7 +131,22 @@ RANGES = {  # name: (sheet, range)
     "hm_weekly": ("v2", "HM_Weekly!A1:P1000"),
     "hmp_trades": ("v2", "HM_Paper_Trades!A1:V3000"),
     "hmp_daily": ("v2", "HM_Paper_Daily!A1:O3000"),
+    "strat_rules": ("v2", "'Strategy Rules'!A1:N60"),
+    "strat_bt": ("v2", "'Strategy Backtests 5L'!A1:AA60"),
+    "strat_monthly": ("v2", "'Strategy Monthly 5L'!A1:Z240"),
 }
+SNAPSHOT_FILE = os.path.join(HERE, "strategy_snapshot.json")
+STRAT_KEYS = ("strat_rules", "strat_bt", "strat_monthly")
+
+
+def strategy_snapshot():
+    """Repo copy of the three Strategy tabs: used when the sheet tabs are empty or unreadable, and in demo mode."""
+    try:
+        with open(SNAPSHOT_FILE, encoding="utf-8") as f:
+            snap = json.load(f)
+        return {k: snap.get(k, []) for k in STRAT_KEYS}
+    except (OSError, ValueError):
+        return {k: [] for k in STRAT_KEYS}
 
 
 def fetch_raw():
@@ -175,6 +190,37 @@ def by_date_sum(pairs):
 
 def num(v):
     return v if isinstance(v, (int, float)) else 0.0
+
+
+def strategy_library(raw, errors):
+    """One entry per option-selling strategy: rules (Strategy Rules tab), 5-lot performance card
+    (Strategy Backtests 5L) and month-by-month net P&L (Strategy Monthly 5L)."""
+    source = "sheet"
+    if not raw.get("strat_rules") or not raw.get("strat_bt"):
+        snap = strategy_snapshot()
+        raw = dict(raw, **snap)
+        source = "snapshot"
+        for k in STRAT_KEYS:
+            errors.pop(k, None)   # the snapshot stands in, so an unreadable tab is not an error on the page
+    rules = to_rows(raw.get("strat_rules"))
+    perf = {str(r.get("id")): r for r in to_rows(raw.get("strat_bt")) if r.get("id")}
+    monthly = to_rows(raw.get("strat_monthly"))
+    out = []
+    for r in rules:
+        sid = str(r.get("id") or "")
+        if not sid:
+            continue
+        key = slug(sid)
+        cum, series = 0.0, []
+        for m in monthly:
+            v = m.get(key)
+            if isinstance(v, float):
+                cum += v
+                series.append({"month": str(m.get("month")), "pnl": v, "cum": round(cum, 2)})
+        p = perf.get(sid)
+        years = [{"year": y, "pnl": p.get(y)} for y in ("2021", "2022", "2023", "2024", "2025", "2026")] if p else []
+        out.append({"id": sid, "rules": r, "perf": p, "monthly": series, "years": years})
+    return {"source": source, "list": out}
 
 
 def build(raw, errors):
@@ -289,13 +335,13 @@ def build(raw, errors):
         "adaptive": {"days": ad_days, "log": list(reversed(ad))},
         "hm": hm,
         "hmp": hmp,
-        "backtests": {"tradetron": R.get("tt_backtests", []), "v4_monthly": R.get("tt_v4_monthly", []),
+        "backtests": {"library": strategy_library(raw, errors), "tradetron": R.get("tt_backtests", []), "v4_monthly": R.get("tt_v4_monthly", []),
                       "etf_summary": etf_bt_summary, "etf_yearly": etf_bt_yearly},
     }
 
 
 def demo_raw():
-    return {
+    return {**strategy_snapshot(),
         "etf_capital": [["Total capital added", "₹4,000,000"], ["Realised net profit", "-"], ["Free cash", "₹3,920,235"],
                         ["Open positions / max", "2 / 30"], ["Unrealised P/L (open + core)", "₹130"],
                         ["Net worth (capital + unrealised)", "₹4,000,130"]],
