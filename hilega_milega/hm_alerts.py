@@ -455,8 +455,9 @@ def message(st, ev, W, wend, fno_src):
         notes.append(fno_src)
     if ev["revised"]:
         notes.append("not acted on (signal gone after split adjustment): " + ", ".join(ev["revised"]))
-    if ev["missing"]:
-        notes.append("⚠️ no price data: " + ", ".join(sorted(set(ev["missing"]))))
+    missing = sorted(set(ev["missing"]) & (set(live_open) | {f["sym"] for f in buys}))   # seed-only stocks: sheet/log only
+    if missing:
+        notes.append("⚠️ no price data: " + ", ".join(missing))
     if notes:
         L.append("Note: " + " · ".join(notes))
     return "\n".join(L)
