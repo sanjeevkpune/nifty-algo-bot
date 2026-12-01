@@ -9,6 +9,7 @@ never disturb a bot:
   Lemonn v4 sideways (Dhan)     state/lemonn_v4_<yyyymmdd>.json
   ETF ki Dukan (AngelOne)       etf_dukan/logs/<mode>_bot_log.csv + etf_dukan/locks/run_<date>_<mode>.json
   Hilega-Milega paper (AngelOne prices) hilega_milega/state/paper_state.json
+  Sunshine & Sunset paper (AngelOne)    sunshine_sunset/state/sns_<yyyymmdd>.json
 plus the VM's disk use.
 
 Totals are REALISED P&L only, live and paper kept apart (never mixed with unrealised gains).
@@ -229,6 +230,41 @@ class Summary:
                 f"{last.get('open', 0)} open, P&L {inr(last.get('open_pnl'))} · booked {inr(last.get('realised'))}")
         self.add(txt, realised, "PAPER")
 
+    # ---------------- Sunshine & Sunset, paper (sunshine_sunset/sns_paper.py) ----------------
+    def sns_paper(self):
+        head = "🌞 Sunshine & Sunset"
+        if os.environ.get("SNS_ENABLED", "1").strip().lower() in ("0", "false", "no") or self.day.weekday() > 3:
+            return
+        st = read_json(os.path.join(HERE, "sunshine_sunset", "state", f"sns_{self.day:%Y%m%d}.json"))
+        if not st:
+            self.add(f"{head} [PAPER]: did not run today")
+            self.issues.append("Sunshine & Sunset paper bot did not run today (cron every 5 min 09:00-15:55, Mon-Thu).")
+            return
+        if st.get("status") == "NO TRADE":
+            self.add(f"{head} [PAPER]: no trade ({st.get('note', '')})")
+            return
+        self.ran += 1
+        try:
+            sys.path.insert(0, os.path.join(HERE, "sunshine_sunset"))
+            from sns_paper import session_money
+        except Exception as e:
+            self.add(f"{head} [PAPER]: could not read ({e})")
+            return
+        parts, net = [], 0.0
+        for n, s in (st.get("sessions") or {}).items():
+            if s.get("legs"):
+                g, c = session_money(st, s)
+                net += g - c
+                parts.append(f"{n} {s.get('status')} {inr(g - c)}")
+            else:
+                parts.append(f"{n} {s.get('status')}")
+        txt = f"{head} [PAPER] {st.get('index')} ({st.get('dte')} DTE): " + ", ".join(parts)
+        if (st.get("trail") or {}).get("hit"):
+            txt += " · trailing stop hit"
+        self.add(txt, net, "PAPER")
+        if not st.get("done"):
+            self.issues.append("Sunshine & Sunset day not finished at 3:45 pm. Check sunshine_sunset/logs/paper.log.")
+
     # ---------------- VM ----------------
     def vm(self):
         try:
@@ -298,6 +334,7 @@ def main():
            paper=not env_on("DHAN_V4_LIVE"))
     s.etf()
     s.hm_paper()
+    s.sns_paper()
     s.vm()
 
     if is_holiday(day):

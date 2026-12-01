@@ -1,0 +1,966 @@
+#!/usr/bin/env python3
+"""
+Sunshine & Sunset PAPER bot on AngelOne prices  --  PAPER ONLY, this script never places an order.
+
+Strategy (Lemonn "Sunshine & Sunset", user's version of 30 Nov 2026, "expiry day + day before"):
+  * Mon/Tue NIFTY (NFO), Wed/Thu SENSEX (BFO), and only when the nearest weekly expiry is TODAY or the
+    NEXT trading day. Friday never. 5 lots on every leg (SNS_LOTS).
+  * Two sessions a day. Each one: buy the hedges first (one OTM call + one OTM put, the strike nearest
+    to ATM whose premium is Rs 5 or less), CONFIRM both hedges are filled, and only then, one minute
+    later, sell the ATM call and ATM put. If a hedge cannot be filled, the straddle is NOT sold.
+        NIFTY   morning hedges 09:21, sell 09:22, exit 10:16   afternoon hedges 14:26, sell 14:27, exit 15:14
+        SENSEX  morning hedges 09:21, sell 09:22, exit 10:30   afternoon hedges 13:34, sell 13:35, exit 15:14
+  * Stop loss 50% on each short leg separately (premium 1.5x its sell price): only that leg is closed.
+    No re-entry. Hedges stay on until the session exit time.
+  * SENSEX only: one trailing stop for the whole day, per lot: once the day's profit (all legs, hedges
+    included, before charges) reaches Rs 2,000 per lot, Rs 750 per lot is locked; every further Rs 20
+    per lot raises the lock by Rs 10 per lot. If the profit falls back to the lock, everything is
+    closed and the day is over (the afternoon session is not traded).
+
+Paper fills: buys at the best ask, sells at the best bid of AngelOne's FULL quote (LTP if no depth).
+Stops are checked on LTP every SNS_POLL_SECS (3 s; kept slow so the live Adaptive Strangle's
+AngelOne data limit is not eaten up). This bot logs in for DATA ONLY and never logs out, so the
+session of the live bot is never touched.
+
+For each entry the margin AngelOne would block for the position (hedges + straddle, all lots) is
+read from AngelOne's margin calculator API (rest/secure/angelbroking/margin/v1/batch); the margin
+without hedges is recorded too. If the API does not answer, a rough estimate is written and marked
+as such.
+
+Output:
+  * Google Sheet (GSHEET_ID_V2) tab SnS_Paper_Trades: one row per session entry, written at entry
+    (with the margin) and updated at exit. Tab SnS_Paper_Daily: one row per day.
+  * Telegram (notify.py): hedges, straddle sold (+ margin), each stop loss, each session close, day end.
+  * state/sns_<yyyymmdd>.json: the day's state, so a restart (cron watchdog) resumes open positions.
+
+Runs on the VM from cron (setup_vm_extras.sh, tag # SNS-PAPER): every 5 min 09:00-15:55 Mon-Thu with
+flock, so one process runs the day and a crashed one is restarted and resumes.
+
+Usage:  python3 sunshine_sunset/sns_paper.py          run today
+        python3 sunshine_sunset/sns_paper.py plan     show today's plan (no login, no writes)
+        python3 sunshine_sunset/sns_paper.py status   print today's state
+"""
+import datetime as dt
+import json
+import math
+import os
+import sys
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, REPO)                                  # notify.py
+
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
+def _load_env(path):
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+
+for _p in ("/etc/trade-config/config.env", os.path.join(HERE, "sns.env")):
+    _load_env(_p)
+
+
+def env(name, default=None):
+    v = os.environ.get(name)
+    return default if v is None or v.strip() == "" else v.strip()
+
+
+ENABLED = env("SNS_ENABLED", "1").lower() not in ("0", "false", "no")
+PAPER = env("SNS_PAPER_MODE", "1").lower() not in ("0", "false", "no")
+LOTS = int(env("SNS_LOTS", "5"))
+SL_PCT = float(env("SNS_SL_PCT", "50"))
+HEDGE_MAX_PREMIUM = float(env("SNS_HEDGE_MAX_PREMIUM", "5"))
+HEDGE_SCAN_STRIKES = int(env("SNS_HEDGE_SCAN_STRIKES", "40"))
+HEDGE_FALLBACK_STRIKES = int(env("SNS_HEDGE_FALLBACK_STRIKES", "20"))
+ENTRY_GRACE_MIN = int(env("SNS_ENTRY_GRACE_MIN", "5"))
+POLL_SECS = float(env("SNS_POLL_SECS", "3"))
+DATA_FAIL_ALERT_SECS = int(env("SNS_DATA_FAIL_ALERT_SECS", "60"))
+MAX_RELOGINS = int(env("SNS_MAX_RELOGINS", "2"))
+MARGIN_PRODUCT = env("SNS_MARGIN_PRODUCT", "INTRADAY")
+STATE_DIR = env("SNS_STATE_DIR", os.path.join(HERE, "state"))
+CACHE_DIR = os.path.join(HERE, "cache")
+SHEET_ID = env("SNS_GSHEET_ID", env("GSHEET_ID_V2"))
+SA_FILE = env("SERVICE_ACCOUNT_FILE", os.path.join(REPO, "service_account.json"))
+if not os.path.isabs(SA_FILE):
+    SA_FILE = os.path.join(REPO, SA_FILE)
+API_KEY = env("SNS_API_KEY", env("API_KEY"))
+CLIENT_CODE = env("SNS_CLIENT_CODE", env("CLIENT_CODE"))
+PIN = env("SNS_PIN", env("PIN"))
+TOTP_SECRET = env("SNS_TOTP_SECRET", env("TOTP_SECRET"))
+
+# charges (AngelOne F&O options): Rs 20 per order, STT on sell premium, exchange, SEBI, stamp on buy, GST
+BROKERAGE = float(env("SNS_BROKERAGE_PER_ORDER", "20"))
+STT_SELL = float(env("SNS_STT_SELL_PCT", env("STT_SELL_PCT", "0.0015")))
+EXCH_PCT = {"NFO": float(env("SNS_EXCHANGE_PCT_NSE", "0.0003503")),
+            "BFO": float(env("SNS_EXCHANGE_PCT_BSE", "0.000325"))}
+SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
+
+INDICES = {
+    "NIFTY": {"exch": "NFO", "spot_exch": "NSE", "spot_token": "99926000", "weekdays": (0, 1), "step": 50,
+              "sessions": [("AM", "09:21", "09:22", "10:16"), ("PM", "14:26", "14:27", "15:14")], "trail": None},
+    "SENSEX": {"exch": "BFO", "spot_exch": "BSE", "spot_token": "99919000", "weekdays": (2, 3), "step": 100,
+               "sessions": [("AM", "09:21", "09:22", "10:30"), ("PM", "13:34", "13:35", "15:14")],
+               "trail": {"start": 2000.0, "lock": 750.0, "step": 20.0, "add": 10.0}},     # Rs per lot
+}
+ROLES = ("HCE", "HPE", "SCE", "SPE")          # hedge call / hedge put / short call / short put
+TAG = "🌞 Sunshine & Sunset PAPER"
+
+
+def now_ist():
+    return dt.datetime.now(IST)
+
+
+def sleep(secs):
+    time.sleep(secs)
+
+
+def log(*a):
+    print(f"[{now_ist():%H:%M:%S}]", *a, flush=True)
+
+
+def at(day, hhmm):
+    h, m = map(int, hhmm.split(":"))
+    return dt.datetime.combine(day, dt.time(h, m), tzinfo=IST)
+
+
+def r2(x):
+    return None if x is None else round(float(x), 2)
+
+
+def tg(text, loud=None):
+    try:
+        import notify
+        notify.send("", text, loud=loud, retry=False)
+    except Exception as e:
+        log(f"Telegram error: {e}")
+
+
+# ------------------------------------------------------------------ calendar
+def _holidays():
+    try:
+        with open(os.path.join(REPO, "etf_dukan", "nse_holidays.txt")) as f:
+            return {l.split("#")[0].strip() for l in f if l.split("#")[0].strip()}
+    except OSError:
+        return set()
+
+
+def is_trading_day(day):
+    return day.weekday() < 5 and day.isoformat() not in _holidays()
+
+
+def next_trading_day(day):
+    d = day + dt.timedelta(days=1)
+    while not is_trading_day(d):
+        d += dt.timedelta(days=1)
+    return d
+
+
+def index_for(day):
+    for name, cfg in INDICES.items():
+        if day.weekday() in cfg["weekdays"]:
+            return name
+    return None
+
+
+# ------------------------------------------------------------------ contracts (AngelOne scrip master)
+SCRIP_URL = "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
+
+
+def load_contracts(index, today):
+    """Options of `index` with expiry >= today: list of {symbol, token, strike, opt, expiry, lot}."""
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    path = os.path.join(CACHE_DIR, f"{index.lower()}_options.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            cached = json.load(f)
+        if cached.get("date") == today.isoformat():
+            return cached["rows"]
+    exch = INDICES[index]["exch"]
+    raw, err = None, None
+    for _ in range(3):
+        try:
+            raw = json.loads(urllib.request.urlopen(SCRIP_URL, timeout=90).read())
+            break
+        except Exception as e:
+            err = e
+            sleep(5)
+    if raw is None:
+        if os.path.exists(path) and time.time() - os.path.getmtime(path) < 4 * 86400:
+            log(f"scrip master download failed ({err}); using the cached list")
+            with open(path) as f:
+                rows = json.load(f)["rows"]
+            return [r for r in rows if r["expiry"] >= today.isoformat()]
+        raise RuntimeError(f"AngelOne scrip master unavailable: {err}")
+    rows = []
+    for r in raw:
+        if r.get("name") != index or r.get("instrumenttype") != "OPTIDX" or r.get("exch_seg") != exch:
+            continue
+        sym = str(r.get("symbol", ""))
+        if not sym.endswith(("CE", "PE")):
+            continue
+        try:
+            exp = dt.datetime.strptime(str(r["expiry"]), "%d%b%Y").date()
+        except (KeyError, ValueError):
+            continue
+        if exp < today:
+            continue
+        rows.append({"symbol": sym, "token": str(r["token"]), "strike": float(r["strike"]) / 100.0,
+                     "opt": sym[-2:], "expiry": exp.isoformat(), "lot": int(float(r.get("lotsize") or 0))})
+    with open(path, "w") as f:
+        json.dump({"date": today.isoformat(), "rows": rows}, f)
+    return rows
+
+
+def plan_day(today, contracts_loader=load_contracts):
+    """(index, expiry, dte, contracts, reason). index None = no trade today."""
+    if not is_trading_day(today):
+        return None, None, None, [], "market holiday"
+    index = index_for(today)
+    if index is None:
+        return None, None, None, [], "no Sunshine & Sunset trade on " + today.strftime("%A")
+    rows = contracts_loader(index, today)
+    exps = sorted({r["expiry"] for r in rows})
+    if not exps:
+        return None, None, None, [], f"no {index} option expiries in the AngelOne scrip master"
+    nearest = dt.date.fromisoformat(exps[0])
+    if nearest == today:
+        dte = 0
+    elif nearest == next_trading_day(today):
+        dte = 1
+    else:
+        return None, nearest.isoformat(), None, [], (f"{index} expiry {nearest:%a %d %b} is more than one trading day "
+                                                     "away (rule: expiry day and the day before only)")
+    return index, nearest.isoformat(), dte, [r for r in rows if r["expiry"] == exps[0]], "trade"
+
+
+# ------------------------------------------------------------------ AngelOne (data + margin only)
+class Broker:
+    def __init__(self):
+        self.smart = None
+        self.relogins = 0
+
+    def login(self):
+        missing = [k for k, v in {"API_KEY": API_KEY, "CLIENT_CODE": CLIENT_CODE, "PIN": PIN,
+                                  "TOTP_SECRET": TOTP_SECRET}.items() if not v]
+        if missing:
+            raise RuntimeError("missing AngelOne settings: " + ", ".join(missing))
+        import pyotp
+        from SmartApi import SmartConnect
+        try:
+            self.smart = SmartConnect(api_key=API_KEY, timeout=10)
+        except TypeError:
+            self.smart = SmartConnect(api_key=API_KEY)
+        for _ in range(3):
+            try:
+                res = self.smart.generateSession(CLIENT_CODE, PIN, pyotp.TOTP(TOTP_SECRET).now())
+                if res and res.get("status"):
+                    log("AngelOne session ok (data and margin only, no orders)")
+                    return
+                log(f"login rejected: {res}")
+            except Exception as e:
+                log(f"login error: {e}")
+            sleep(3)
+        raise RuntimeError("AngelOne login failed 3 times")
+
+    def _call(self, fn, *args):
+        """One API call; on an expired / invalid token log in again (at most MAX_RELOGINS a day) and retry once."""
+        try:
+            res = getattr(self.smart, fn)(*args)
+        except Exception as e:
+            res = {"status": False, "message": str(e)}
+        txt = str(res)[:300] if not (res and res.get("status")) else ""
+        if txt and any(s in txt for s in ("Invalid Token", "AG8001", "AG8002", "AG8003", "Token Expired")) \
+                and self.relogins < MAX_RELOGINS:
+            self.relogins += 1
+            log(f"AngelOne token rejected ({txt[:80]}); logging in again ({self.relogins}/{MAX_RELOGINS})")
+            self.login()
+            try:
+                res = getattr(self.smart, fn)(*args)
+            except Exception as e:
+                res = {"status": False, "message": str(e)}
+        return res
+
+    def ltp(self, req):
+        """req {exch: [tokens]} -> {token: ltp}"""
+        res = self._call("getMarketData", "LTP", req)
+        out = {}
+        if res and res.get("status") and res.get("data"):
+            for q in res["data"].get("fetched", []) or []:
+                p = float(q.get("ltp") or 0)
+                if p > 0:
+                    out[str(q.get("symbolToken"))] = p
+        return out
+
+    def quote(self, exch, token):
+        """{ltp, bid, ask} of one option (empty if unavailable)."""
+        res = self._call("getMarketData", "FULL", {exch: [str(token)]})
+        try:
+            q = res["data"]["fetched"][0]
+            depth = q.get("depth") or {}
+            bid = float((depth.get("buy") or [{}])[0].get("price") or 0)
+            ask = float((depth.get("sell") or [{}])[0].get("price") or 0)
+            return {"ltp": float(q.get("ltp") or 0), "bid": bid, "ask": ask}
+        except Exception:
+            return {}
+
+    def margin(self, positions):
+        """positions: [(exch, token, qty, 'BUY'/'SELL')] -> total margin Rs, or None."""
+        params = {"positions": [{"exchange": e, "qty": int(q), "price": 0, "productType": MARGIN_PRODUCT,
+                                 "token": str(t), "tradeType": s, "orderType": "MARKET"} for e, t, q, s in positions]}
+        res = self._call("getMarginApi", params)
+        try:
+            v = float(res["data"]["totalMarginRequired"])
+            return v if v > 0 else None
+        except Exception:
+            log(f"margin API: {str(res)[:200]}")
+            return None
+
+
+# ------------------------------------------------------------------ money
+def leg_charges(exch, side, qty, entry, exit_px):
+    """Charges for the entry order and (if closed) the exit order of one leg."""
+    total = 0.0
+    orders = [(side, entry)] + ([("SELL" if side == "BUY" else "BUY", exit_px)] if exit_px is not None else [])
+    for s, px in orders:
+        if px is None:
+            continue
+        value = qty * px
+        exch_fee = value * EXCH_PCT.get(exch, 0.00035)
+        sebi = value * SEBI_PCT
+        total += BROKERAGE + exch_fee + sebi + GST * (BROKERAGE + exch_fee + sebi)
+        total += value * STT_SELL if s == "SELL" else value * STAMP_BUY
+    return total
+
+
+def leg_pnl(leg):
+    px = leg["exit"] if leg.get("exit") is not None else leg.get("last", leg["entry"])
+    if leg.get("entry") is None or px is None:
+        return 0.0
+    return (px - leg["entry"]) * leg["qty"] * (1 if leg["side"] == "BUY" else -1)
+
+
+def session_money(st, s):
+    legs = [l for l in s.get("legs", {}).values() if l.get("entry") is not None]
+    gross = sum(leg_pnl(l) for l in legs)
+    ch = sum(leg_charges(st["exch"], l["side"], l["qty"], l["entry"], l.get("exit")) for l in legs)
+    return gross, ch
+
+
+def day_gross(st):
+    return sum(session_money(st, s)[0] for s in st["sessions"].values())
+
+
+def trail_lock(peak, trail, lots):
+    """Locked profit for a peak day profit (None until the trail starts)."""
+    start = trail["start"] * lots
+    if peak < start:
+        return None
+    steps = math.floor((peak - start) / (trail["step"] * lots) + 1e-9)
+    return trail["lock"] * lots + steps * trail["add"] * lots
+
+
+def estimate_margin(spot, qty, hedged):
+    naked = spot * qty * 0.10                  # rough: short ATM straddle ~10% of one side's notional
+    return naked * 0.35 if hedged else naked   # far OTM hedges cut it by roughly two thirds
+
+
+# ------------------------------------------------------------------ Google Sheet
+TRADE_HEAD = ["Entry id", "Date", "Day", "Index", "Expiry", "DTE", "Session", "Status", "Lots", "Qty",
+              "Spot at entry", "ATM strike", "Hedge CE", "Hedge CE buy", "Hedge CE sell", "Hedge PE", "Hedge PE buy",
+              "Hedge PE sell", "Hedges confirmed at", "Short CE", "CE sell", "CE SL", "CE exit", "CE exit time",
+              "CE exit reason", "Short PE", "PE sell", "PE SL", "PE exit", "PE exit time", "PE exit reason",
+              "Premium collected ₹", "Gross P&L ₹", "Charges ₹", "Net P&L ₹", "Margin required ₹ (with hedges)",
+              "Margin without hedges ₹", "Margin source", "Entry time", "Exit time", "Note"]
+DAILY_HEAD = ["Date", "Day", "Index", "Expiry", "DTE", "Status", "AM net ₹", "PM net ₹", "Day gross ₹", "Charges ₹",
+              "Day net ₹", "Trailing SL", "Max margin ₹ (with hedges)", "Lots", "Note", "Updated (IST)"]
+TRADES_TAB, DAILY_TAB = "SnS_Paper_Trades", "SnS_Paper_Daily"
+
+
+def trade_row(st, name, s):
+    L = s.get("legs", {})
+    g = lambda role, k: L.get(role, {}).get(k)
+    gross, ch = session_money(st, s)
+    entered = g("SCE", "entry") is not None
+    prem = ((g("SCE", "entry") or 0) + (g("SPE", "entry") or 0)) * st["qty"] if entered else None
+    day = dt.date.fromisoformat(st["date"])
+    vals = [f"{st['date']} {st['index']} {name}", st["date"], day.strftime("%a"), st["index"], st["expiry"], st["dte"],
+            name, s["status"], st["lots"], st["qty"], r2(s.get("spot")), s.get("atm"),
+            g("HCE", "symbol"), r2(g("HCE", "entry")), r2(g("HCE", "exit")),
+            g("HPE", "symbol"), r2(g("HPE", "entry")), r2(g("HPE", "exit")), s.get("hedged_at"),
+            g("SCE", "symbol"), r2(g("SCE", "entry")), r2(g("SCE", "sl")), r2(g("SCE", "exit")), g("SCE", "exit_at"),
+            g("SCE", "reason"), g("SPE", "symbol"), r2(g("SPE", "entry")), r2(g("SPE", "sl")), r2(g("SPE", "exit")),
+            g("SPE", "exit_at"), g("SPE", "reason"), r2(prem),
+            r2(gross) if s.get("legs") else None, r2(ch) if s.get("legs") else None,
+            r2(gross - ch) if s.get("legs") else None,
+            r2(s.get("margin")), r2(s.get("margin_naked")), s.get("margin_src"), s.get("entered_at"), s.get("closed_at"),
+            s.get("note", "")]
+    return ["" if v is None else v for v in vals]
+
+
+def daily_row(st):
+    nets = {}
+    for name, s in st["sessions"].items():
+        gross, ch = session_money(st, s)
+        nets[name] = (gross, ch) if s.get("legs") else None
+    gross = sum(v[0] for v in nets.values() if v)
+    ch = sum(v[1] for v in nets.values() if v)
+    tr = st.get("trail") or {}
+    trail_txt = ""
+    if tr.get("hit"):
+        trail_txt = f"hit at ₹{tr['hit_pnl']:,.0f} (peak ₹{tr['peak']:,.0f})"
+    elif tr.get("lock") is not None:
+        trail_txt = f"active, lock ₹{tr['lock']:,.0f}"
+    margins = [s.get("margin") for s in st["sessions"].values() if s.get("margin")]
+    day = dt.date.fromisoformat(st["date"])
+    traded = any(v for v in nets.values())
+    vals = [st["date"], day.strftime("%a"), st.get("index"), st.get("expiry"), st.get("dte"),
+            st.get("status") or ("DONE" if st.get("done") else "RUNNING"),
+            r2(nets["AM"][0] - nets["AM"][1]) if nets.get("AM") else None,
+            r2(nets["PM"][0] - nets["PM"][1]) if nets.get("PM") else None,
+            r2(gross) if traded else None, r2(ch) if traded else None, r2(gross - ch) if traded else None,
+            trail_txt, r2(max(margins)) if margins else None, st.get("lots"), st.get("note", ""),
+            now_ist().strftime("%Y-%m-%d %H:%M")]
+    return ["" if v is None else v for v in vals]
+
+
+class Sheet:
+    def __init__(self):
+        import gspread
+        self.sh = gspread.service_account(filename=SA_FILE).open_by_key(SHEET_ID)
+        self.ws = {}
+
+    def _ws(self, title, head):
+        if title not in self.ws:
+            try:
+                ws = self.sh.worksheet(title)
+            except Exception:
+                ws = self.sh.add_worksheet(title=title, rows=500, cols=len(head) + 2)
+            if ws.row_values(1) != head:
+                ws.update(range_name="A1", values=[head], value_input_option="RAW")
+                try:
+                    ws.freeze(rows=1)
+                except Exception:
+                    pass
+            self.ws[title] = ws
+        return self.ws[title]
+
+    def upsert(self, title, head, row):
+        ws = self._ws(title, head)
+        ids = ws.col_values(1)
+        if row[0] in ids:
+            ws.update(range_name=f"A{ids.index(row[0]) + 1}", values=[row], value_input_option="RAW")
+        else:
+            ws.append_row(row, value_input_option="RAW", table_range="A1")
+
+
+def open_sheet():
+    if not (SHEET_ID and os.path.exists(SA_FILE)):
+        log("Google Sheet not configured (GSHEET_ID_V2 / service_account.json): rows not written")
+        return None
+    try:
+        return Sheet()
+    except Exception as e:
+        log(f"Google Sheet open failed: {e}")
+        return None
+
+
+# ------------------------------------------------------------------ the day
+class Day:
+    def __init__(self, today, broker, sheet, contracts_loader=load_contracts):
+        self.today = today
+        self.broker = broker
+        self.sheet = sheet
+        self.loader = contracts_loader
+        self.path = os.path.join(STATE_DIR, f"sns_{today:%Y%m%d}.json")
+        self.st = None
+        self.contracts = []
+        self.sheet_warned = False
+        self.data_fail_since = None
+
+    # ---- state
+    def save(self):
+        os.makedirs(STATE_DIR, exist_ok=True)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.st, f, indent=1, default=str)
+        os.replace(tmp, self.path)
+
+    def load(self):
+        if os.path.exists(self.path):
+            with open(self.path) as f:
+                return json.load(f)
+        return None
+
+    def write_sheet(self, *session_names):
+        if not self.sheet:
+            return
+        try:
+            for n in session_names:
+                self.sheet.upsert(TRADES_TAB, TRADE_HEAD, trade_row(self.st, n, self.st["sessions"][n]))
+            self.sheet.upsert(DAILY_TAB, DAILY_HEAD, daily_row(self.st))
+        except Exception as e:
+            log(f"sheet write failed: {e}")
+            if not self.sheet_warned:
+                self.sheet_warned = True
+                tg(f"⚠️ {TAG}: Google Sheet not updated ({str(e)[:150]}). Trades are still tracked in the bot's state file.")
+
+    # ---- prices
+    def cfg(self):
+        return INDICES[self.st["index"]]
+
+    def spot(self):
+        c = self.cfg()
+        for _ in range(5):
+            v = self.broker.ltp({c["spot_exch"]: [c["spot_token"]]}).get(c["spot_token"])
+            if v:
+                return v
+            sleep(1)
+        return self.spot_from_options()
+
+    def spot_from_options(self):
+        """Fallback when the index price is unavailable: spot ~ K + CE - PE at the strike where CE and PE
+        are closest (put-call parity), searched over the listed strikes in two passes."""
+        ks = self.strikes()
+        if not ks:
+            return None
+        lo, hi = 0, len(ks) - 1
+        best = None
+        for _ in range(2):
+            idx = sorted({lo + round(i * (hi - lo) / 23) for i in range(24)})
+            pairs = [(ks[i], self.contract(ks[i], "CE"), self.contract(ks[i], "PE")) for i in idx]
+            pairs = [p for p in pairs if p[1] and p[2]]
+            q = self.broker.ltp({self.st["exch"]: [c["token"] for _, ce, pe in pairs for c in (ce, pe)]})
+            priced = [(abs(q[ce["token"]] - q[pe["token"]]), k, q[ce["token"]] - q[pe["token"]], ks.index(k))
+                      for k, ce, pe in pairs if q.get(ce["token"]) and q.get(pe["token"])]
+            if not priced:
+                return None
+            best = min(priced)
+            step = max(1, (hi - lo) // 23)
+            lo, hi = max(0, best[3] - step), min(len(ks) - 1, best[3] + step)
+        log(f"index price unavailable: spot taken from option prices ({best[1] + best[2]:.1f})")
+        return best[1] + best[2]
+
+    def contract(self, strike, opt):
+        for r in self.contracts:
+            if r["opt"] == opt and abs(r["strike"] - strike) < 1e-6:
+                return r
+        return None
+
+    def fill(self, token, side, fallback=None):
+        """Paper fill: buy at best ask, sell at best bid (LTP if no depth). None if no price at all."""
+        for i in range(3):
+            q = self.broker.quote(self.st["exch"], token)
+            px = q.get("ask") if side == "BUY" else q.get("bid")
+            if px and px > 0:
+                return px
+            if q.get("ltp"):
+                return q["ltp"]
+            v = self.broker.ltp({self.st["exch"]: [token]}).get(str(token))
+            if v:
+                return v
+            sleep(1 + i)
+        return fallback
+
+    def strikes(self):
+        return sorted({r["strike"] for r in self.contracts})
+
+    def atm(self, spot):
+        ks = self.strikes()
+        return min(ks, key=lambda k: (abs(k - spot), k))
+
+    def pick_hedge(self, opt, atm):
+        """OTM strike nearest to ATM whose premium is <= HEDGE_MAX_PREMIUM (scan up to 40 strikes)."""
+        ks = self.strikes()
+        i = ks.index(atm)
+        side = ks[i + 1:i + 1 + HEDGE_SCAN_STRIKES] if opt == "CE" else list(reversed(ks[max(0, i - HEDGE_SCAN_STRIKES):i]))
+        cands = [self.contract(k, opt) for k in side]
+        cands = [c for c in cands if c]
+        if not cands:
+            return None, "no OTM contracts"
+        q = {}
+        for j in range(0, len(cands), 50):
+            q.update(self.broker.ltp({self.st["exch"]: [c["token"] for c in cands[j:j + 50]]}))
+        priced = [(n, c, q[c["token"]]) for n, c in enumerate(cands, 1) if q.get(c["token"])]
+        under = [x for x in priced if x[2] <= HEDGE_MAX_PREMIUM]
+        if under:
+            n, c, px = under[0]
+            return c, f"{n} strikes OTM, ₹{px:.2f}"
+        if priced:
+            n, c, px = priced[-1]
+            return c, f"nothing at ₹{HEDGE_MAX_PREMIUM:g} or less within {len(cands)} strikes; took the cheapest ({n} OTM, ₹{px:.2f})"
+        c = cands[min(HEDGE_FALLBACK_STRIKES, len(cands)) - 1]
+        return c, f"no quotes; took {min(HEDGE_FALLBACK_STRIKES, len(cands))} strikes OTM"
+
+    # ---- legs
+    def new_leg(self, c, side):
+        return {"symbol": c["symbol"], "token": c["token"], "strike": c["strike"], "opt": c["opt"], "side": side,
+                "qty": self.st["qty"], "entry": None, "entry_at": None, "exit": None, "exit_at": None, "reason": None,
+                "last": None, "sl": None}
+
+    def close_leg(self, leg, reason, px=None):
+        if leg.get("exit") is not None or leg.get("entry") is None:
+            return
+        side = "SELL" if leg["side"] == "BUY" else "BUY"
+        px = px or self.fill(leg["token"], side, fallback=leg.get("last") or leg["entry"])
+        leg.update(exit=px, exit_at=now_ist().strftime("%H:%M:%S"), reason=reason, last=px)
+
+    # ---- one session
+    def hedge(self, name, s):
+        spot = self.spot()
+        if not spot:
+            return self.skip(name, s, "no index price from AngelOne at hedge time")
+        atm = self.atm(spot)
+        legs = {}
+        notes = []
+        for role, opt in (("HCE", "CE"), ("HPE", "PE")):
+            c, why = self.pick_hedge(opt, atm)
+            if not c:
+                return self.skip(name, s, f"no {opt} hedge: {why}")
+            legs[role] = self.new_leg(c, "BUY")
+            notes.append(f"{opt} {why}")
+        # buy both hedges and CONFIRM both fills before anything is sold
+        for role in ("HCE", "HPE"):
+            leg = legs[role]
+            px = self.fill(leg["token"], "BUY")
+            if not px:
+                for done in legs.values():           # undo the hedge that did fill
+                    if done.get("entry") is not None:
+                        self.close_leg(done, "hedge pair not complete")
+                s["legs"] = {k: v for k, v in legs.items() if v.get("entry") is not None}
+                return self.skip(name, s, f"hedge {leg['symbol']} could not be filled: straddle NOT sold")
+            leg.update(entry=px, last=px, entry_at=now_ist().strftime("%H:%M:%S"))
+        s.update(status="HEDGED", legs=legs, hedge_spot=r2(spot), atm_at_hedge=atm,
+                 hedged_at=now_ist().strftime("%H:%M:%S"), note="; ".join(notes))
+        self.save()
+        L = legs
+        log(f"{name}: hedges bought and confirmed: {L['HCE']['symbol']} @ {L['HCE']['entry']:.2f}, "
+            f"{L['HPE']['symbol']} @ {L['HPE']['entry']:.2f}")
+        tg(f"{TAG} · {self.st['index']} {name}\n🛡️ Hedges bought and confirmed ({self.st['lots']} lots, qty {self.st['qty']}): "
+           f"{L['HCE']['symbol']} @ ₹{L['HCE']['entry']:.2f} · {L['HPE']['symbol']} @ ₹{L['HPE']['entry']:.2f}")
+        return True
+
+    def hedges_confirmed(self, s):
+        L = s.get("legs", {})
+        return all(L.get(r, {}).get("entry") and L[r].get("exit") is None for r in ("HCE", "HPE"))
+
+    def sell(self, name, s):
+        if not self.hedges_confirmed(s):
+            for l in s.get("legs", {}).values():
+                self.close_leg(l, "hedges not confirmed")
+            return self.skip(name, s, "hedges not confirmed: straddle NOT sold")
+        spot = self.spot()
+        if not spot:
+            for l in s["legs"].values():
+                self.close_leg(l, "no index price")
+            return self.skip(name, s, "no index price from AngelOne at entry time")
+        atm = self.atm(spot)
+        ce, pe = self.contract(atm, "CE"), self.contract(atm, "PE")
+        if not (ce and pe):
+            for l in s["legs"].values():
+                self.close_leg(l, "ATM contract missing")
+            return self.skip(name, s, f"ATM {atm:g} contracts missing")
+        for role, c in (("SCE", ce), ("SPE", pe)):
+            leg = self.new_leg(c, "SELL")
+            px = self.fill(c["token"], "SELL")
+            if not px:
+                for l in s["legs"].values():
+                    self.close_leg(l, "short leg not filled")
+                return self.skip(name, s, f"{c['symbol']} had no price: session not traded")
+            leg.update(entry=px, last=px, entry_at=now_ist().strftime("%H:%M:%S"), sl=round(px * (1 + SL_PCT / 100), 2))
+            s["legs"][role] = leg
+        s.update(status="OPEN", spot=r2(spot), atm=atm, entered_at=now_ist().strftime("%H:%M:%S"))
+        self.save()
+        self.margins(s, spot)
+        self.save()
+        self.write_sheet(name)
+        L = s["legs"]
+        prem = (L["SCE"]["entry"] + L["SPE"]["entry"]) * self.st["qty"]
+        mtxt = f"₹{s['margin']:,.0f}" + (" (AngelOne)" if s["margin_src"] == "AngelOne API" else " (estimate)") \
+            if s.get("margin") else "n/a"
+        tg(f"{TAG} · {self.st['index']} {name} · expiry {self.st['expiry']} ({self.st['dte']} DTE)\n"
+           f"🟢 Sold ATM {atm:g} straddle, spot {spot:,.1f}\n"
+           f"CE {L['SCE']['symbol']} @ ₹{L['SCE']['entry']:.2f} (SL {L['SCE']['sl']:.2f}) · "
+           f"PE {L['SPE']['symbol']} @ ₹{L['SPE']['entry']:.2f} (SL {L['SPE']['sl']:.2f})\n"
+           f"Premium ₹{prem:,.0f} · margin for {self.st['lots']} lots with hedges {mtxt}"
+           + (f", without hedges ₹{s['margin_naked']:,.0f}" if s.get("margin_naked") else "")
+           + f"\nExit {s['exit_time']}")
+        return True
+
+    def margins(self, s, spot):
+        exch, qty = self.st["exch"], self.st["qty"]
+        L = s["legs"]
+        full = [(exch, L[r]["token"], qty, L[r]["side"]) for r in ROLES]
+        naked = [(exch, L[r]["token"], qty, "SELL") for r in ("SCE", "SPE")]
+        m1 = m2 = None
+        try:
+            m1 = self.broker.margin(full)
+            m2 = self.broker.margin(naked)
+        except Exception as e:
+            log(f"margin API error: {e}")
+        if m1:
+            s.update(margin=m1, margin_naked=m2, margin_src="AngelOne API")
+        else:
+            s.update(margin=estimate_margin(spot, qty, True), margin_naked=m2 or estimate_margin(spot, qty, False),
+                     margin_src="estimate (AngelOne margin API did not answer)")
+        log(f"margin: {s.get('margin')} (no hedges {s.get('margin_naked')}) from {s['margin_src']}")
+
+    def skip(self, name, s, why):
+        s.update(status="SKIPPED", note=(s.get("note", "") + "; " if s.get("note") else "") + why,
+                 closed_at=now_ist().strftime("%H:%M:%S"))
+        self.save()
+        log(f"{name} skipped: {why}")
+        tg(f"{TAG} · {self.st['index']} {name}\n⏭️ Not traded: {why}")
+        self.write_sheet(name)
+        return False
+
+    def monitor(self, name, s, exit_at):
+        trail = self.cfg()["trail"]
+        last_save = 0.0
+        while True:
+            open_legs = [l for l in s["legs"].values() if l.get("exit") is None]
+            if not open_legs:
+                break
+            if now_ist() >= exit_at:
+                for l in open_legs:
+                    self.close_leg(l, "TIME EXIT")
+                break
+            q = self.broker.ltp({self.st["exch"]: [l["token"] for l in open_legs]})
+            if q:
+                self.data_fail_since = None
+            elif self.data_fail_since is None:
+                self.data_fail_since = time.time()
+            elif time.time() - self.data_fail_since > DATA_FAIL_ALERT_SECS:
+                tg(f"⚠️ {TAG}: no AngelOne prices for {DATA_FAIL_ALERT_SECS}s; stops are not being checked. Still retrying.")
+                self.data_fail_since = time.time()
+            for l in open_legs:
+                if q.get(l["token"]):
+                    l["last"] = q[l["token"]]
+            for role in ("SCE", "SPE"):
+                l = s["legs"][role]
+                if l.get("exit") is None and l.get("last") and l["last"] >= l["sl"]:
+                    self.close_leg(l, f"SL {SL_PCT:g}%")
+                    self.save()
+                    self.write_sheet(name)
+                    log(f"{name}: SL hit {l['symbol']} exit {l['exit']:.2f}")
+                    tg(f"{TAG} · {self.st['index']} {name}\n🛑 Stop loss {l['symbol']}: sold {l['entry']:.2f}, "
+                       f"bought back {l['exit']:.2f} (SL {l['sl']:.2f}) → ₹{leg_pnl(l):+,.0f}. Other legs stay on.")
+            if trail and self.check_trail(trail):
+                for l in s["legs"].values():
+                    if l.get("exit") is None:
+                        self.close_leg(l, "TRAILING SL")
+                break
+            if time.time() - last_save > 30:
+                self.save()
+                last_save = time.time()
+            sleep(POLL_SECS)
+
+    def check_trail(self, trail):
+        tr = self.st.setdefault("trail", {"peak": 0.0, "lock": None, "hit": False})
+        pnl = day_gross(self.st)
+        lots = self.st["lots"]
+        if pnl > tr["peak"]:
+            tr["peak"] = pnl
+            lock = trail_lock(pnl, trail, lots)
+            if lock is not None and (tr["lock"] is None or lock > tr["lock"]):
+                if tr["lock"] is None:
+                    tg(f"{TAG} · SENSEX\n🔒 Day profit ₹{pnl:,.0f}: trailing stop on, ₹{lock:,.0f} locked.")
+                tr["lock"] = lock
+        if tr["lock"] is not None and pnl <= tr["lock"]:
+            tr.update(hit=True, hit_pnl=pnl, hit_at=now_ist().strftime("%H:%M:%S"))
+            log(f"trailing stop hit: day profit {pnl:.0f} <= lock {tr['lock']:.0f}")
+            return True
+        return False
+
+    def finish_session(self, name, s):
+        s.update(status="CLOSED", closed_at=now_ist().strftime("%H:%M:%S"))
+        self.save()
+        self.write_sheet(name)
+        gross, ch = session_money(self.st, s)
+        L = s["legs"]
+        parts = []
+        for role in ROLES:
+            l = L.get(role)
+            if l and l.get("entry") is not None:
+                parts.append(f"{l['symbol']} {l['entry']:.2f}→{(l['exit'] or 0):.2f} ({l['reason']}) ₹{leg_pnl(l):+,.0f}")
+        tg(f"{TAG} · {self.st['index']} {name} closed\n" + "\n".join(parts)
+           + f"\nSession: gross ₹{gross:+,.0f} · charges ₹{ch:,.0f} · net ₹{gross - ch:+,.0f}")
+
+    def run_session(self, name, hedge_t, entry_t, exit_t):
+        s = self.st["sessions"][name]
+        if s["status"] in ("CLOSED", "SKIPPED"):
+            return
+        hedge_at, entry_at, exit_at = at(self.today, hedge_t), at(self.today, entry_t), at(self.today, exit_t)
+        grace = dt.timedelta(minutes=ENTRY_GRACE_MIN)
+        if (self.st.get("trail") or {}).get("hit"):
+            for l in s.get("legs", {}).values():
+                self.close_leg(l, "TRAILING SL (day done)")
+            return self.skip(name, s, "trailing stop already hit today: day is over")
+        if s["status"] == "WAIT":
+            if now_ist() > entry_at + grace:
+                return self.skip(name, s, f"bot was not running at {entry_t} (started {now_ist():%H:%M})")
+            self.wait_until(hedge_at)
+            if not self.hedge(name, s):
+                return
+        if s["status"] == "HEDGED":
+            self.wait_until(entry_at)
+            if now_ist() > entry_at + grace:
+                for l in s["legs"].values():
+                    self.close_leg(l, "late, straddle not sold")
+                return self.skip(name, s, f"straddle not sold by {entry_t} + {ENTRY_GRACE_MIN} min")
+            if not self.sell(name, s):
+                return
+        if s["status"] == "OPEN":
+            self.monitor(name, s, exit_at)
+            self.finish_session(name, s)
+
+    def wait_until(self, t):
+        while True:
+            left = (t - now_ist()).total_seconds()
+            if left <= 0:
+                return
+            sleep(min(left, 30))
+
+    # ---- whole day
+    def start(self):
+        st = self.load()
+        if st and st.get("done"):
+            log(f"day already done ({st.get('status')}): nothing to do")
+            return 0
+        index, expiry, dte, contracts, reason = plan_day(self.today, self.loader)
+        if index is None:
+            if self.today.weekday() < 4 and is_trading_day(self.today):      # Mon-Thu: leave a NO TRADE row
+                idx = index_for(self.today)
+                self.st = {"date": self.today.isoformat(), "index": idx, "expiry": expiry, "dte": None, "lots": LOTS,
+                           "qty": None, "exch": INDICES[idx]["exch"] if idx else None, "sessions": {},
+                           "status": "NO TRADE", "note": reason, "done": True}
+                self.save()
+                if self.sheet:
+                    try:
+                        self.sheet.upsert(DAILY_TAB, DAILY_HEAD, daily_row(self.st))
+                    except Exception as e:
+                        log(f"sheet write failed: {e}")
+                tg(f"{TAG}: no trade today. {reason}.", loud=False)
+            log(f"no trade today: {reason}")
+            return 0
+        self.contracts = contracts
+        lot = next((c["lot"] for c in contracts if c["lot"] > 0), 0)
+        if lot <= 0:
+            raise RuntimeError(f"no lot size for {index} in the scrip master")
+        cfg = INDICES[index]
+        if not st:
+            st = {"date": self.today.isoformat(), "index": index, "expiry": expiry, "dte": dte, "lots": LOTS,
+                  "lot_size": lot, "qty": LOTS * lot, "exch": cfg["exch"], "mode": "paper",
+                  "sessions": {n: {"status": "WAIT", "legs": {}, "hedge_time": h, "entry_time": e, "exit_time": x}
+                               for n, h, e, x in cfg["sessions"]},
+                  "trail": {"peak": 0.0, "lock": None, "hit": False} if cfg["trail"] else None,
+                  "done": False, "started": now_ist().strftime("%H:%M:%S")}
+            self.st = st
+            self.save()
+            tg(f"{TAG}: today {index}, expiry {expiry} ({dte} DTE), {LOTS} lots × {lot}. "
+               + " · ".join(f"{n} hedges {h}, sell {e}, exit {x}" for n, h, e, x in cfg["sessions"])
+               + (" · trailing stop on the day (₹2,000/lot → lock ₹750/lot)" if cfg["trail"] else ""), loud=False)
+        else:
+            self.st = st
+            log(f"resuming today's state ({', '.join(f'{n} {s['status']}' for n, s in st['sessions'].items())})")
+        log(f"{index} expiry {expiry} ({dte} DTE), lot {lot}, qty {self.st['qty']}")
+
+        first = min(at(self.today, h) for _, h, _, _ in cfg["sessions"])
+        self.wait_until(first - dt.timedelta(minutes=2))
+        if self.broker.smart is None:
+            self.broker.login()
+        for n, h, e, x in cfg["sessions"]:
+            self.run_session(n, h, e, x)
+        self.end_day()
+        return 0
+
+    def end_day(self):
+        self.st["done"] = True
+        tr = self.st.get("trail") or {}
+        self.st["status"] = "TRAIL HIT" if tr.get("hit") else (
+            "TRADED" if any(s.get("legs") for s in self.st["sessions"].values()) else "SKIPPED")
+        self.save()
+        self.write_sheet(*self.st["sessions"].keys())
+        lines = []
+        tot_g = tot_c = 0.0
+        for n, s in self.st["sessions"].items():
+            g, c = session_money(self.st, s)
+            tot_g += g
+            tot_c += c
+            lines.append(f"{n}: {s['status']}" + (f" net ₹{g - c:+,.0f}" if s.get("legs") else "")
+                         + (f" · margin ₹{s['margin']:,.0f}" if s.get("margin") else ""))
+        if tr.get("hit"):
+            lines.append(f"Trailing stop hit at {tr.get('hit_at')} (peak ₹{tr['peak']:,.0f}, lock ₹{tr['lock']:,.0f})")
+        tg(f"{TAG} · day done · {self.st['index']} {self.st['date']}\n" + "\n".join(lines)
+           + f"\nDay: gross ₹{tot_g:+,.0f} · charges ₹{tot_c:,.0f} · net ₹{tot_g - tot_c:+,.0f}\n"
+           "Sheet tabs SnS_Paper_Trades / SnS_Paper_Daily · dashboard tab \"Sunshine & Sunset paper\". No real orders.")
+
+
+# ------------------------------------------------------------------ main
+def run(today=None, broker=None, sheet="open", contracts_loader=load_contracts):
+    today = today or now_ist().date()
+    if not ENABLED:
+        log("SNS_ENABLED=0: nothing to do")
+        return 0
+    if not PAPER:
+        tg(f"⚠️ {TAG}: SNS_PAPER_MODE=0 is set, but this bot only paper-trades (live orders are not built). "
+           "Running in paper mode.")
+    if not is_trading_day(today) or today.weekday() > 3:
+        log(f"{today:%a %d %b}: not a Sunshine & Sunset day")
+        return 0
+    if sheet == "open":
+        sheet = open_sheet()
+    day = Day(today, broker or Broker(), sheet, contracts_loader)
+    return day.start()
+
+
+def status():
+    p = os.path.join(STATE_DIR, f"sns_{now_ist():%Y%m%d}.json")
+    if not os.path.exists(p):
+        print("no state for today")
+        return 0
+    with open(p) as f:
+        st = json.load(f)
+    print(json.dumps(st, indent=1))
+    return 0
+
+
+def plan():
+    today = now_ist().date()
+    index, expiry, dte, contracts, reason = plan_day(today)
+    if index is None:
+        print(f"{today}: no trade ({reason})")
+    else:
+        print(f"{today}: {index} expiry {expiry} ({dte} DTE), {len(contracts)} contracts, lot {contracts[0]['lot']}")
+        for n, h, e, x in INDICES[index]["sessions"]:
+            print(f"  {n}: hedges {h}, sell {e}, exit {x}")
+    return 0
+
+
+def main(argv):
+    if "status" in argv:
+        return status()
+    if "plan" in argv:
+        return plan()
+    try:
+        return run()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        tg(f"⚠️ {TAG}: bot stopped with an error: {str(e)[:200]}. The cron watchdog restarts it within 5 minutes "
+           "and it resumes from its saved state.")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
