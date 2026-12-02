@@ -53,6 +53,11 @@ AO_SESS_CMD="cd ${TARGET_DIR} && /usr/bin/python3 ao_session.py"
   echo "05 9 * * 1-5 ${AO_SESS_CMD} login >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ; \
   echo "45 15 * * 1-5 ${AO_SESS_CMD} logout >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ) | crontab -u "${USER_NAME}" -
 
+echo "1h. Hourly consolidated P&L of every option strategy (10:15-15:15 IST, Mon-Fri, tag # HOURLY-PNL)..."
+HP_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hourly_pnl.lock /usr/bin/timeout 120 /usr/bin/python3 hourly_pnl.py >> ${TARGET_DIR}/hourly_pnl.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HOURLY-PNL" ; \
+  echo "15 10-15 * * 1-5 ${HP_CMD} # HOURLY-PNL" ) | crontab -u "${USER_NAME}" -
+
 echo "1g. Adaptive Strangle watchdog (every 10 min 09:40-15:00 IST, Mon-Fri, tag # ADAPTIVE-WATCHDOG)..."
 # Silent unless the bot's process died with legs open (then it squares them off) or the VM booted after 09:39.
 AD_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/adaptive_strangle.lock /usr/bin/python3 adaptive_strangle_v2.py --watchdog >> ${TARGET_DIR}/algo_trade_v2.log 2>&1'"
