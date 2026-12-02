@@ -672,17 +672,36 @@ class SheetLogger:
         self.outbox = os.path.join(HOME, "state", f"{MODE}_sheet_outbox.jsonl")
         self.local = os.path.join(LOG_DIR, f"{MODE}_bot_log.csv")
         self._sh = None
+        self._tabs = None
 
     def _book(self):
         if self._sh is None:
             import gspread
             if not os.path.exists(SERVICE_ACCOUNT_FILE):
                 raise FileNotFoundError(SERVICE_ACCOUNT_FILE)
-            self._sh = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID)
+            try:   # ../gsheet_client.py: retries Google's "429 quota exceeded" instead of failing
+                if os.path.dirname(HERE) not in sys.path:
+                    sys.path.append(os.path.dirname(HERE))
+                import gsheet_client
+                gc = gsheet_client.service_account(SERVICE_ACCOUNT_FILE)
+            except ImportError:
+                gc = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
+            self._sh = gc.open_by_key(GSHEET_ID)
+            self._tabs = None
         return self._sh
+
+    def tabs(self, refresh=False) -> dict:
+        """{title: worksheet} from ONE read; later lookups reuse it (each sh.worksheet(name) costs a read)."""
+        sh = self._book()
+        if refresh or self._tabs is None:
+            self._tabs = {w.title: w for w in sh.worksheets()}
+        return self._tabs
 
     def _ws(self, name, create_headers=None):
         sh = self._book()
+        cached = (self._tabs or {}).get(name)
+        if cached is not None:
+            return cached
         try:
             return sh.worksheet(name)
         except Exception:
@@ -690,6 +709,8 @@ class SheetLogger:
                 raise
             ws = sh.add_worksheet(title=name, rows=2000, cols=len(create_headers))
             ws.append_row(create_headers)
+            if self._tabs is not None:
+                self._tabs[name] = ws
             return ws
 
     def log(self, row: list, tracker: Optional[dict] = None):
@@ -716,6 +737,10 @@ class SheetLogger:
             items = [json.loads(l) for l in f if l.strip()]
         left = []
         err = None
+        try:
+            self.tabs()          # one read for all tab lookups below, instead of one per queued row
+        except Exception:
+            pass
         for i, it in enumerate(items):
             if err:
                 left.append(it)

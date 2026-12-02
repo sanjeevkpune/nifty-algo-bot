@@ -52,9 +52,10 @@ def option_charges(side, qty, entry, exit_px, exch="NFO"):
 
 
 def _config(key):
-    v = os.environ.get(key)
-    if v:
-        return v
+    """Environment first. A key that is SET in the environment wins even when empty (tests blank GSHEET_ID_V2 to
+    keep away from the real sheet); only a key that is missing falls back to /etc/trade-config/config.env."""
+    if key in os.environ:
+        return os.environ[key].strip() or None
     try:
         with open(CONFIG_FILE) as f:
             for line in f:
@@ -83,8 +84,15 @@ def _read_json(path, default):
         return default
 
 
+def off():
+    """LIVE_LEDGER_OFF=1 (set by every offline test): record nothing, send nothing."""
+    return os.environ.get("LIVE_LEDGER_OFF", "").strip().lower() in ("1", "true", "yes")
+
+
 def record(bot, trade, qty, gross, charges, reason="", ref="", broker="AngelOne", when=None):
     """Add one LIVE trade to the Live P&L tab. Call it only in live mode. Never raises."""
+    if off():
+        return
     try:
         os.makedirs(STATE_DIR, exist_ok=True)
         t = when or now_ist()
@@ -102,6 +110,8 @@ def record(bot, trade, qty, gross, charges, reason="", ref="", broker="AngelOne"
 def flush():
     """Send queued rows to the sheet. Returns True when nothing is left. Never raises."""
     lock = None
+    if off():
+        return True
     try:
         if not os.path.exists(OUTBOX):
             return True
@@ -139,3 +149,82 @@ def flush():
     finally:
         if lock:
             lock.close()
+
+
+# --- clean-up of rows a test run left behind -------------------------------------------------------------
+# A bot calls record() only in LIVE mode, so a queued row (or a "sent" mark) from a bot that is in PAPER mode
+# can only come from a test run (2 Dec 2026: offline tests reached the real ledger). purge_paper_rows() drops
+# those; rows of live bots and of unknown bots are never touched.
+REF_MODES = {   # ref prefix: (setting, file, live when the setting is one of ...)
+    "adaptive-": ("PAPER_MODE", CONFIG_FILE, ("0", "false", "no", "n")),
+    "ao_v4-": ("AO_V4_PAPER_MODE", CONFIG_FILE, ("0",)),
+    "ao_v3-": ("AO_V3_PAPER_MODE", CONFIG_FILE, ("0",)),
+    "sns-": ("SNS_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
+    "macd_ha-": ("MHA_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
+    "etf-": ("EKD_PAPER_MODE", "/etc/trade-config/etf_dukan.env", ("0",)),
+}
+
+
+def _setting(key, path):
+    if key in os.environ:
+        return os.environ[key].strip()
+    try:
+        with open(path) as f:
+            for line in f:
+                k, _, val = line.strip().partition("=")
+                if k.replace("export ", "").strip() == key:
+                    return val.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return None
+
+
+def _is_paper_ref(ref):
+    for prefix, (key, path, live_vals) in REF_MODES.items():
+        if ref.startswith(prefix):
+            v = _setting(key, path)
+            return v is not None and v.lower() not in live_vals   # unknown setting: keep the row
+    return False
+
+
+def purge_paper_rows():
+    """Drop queued rows and sent marks that belong to bots now in PAPER mode. Returns (queued, marks) removed."""
+    lock = None
+    try:
+        if not os.path.exists(OUTBOX) and not os.path.exists(SENT):
+            return 0, 0
+        os.makedirs(STATE_DIR, exist_ok=True)
+        lock = open(OUTBOX + ".lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        n_q = n_s = 0
+        if os.path.exists(OUTBOX):
+            with open(OUTBOX) as f:
+                items = [json.loads(l) for l in f if l.strip()]
+            keep = [it for it in items if not _is_paper_ref(it.get("ref", ""))]
+            n_q = len(items) - len(keep)
+            if n_q:
+                if keep:
+                    with open(OUTBOX + ".tmp", "w") as f:
+                        f.writelines(json.dumps(it) + "\n" for it in keep)
+                    os.replace(OUTBOX + ".tmp", OUTBOX)
+                else:
+                    os.remove(OUTBOX)
+        sent = _read_json(SENT, None)
+        if sent:
+            keep_s = [r for r in sent if not _is_paper_ref(r)]
+            n_s = len(sent) - len(keep_s)
+            if n_s:
+                with open(SENT + ".tmp", "w") as f:
+                    json.dump(sorted(keep_s), f)
+                os.replace(SENT + ".tmp", SENT)
+        return n_q, n_s
+    finally:
+        if lock:
+            lock.close()
+
+
+if __name__ == "__main__":
+    import sys
+    if "--purge-paper-rows" in sys.argv:
+        q, s = purge_paper_rows()
+        print(f"Live P&L ledger: removed {q} queued row(s) and {s} sent mark(s) from bots in paper mode")

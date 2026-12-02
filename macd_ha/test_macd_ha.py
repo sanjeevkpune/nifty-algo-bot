@@ -18,8 +18,9 @@ TMP = tempfile.mkdtemp(prefix="mha_test_")
 os.environ.update(MHA_STATE_DIR=os.path.join(TMP, "st"), MHA_SHARED_STATE_DIR=os.path.join(TMP, "shared"),
                   GSHEET_ID_V2="", MHA_GSHEET_ID="", MHA_LOTS="5", MHA_PAPER_MODE="1", AO_MIN_CALL_GAP="0",
                   AO_SHARED_SESSION="0")
-for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
-    os.environ.pop(k, None)
+for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LIVE_LEDGER_SHEET_ID"):
+    os.environ[k] = ""          # blank, not pop: config.env is loaded with setdefault and would bring real values back
+os.environ["LIVE_LEDGER_OFF"] = "1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))

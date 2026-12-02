@@ -22,9 +22,14 @@ import types
 import time
 
 # --- stubs so the bot module imports without its live dependencies / credentials --------------
-for k in ("API_KEY", "CLIENT_CODE", "PIN", "TOTP_SECRET", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GSHEET_ID_V2"):
+for k in ("API_KEY", "CLIENT_CODE", "PIN", "TOTP_SECRET"):
     os.environ.setdefault(k, "x")
+for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GSHEET_ID_V2"):
+    os.environ[k] = "x"          # dummy values (the runner blanks them); gspread and Telegram are stubbed below
 os.environ["PAPER_MODE"] = "0"
+os.environ["LIVE_LEDGER_OFF"] = "1"                      # live-mode exits must not reach the real Live P&L tab
+os.environ["LIVE_LEDGER_SHEET_ID"] = ""
+os.environ["SERVICE_ACCOUNT_FILE"] = "/nonexistent/service_account.json"
 os.environ.setdefault("EXIT_WAIT_SECS", "1")
 os.environ.setdefault("CANCEL_CONFIRM_SECS", "3")
 for name in ("SmartApi", "pyotp", "gspread"):

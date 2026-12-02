@@ -37,6 +37,8 @@ import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+if os.path.dirname(HERE) not in sys.path:      # ../gsheet_client.py (shared Google Sheets retry)
+    sys.path.append(os.path.dirname(HERE))
 
 RESULTS = []
 PROBE = ["NIFTYBEES", "GOLDBEES", "SILVERBEES", "BANKBEES", "HDFCBANK", "TCS", "ITC", "BEL"]
@@ -126,9 +128,10 @@ def check_local(B):
 
 
 def check_sheet(B):
+    """4 Google reads in all (open, tab list, Signals, read-back), so it fits beside the dashboard and bots."""
     sl = B.SheetLogger()
     sh = sl._book()
-    tabs = [w.title for w in sh.worksheets()]
+    tabs = sl.tabs()
     lack = [t for t in ("Signals", "Watchlist", "Holdings", "Sold", "Core", "Capital") if t not in tabs]
     rec("FAIL" if lack else "PASS", "Sheet opened, tracker tabs present",
         f"missing tabs {lack}" if lack else f"'{sh.title}', {len(tabs)} tabs")
@@ -139,15 +142,34 @@ def check_sheet(B):
             f"sell {f(sig['sell'])}, ETF {f(sig['etf'])}, stock {f(sig['stock'])}, Core {f(sig['core'])}")
     except Exception as e:
         rec("WARN", "Signals tab readable", f"{e} (the bot still trades its own plan and tells you)")
-    try:
-        ws = sh.worksheet("Bot Setup Check")
-    except Exception:
-        ws = sh.add_worksheet(title="Bot Setup Check", rows=5, cols=3)
+    ws = tabs.get("Bot Setup Check") or sh.add_worksheet(title="Bot Setup Check", rows=5, cols=3)
     stamp = f"setup check {B.now_ist():%Y-%m-%d %H:%M:%S} IST"
     ws.update(range_name="A1:B1", values=[["TEST ROW - safe to delete this tab", stamp]], value_input_option="RAW")
     back = ws.acell("B1").value
     rec("PASS" if back == stamp else "FAIL", "Sheet writable by the service account",
         "wrote and read back one cell on tab 'Bot Setup Check'" if back == stamp else f"read back {back!r}")
+
+
+def sheet_access(B, sa_email):
+    """Run check_sheet. Google's '429 quota exceeded' (other programs used this minute's reads on the same
+    service account) is a WARN, not a FAIL, and only a real no-access error (403 / 404) asks about sharing."""
+    try:
+        import gsheet_client as GC
+    except ImportError:
+        GC = None
+    try:
+        check_sheet(B)
+    except Exception as e:
+        if GC and GC.is_quota_error(e):
+            rec("WARN", "Google Sheet access", "Google said 'too many reads this minute' (429) even after waiting "
+                "about 95 s: the service account was busy (dashboard, bots, other tests). The login works; rerun "
+                "this check in a minute to confirm the sheet itself.")
+            return
+        rec("FAIL", "Google Sheet access", f"{type(e).__name__}: {e}")
+        if os.environ.get("EKD_CHECK_DEBUG"):
+            traceback.print_exc()
+        if GC is None or GC.is_access_error(e):
+            rec("WARN", "Sheet sharing", f"make sure the sheet is shared with {sa_email} as Editor")
 
 
 # ============================================================ AngelOne
@@ -366,10 +388,7 @@ def main():
             rec("FAIL", "Service account file", f"not found: {B.SERVICE_ACCOUNT_FILE}")
         st = guarded("Local setup", check_local, B)
         if B.GSHEET_ID and sa_email:
-            n0 = len(RESULTS)
-            guarded("Google Sheet access", check_sheet, B)
-            if any(s == "FAIL" for s, _, _ in RESULTS[n0:]):
-                rec("WARN", "Sheet sharing", f"make sure the sheet is shared with {sa_email} as Editor")
+            sheet_access(B, sa_email)
         else:
             rec("SKIP", "Google Sheet access", "no sheet id or service account file")
     else:

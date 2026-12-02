@@ -34,6 +34,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from zoneinfo import ZoneInfo
@@ -51,6 +52,7 @@ SUITES = [
     ("Key market event days", "test_market_events.py", 120),
     ("Hourly consolidated P&L", "test_hourly_pnl.py", 120),
     ("Live P&L ledger (live trades only)", "test_live_ledger.py", 120),
+    ("Google Sheets quota retry + dashboard reads", "test_gsheet_client.py", 120),
     ("Sunshine & Sunset: paper", "sunshine_sunset/test_sns_paper.py", 300),
     ("Sunshine & Sunset: live order path", "sunshine_sunset/test_sns_live.py", 300),
     ("Hilega-Milega weekly alerts", "hilega_milega/test_hm_alerts.py", 300),
@@ -102,10 +104,28 @@ def repo_files(ext):
     return sorted(out)
 
 
-def run_cmd(args, timeout, cwd=HERE, env=None):
+# Offline runs get these settings. They are BLANKED, not removed: the bots read /etc/trade-config/config.env with
+# setdefault, so a removed key comes back with its real value on the VM. (On 2 Dec 2026 that let the Lemonn and
+# Sunshine simulated days write fake trades into the real sheet and the Live P&L tab.)
+SANDBOX_DIR = os.path.join(tempfile.gettempdir(), "run_all_tests_sandbox")
+OFFLINE_ENV = {
+    "TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": "",                      # never message the phone
+    "GSHEET_ID_V2": "", "GSHEET_ID": "", "EKD_GSHEET_ID": "", "SNS_GSHEET_ID": "", "HM_GSHEET_ID": "",
+    "MHA_GSHEET_ID": "", "LIVE_LEDGER_SHEET_ID": "",                     # never touch a real Google Sheet
+    "SERVICE_ACCOUNT_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
+    "EKD_SERVICE_ACCOUNT_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
+    "GCP_SA_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
+    "LIVE_LEDGER_OFF": "1", "LIVE_LEDGER_STATE_DIR": os.path.join(SANDBOX_DIR, "live_ledger"),
+}
+
+
+def run_cmd(args, timeout, cwd=HERE, env=None, offline=True):
     e = dict(os.environ)
-    for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):      # offline suites never message the phone
-        e.pop(k, None)
+    if offline:
+        e.update(OFFLINE_ENV)
+    else:
+        for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):      # report scripts print only, never message
+            e[k] = ""
     e.update(env or {})
     p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=e)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
@@ -284,6 +304,19 @@ def sanity(r):
         return f"cleanup + logrotate running; nothing past its age limit; disk {pct:.0f}% used"
     r.check("SANITY", "VM housekeeping: cleanup and log rotation working", vm_housekeeping)
 
+    def ledger_queue():
+        """The Live P&L queue on this machine holds no rows from bots in paper mode (a test leftover: paper bots
+        never record). Any found are removed from the local queue; the sheet itself is not touched."""
+        sys.path.insert(0, HERE)
+        import live_ledger
+        if not os.path.exists(live_ledger.OUTBOX) and not os.path.exists(live_ledger.SENT):
+            return "SKIP", "no Live P&L queue here"
+        q, s = live_ledger.purge_paper_rows()
+        if q or s:
+            return "WARN", f"removed {q} queued row(s) and {s} sent mark(s) from bots in paper mode (test leftovers)"
+        return "only live bots' rows"
+    r.check("SANITY", "Live P&L queue: no test or paper rows", ledger_queue)
+
 
 # ------------------------------------------------------------------ REGRESSION
 def regression(r):
@@ -307,7 +340,7 @@ def regression(r):
 
     def dashboard_demo():
         port = "8097"
-        env = dict(os.environ, DASH_DEMO="1", DASH_PASSWORD="t", DASH_PORT=port)
+        env = dict(os.environ, **OFFLINE_ENV, DASH_DEMO="1", DASH_PASSWORD="t", DASH_PORT=port)
         p = subprocess.Popen([PY, "dashboard/server.py"], cwd=HERE, env=env, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
         try:
@@ -389,9 +422,14 @@ def uat(r):
         sid = os.environ.get("GSHEET_ID_V2")
         if not sid:
             return "SKIP", "GSHEET_ID_V2 not set"
-        import gspread
+        import gsheet_client      # retries Google's "429 quota exceeded" (shared service account)
         sa = os.environ.get("SERVICE_ACCOUNT_FILE", os.path.join(HERE, "service_account.json"))
-        tabs = [w.title for w in gspread.service_account(filename=sa).open_by_key(sid).worksheets()]
+        try:
+            tabs = [w.title for w in gsheet_client.service_account(sa).open_by_key(sid).worksheets()]
+        except Exception as e:
+            if gsheet_client.is_quota_error(e):
+                return "WARN", "Google said 'too many reads this minute' (429): the service account is busy; rerun later"
+            raise
         want = ["Market Calendar"]
         miss = [t for t in want if t not in tabs]
         return ("WARN", f"{len(tabs)} tabs; missing {miss} (runs at 09:00)") if miss else f"{len(tabs)} tabs readable"
@@ -416,7 +454,7 @@ def uat(r):
             if not os.path.exists(os.path.join(HERE, args[1])):
                 return "SKIP", f"{args[1]} not here"
             try:
-                code, out = run_cmd(args, timeout)
+                code, out = run_cmd(args, timeout, offline=False)
             except subprocess.TimeoutExpired:
                 return "FAIL", f"timed out after {timeout}s"
             return ("FAIL", tail(out)) if code else tail(out, 2)

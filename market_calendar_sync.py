@@ -45,8 +45,9 @@ def main():
         print("GSHEET_ID_V2 not set: nothing written")
         return 1
     import gspread
+    import gsheet_client      # retries Google's "429 quota exceeded" (shared service account)
     sa = os.environ.get("SERVICE_ACCOUNT_FILE", os.path.join(HERE, "service_account.json"))
-    sh = gspread.service_account(filename=sa).open_by_key(sid)
+    sh = gsheet_client.service_account(sa).open_by_key(sid)
     try:
         ws = sh.worksheet(TAB)
     except gspread.WorksheetNotFound:
