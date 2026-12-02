@@ -109,7 +109,7 @@ so it will differ from the 15-slot backtest.
   morning legs were stopped or the morning lost ≥ ₹12,000.
 * **Risk:** 50% stop on each short leg (resting SL-limit order at the exchange); once one leg is stopped the other's stop
   moves to entry +10%; daily hard stop −₹45,000.
-* **Sheet:** `AO_Dual_v3`, `Lemonn_Log`. **Tests:** `test_lemonn_angelone.py`.
+* **Sheet:** `AO_Dual_v3`. **Tests:** `test_lemonn_angelone.py`.
 
 ### Sunshine & Sunset (paper)
 
@@ -151,6 +151,14 @@ so it will differ from the 15-slot backtest.
 * **Paper book:** `hilega_milega/hm_paper.py` on the VM (09:25 / 15:30), ₹40L, ₹50k per buy at AngelOne's open price.
 * **Backtest (15 slots, 2016-2026):** 14.9% CAGR, max drawdown −26.7% (NIFTY 11.3%, −38.4%).
   **Tests:** `hilega_milega/test_hm_alerts.py`, `test_hm_paper.py`.
+
+### Live P&L record (all bots)
+
+Every bot keeps writing all its trades, paper and live, to its own tab, each row marked paper or live. On top of
+that, **live trades only** are added to the `Live P&L` tab of the V2 sheet (one row per closed trade, session or
+sale: gross, estimated charges, net) by `live_ledger.py`. Paper trades never go there, so that tab is your actual
+P&L. A row that can't be written is kept in `state/live_ledger_outbox.jsonl` and sent with the next one; each row
+is sent once. Tab and sheet can be changed with `LIVE_LEDGER_TAB` / `LIVE_LEDGER_SHEET_ID`.
 
 ### Retired
 

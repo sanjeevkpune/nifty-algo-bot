@@ -41,6 +41,7 @@ import pandas as pd
 import pyotp
 import requests
 import gspread
+import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
 from SmartApi import SmartConnect
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -1190,6 +1191,10 @@ class Bot:
                         round(spot, 2), round(gap_pct, 2), round(orb, 2), initial_ce_sym, initial_pe_sym,
                         round(initial_premium, 2), last_sym("SHORT_CE", "N/A"), last_sym("SHORT_PE", "N/A"),
                         self.qty, rolled, exit_reason, round(gross, 2), round(charges, 2), round(net, 2)])
+        if not PAPER_MODE:
+            live_ledger.record("Adaptive Strangle", f"NIFTY strangle {initial_ce_sym} / {initial_pe_sym}"
+                               + (f" ({rolled})" if rolled != "No" else ""), self.qty, gross, charges, exit_reason,
+                               ref=f"adaptive-{today_str}-{initial_ce_sym}-{initial_pe_sym}")
         # No logout: the session is shared with the other AngelOne bots (ao_session.py logs out at 15:45).
 
 def _install_signal_handlers(bot):

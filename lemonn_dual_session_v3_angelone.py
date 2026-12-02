@@ -57,6 +57,7 @@ if os.path.exists(CONFIG_ENV_PATH):
 
 import requests
 import angelone_broker as ab
+import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
 
 try:
     import gspread
@@ -729,9 +730,26 @@ class LemonnDualAngelBot:
                 l.side, l.symbol, l.qty, l.entry_px, l.exit_px, l.exit_reason,
                 round(l.pnl(l.exit_px), 2) if not l.active else "", PAPER_MODE]
 
+    def ledger_live_legs(self):
+        """LIVE mode only: every closed leg also goes to the 'Live P&L' tab (sent once per leg, by its ref)."""
+        if PAPER_MODE:
+            return
+        done = self.__dict__.setdefault("_ledger_refs", set())
+        for l in self.legs:
+            ref = f"ao_v3-{self.today}-{l.session}-{l.side}-{l.symbol}"
+            if l.active or l.exit_px is None or ref in done:
+                continue
+            live_ledger.record("Lemonn v3 dual session",
+                               f"{INDEX} {l.session} {l.side} {l.symbol}" + (" (hedge)" if l.is_hedge else ""),
+                               l.qty, l.pnl(l.exit_px),
+                               live_ledger.option_charges(l.side, l.qty, l.entry_px, l.exit_px, EXCH),
+                               l.exit_reason, ref=ref)
+            done.add(ref)
+
     def flush_sheet(self, force: bool = False, include_open: bool = False):
         if not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
             return
+        self.ledger_live_legs()
         todo = [l for l in self.legs if not l.sheet_logged and (include_open or not l.active)]
         if not todo or (not force and time.time() < self._sheet_retry_at):
             return

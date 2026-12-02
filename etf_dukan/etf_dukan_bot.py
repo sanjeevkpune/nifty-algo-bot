@@ -1308,6 +1308,19 @@ class Bot:
             ap = ref
         return tq, ap, ",".join(ids), "; ".join(notes)
 
+    @staticmethod
+    def _ledger(it, what, qty, price, rec, tag):
+        """LIVE mode only: a sale's realised P&L also goes to the 'Live P&L' tab of the V2 sheet."""
+        if PAPER_MODE:
+            return
+        if os.path.dirname(HERE) not in sys.path:
+            sys.path.append(os.path.dirname(HERE))
+        import live_ledger
+        chg = float(rec.get("charges") or 0) + float(rec.get("buy_charges_alloc") or 0)
+        live_ledger.record("ETF ki Dukan", f"{what} {it['sym']} @ {price:,.2f} (avg cost {rec.get('avg', 0):,.2f})",
+                           qty, rec.get("gross", 0), chg, f"{rec.get('gain', 0) * 100:+.2f}%",
+                           ref=f"etf-{it['date']}-{it['sym']}-{tag}")
+
     def _apply_fill(self, it: dict, qty: int, price: float, tag: str, ids: str, note: str = ""):
         val = qty * price
         side = "SELL" if it["action"] in ("SELL", "CORE_SELL") else "BUY"
@@ -1323,6 +1336,7 @@ class Bot:
                             rec["kept"], f"{tag} {ids}", note],
                            {"op": "sell", "date": it["date"], "time": tm, "sym": it["sym"], "qty": qty,
                             "price": round(price, 2), "core_id": rec["core_id"]})
+            self._ledger(it, "SELL 80%", qty, price, rec, tag)
             msg = (f"🔴 SOLD {it['sym']} x{qty} @ ₹{price:,.2f} ({rec['gain'] * 100:+.2f}%) net {inr(rec['net'])}"
                    + (f", kept {rec['kept']} as Core" if rec["kept"] else "") + (f", {rec['left_open']} still open (partial fill)" if rec["left_open"] else ""))
         elif it["action"] == "CORE_SELL":
@@ -1332,6 +1346,7 @@ class Bot:
                             f"{tag} {ids}", note],
                            {"op": "core_sell", "date": it["date"], "sym": it["sym"], "price": round(price, 2),
                             "sold_row": rec.get("sold_row")})
+            self._ledger(it, "CORE 3x SELL", qty, price, rec, tag)
             msg = f"🏆 CORE 3x SOLD {it['sym']} x{qty} @ ₹{price:,.2f} ({rec['gain'] * 100:+.0f}%) net {inr(rec['net'])}"
         else:
             rec = S.apply_buy(self.state, it["sym"], it["type"], qty, price, ch, d, it["action"], tag, ids, it.get("rsi"))

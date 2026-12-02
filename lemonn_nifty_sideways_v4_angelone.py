@@ -60,6 +60,7 @@ if os.path.exists(CONFIG_ENV_PATH):
 
 import requests
 import angelone_broker as ab
+import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
 
 try:
     import gspread
@@ -758,6 +759,15 @@ class LemonnV4AngelBot:
             self.save_state()
         except Exception as e:
             print(f"⚠️ Sheet logging failed: {e}")
+        if not PAPER_MODE and self.legs and not getattr(self, "ledger_logged", False):
+            closed = [l for l in self.legs if not l.active]
+            ch = sum(live_ledger.option_charges(l.side, l.qty, l.entry_px, l.exit_px, EXCH) for l in self.legs)
+            live_ledger.record("Lemonn v4 straddle", f"{INDEX} straddle {self.info.get('strike') or ''}".strip(),
+                               max((l.qty for l in self.legs), default=0),
+                               sum(l.pnl(l.exit_px) for l in closed), ch,
+                               ", ".join(sorted({l.exit_reason for l in self.legs if l.exit_reason})),
+                               ref=f"ao_v4-{self.today}")
+            self.ledger_logged = True
 
     def finish(self, note: str = ""):
         self.phase = "done"
