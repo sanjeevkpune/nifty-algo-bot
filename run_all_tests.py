@@ -12,8 +12,10 @@ Run it after market hours (it refuses to run the live UAT checks while the bots 
 
 What each level covers
   SANITY      every .py compiles, every .sh parses, the JSON files load, the holiday and key-event files
-              parse (no weekends, upcoming dates present), the Bot settings script works, and on the VM the
-              crontab has every bot's line and no retired Dhan line.
+              parse (no weekends, upcoming dates present), the Bot settings script works, every cron log is
+              rotated and every per-day file has a cleanup rule, and on the VM: the crontab has every bot's
+              line and no retired Dhan line, the 09:00 cleanup and hourly logrotate really ran, no file is
+              past its age limit, no log above 8 MB, journal under its cap, disk below the alert level.
   REGRESSION  every strategy's offline test suite (simulated market and broker: no login, no orders,
               no Telegram, no Google): Adaptive Strangle, Lemonn v3/v4 AngelOne, Sunshine & Sunset,
               Hilega-Milega alerts + paper, ETF ki Dukan universe refresh, MACD Heikin-Ashi v2 (when present),
@@ -206,6 +208,79 @@ def sanity(r):
             return "WARN", "missing cron lines: " + ", ".join(missing) + " (re-run setup_vm_extras.sh)"
         return f"{len(active)} active lines, every bot scheduled"
     r.check("SANITY", "VM crontab: every bot on AngelOne, no Dhan", crontab)
+
+    def log_coverage():
+        """Every log a cron line appends to is rotated by bot_logrotate.conf, and every per-day file the bots
+        write has a delete rule in cleanup_logs.sh."""
+        import fnmatch
+        import re
+        cron_src = ""
+        for f in ("startup.sh", "setup_vm_extras.sh", "etf_dukan/setup_etf_dukan.sh"):
+            try:
+                cron_src += open(os.path.join(HERE, f), encoding="utf-8").read()
+            except OSError:
+                pass
+        logs = set(re.findall(r">>\s*(?:\$\{TARGET_DIR\}|\$TARGET_DIR|/home/[^/\s]+/trading-bot)/([\w./-]+\.log)", cron_src))
+        logs |= {"etf_dukan/" + l for l in re.findall(r">>\s*\$\{BOT_DIR\}/([\w./-]+\.log)", cron_src)}   # setup_etf_dukan.sh
+        conf = open(os.path.join(HERE, "bot_logrotate.conf"), encoding="utf-8").read()
+        globs = [g.split("/trading-bot/", 1)[1] for g in re.findall(r"^(/\S+\.log)", conf, re.M) if "/trading-bot/" in g]
+        unrotated = sorted(l for l in logs if not any(fnmatch.fnmatch(l, g) and l.count("/") == g.count("/") for g in globs))
+        clean = open(os.path.join(HERE, "cleanup_logs.sh"), encoding="utf-8").read()
+        daily = {"run_lock_*.json": "adaptive run locks", "lemonn_*_2*.json": "Lemonn state", "sns_2*.json": "Sunshine & Sunset state",
+                 "sns_skip_*.flag": "Sunshine & Sunset skip flags", "macd_v2_2*.json": "MACD v2 P&L export",
+                 "ao_master_*.json": "scrip master copies", "test_report_*.txt": "test reports", "closes_*.json": "ETF price cache"}
+        uncovered = [what for pat, what in daily.items() if pat not in clean]
+        if unrotated or uncovered:
+            return "FAIL", ("logs not rotated: " + ", ".join(unrotated) if unrotated else "") + \
+                ("; per-day files never deleted: " + ", ".join(uncovered) if uncovered else "")
+        return f"{len(logs)} cron logs all rotated (weekly / 5 MB, 60 days); {len(daily)} per-day file types cleaned"
+    r.check("SANITY", "Logging and cleanup rules cover every bot", log_coverage)
+
+    def vm_housekeeping():
+        """On the VM: the 09:00 cleanup and the hourly logrotate really ran, nothing outlived its limit."""
+        if not os.path.exists(os.path.join(HERE, "cleanup.log")) and not os.path.exists(os.path.join(HERE, "logrotate.status")):
+            return "SKIP", "not the VM (no cleanup.log / logrotate.status)"
+        now, bad, warn = time.time(), [], []
+        age_h = lambda p: (now - os.path.getmtime(p)) / 3600 if os.path.exists(p) else None
+        a = age_h(os.path.join(HERE, "cleanup.log"))
+        if a is None or a > 96:
+            bad.append("daily cleanup has not run for " + ("ever" if a is None else f"{a / 24:.0f} days"))
+        a = age_h(os.path.join(HERE, "logrotate.status"))
+        if a is None or a > 26:
+            bad.append("hourly logrotate has not run" + ("" if a is None else f" for {a:.0f} h"))
+        limit_d = {"run_lock_*.json": int(os.environ.get("CLEAN_LOCK_DAYS", 10)),
+                   "state/lemonn_*_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
+                   "state/macd_v2_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
+                   "sunshine_sunset/state/sns_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
+                   "logs/test_report_*.txt": int(os.environ.get("CLEAN_REPORT_DAYS", 30)),
+                   "logs/20*-*-*": int(os.environ.get("CLEAN_SMARTAPI_DAYS", 3))}
+        for pat, days in limit_d.items():
+            old = [p for p in glob.glob(os.path.join(HERE, pat)) if (now - os.path.getmtime(p)) / 86400 > days + 2]
+            if old:
+                bad.append(f"{len(old)} x {pat} older than {days} days")
+        big = [os.path.relpath(p, HERE) for d in ("", "etf_dukan/logs", "hilega_milega/logs", "sunshine_sunset/logs", "macd_ha/logs", "dashboard")
+               for p in glob.glob(os.path.join(HERE, d, "*.log")) if os.path.getsize(p) > 8e6]
+        if big:
+            warn.append("logs above 8 MB (rotation should cap them at 5 MB): " + ", ".join(big))
+        try:
+            out = subprocess.run(["journalctl", "--disk-usage"], capture_output=True, text=True, timeout=20).stdout
+            import re
+            m = re.search(r"take up ([\d.]+)([KMG])", out)
+            if m and float(m.group(1)) * {"K": 1e-3, "M": 1, "G": 1e3}[m.group(2)] > 260:
+                warn.append(f"system journal {m.group(1)}{m.group(2)} (cap is 200M)")
+        except Exception:
+            pass
+        import shutil
+        du = shutil.disk_usage("/")
+        pct = du.used / du.total * 100
+        if pct >= int(os.environ.get("DISK_WARN_PCT", 80)):
+            warn.append(f"disk {pct:.0f}% full")
+        if bad:
+            return "FAIL", "; ".join(bad + warn)
+        if warn:
+            return "WARN", "; ".join(warn)
+        return f"cleanup + logrotate running; nothing past its age limit; disk {pct:.0f}% used"
+    r.check("SANITY", "VM housekeeping: cleanup and log rotation working", vm_housekeeping)
 
 
 # ------------------------------------------------------------------ REGRESSION
