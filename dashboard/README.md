@@ -12,6 +12,13 @@ One password-protected page for every bot in this repo, served by the trading VM
 | Hilega-Milega alerts | V2 sheet: `HM_Trades`, `HM_Signals`, `HM_Weekly` (written by the weekly GitHub workflow; every signal, no cap) |
 | Backtests | V2 sheet: `Strategy Rules`, `Strategy Backtests 5L`, `Strategy Monthly 5L` (every option-selling strategy on one basis: 5 lots, ₹12L), then `Tradetron Backtests`, `Tradetron v4 Monthly`, `ETF Backtest` |
 
+Each strategy tab opens with a **Playbook** panel: key facts, the day's timeline, and cards for what it trades,
+entry, averaging/rolls, target, exit, stop loss, filters and sizing. The Overview has a table of every strategy's
+trading days and entry/exit times and a "My trading day" timeline that marks what is next (IST). All of that text lives
+in `strategy_playbook.json` (plain JSON, read on every refresh): edit it when a bot's rules change. Set `DASH_OWNER`
+in `/etc/trade-config/dashboard.env` to change the name in the header (default Sanjeev). The page follows the
+system light/dark setting, has a toggle in the header, and turns animations off when the device asks for reduced motion.
+
 The Backtests tab starts with one entry per option-selling strategy (the three VM bots and the YouTube strategies):
 its rules (entry, exit, stop loss, no-trade days), a performance card at 5 lots on ₹12L, monthly and yearly P&L.
 To add or change a strategy, edit the three `Strategy ...` tabs: one row per strategy in `Strategy Rules` and
