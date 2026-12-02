@@ -13,7 +13,8 @@
 #   bot-settings     written by the "Bot settings (paper/live, lots)" workflow (.github/workflows/bot-settings.yml):
 #                    paper/live and lots for every bot, KEY=number lines. It wins over the values above and over
 #                    the defaults startup.sh writes into config.env (PAPER_MODE, NUM_LOTS, DHAN_PAPER_MODE, ...,
-#                    AO_V3_* / AO_V4_* for the Lemonn bots on AngelOne; missing = paper, 5 lots).
+#                    SNS_PAPER_MODE, SNS_LOTS for the Sunshine & Sunset bot, AO_V3_* / AO_V4_* for the Lemonn
+#                    bots on AngelOne; missing = paper, 5 lots).
 # AngelOne login, Telegram and the Google service account are the ones startup.sh already writes
 # (/etc/trade-config/config.env and <trading-bot>/service_account.json).
 set -u
@@ -35,7 +36,7 @@ CONF=/etc/trade-config/config.env
 if [ -z "${BOT_SETTINGS}" ]; then
     echo "None saved yet: startup.sh defaults stay."
 elif [ -f "${CONF}" ]; then
-    for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS \
+    for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS SNS_PAPER_MODE SNS_LOTS \
                AO_V3_PAPER_MODE AO_V3_NUM_LOTS AO_V4_PAPER_MODE AO_V4_NUM_LOTS; do
         VAL=$(setting "${KEY}")
         [ -n "${VAL}" ] || continue

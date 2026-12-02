@@ -1,8 +1,11 @@
-# Sunshine & Sunset, paper trading on AngelOne
+# Sunshine & Sunset on AngelOne (paper or live)
 
-`sns_paper.py` paper-trades the Lemonn "Sunshine & Sunset" index straddle (user's version of 30 Nov 2026,
-"expiry day + day before"). **It never places an order.** It logs in to AngelOne for prices and the margin
-calculator only, and never logs out, so the live Adaptive Strangle's session is left alone.
+`sns_paper.py` trades the Lemonn "Sunshine & Sunset" index straddle (user's version of 30 Nov 2026,
+"expiry day + day before"). **Paper by default: no orders.** Live and the number of lots are switched with the
+**Bot settings (paper/live, lots)** workflow (strategy "Sunshine & Sunset (AngelOne)"; going live, or more lots
+while live, needs `LIVE` typed in the confirm box). The change is used from the bot's next start: applied at once
+if the VM is running outside 09:00-15:35 IST, otherwise from the next boot. The bot never logs out of AngelOne,
+so the live Adaptive Strangle's session is left alone.
 
 ## Rules
 
@@ -23,6 +26,22 @@ calculator only, and never logs out, so the live Adaptive Strangle's session is 
   the confirmation again before selling.
 * Hedges stay on until the session exit, even if both short legs are stopped out. No re-entry.
 * Friday is never traded. Holidays come from `etf_dukan/nse_holidays.txt`.
+
+## Live orders
+
+* INTRADAY marketable LIMIT orders, priced 2% (then 4, 8, 15, 25%) through the best ask / bid, kept inside the
+  circuit limits. An order that does not fill in 6 s is cancelled, the cancel is confirmed in the order book, and
+  the rest is re-sent at the next price. Partial fills are topped up.
+* A hedge is confirmed only when its orders are COMPLETE for the full quantity **and** AngelOne's position book
+  shows it. The straddle is sold only after both hedges are confirmed (checked again just before selling).
+* Before the hedges, AngelOne's margin for the whole planned position is compared with the available funds
+  (`rmsLimit`); below 105% of it, the session is skipped and nothing is sent.
+* Exits (stop loss, time, trailing stop) buy back the short legs first, then sell the hedges. Every exit order is
+  sized from the smaller of what the bot holds and what AngelOne's position book shows, so nothing doubles. If an
+  exit cannot be completed the bot keeps retrying and sends a 🚨 Telegram alert to close it by hand.
+* After a restart, a leg whose order was in flight is checked against AngelOne's positions. At the end of the day
+  every symbol traded is checked flat; if not, a 🚨 alert is sent.
+* Stops are watched by the bot (no stop orders rest at AngelOne), like the Adaptive Strangle.
 
 ## Paper fills and charges
 
@@ -62,4 +81,5 @@ Settings (config.env, all optional): `SNS_ENABLED` (1), `SNS_LOTS` (5), `SNS_SL_
 `SNS_POLL_SECS` (3), `SNS_ENTRY_GRACE_MIN` (5), `SNS_MARGIN_PRODUCT` (INTRADAY), `SNS_GSHEET_ID` (defaults to
 `GSHEET_ID_V2`), `SNS_API_KEY` / `SNS_CLIENT_CODE` / `SNS_PIN` / `SNS_TOTP_SECRET` (default: the AngelOne ones).
 
-Live trading is not built: `SNS_PAPER_MODE=0` only sends a warning and keeps paper mode.
+`SNS_PAPER_MODE` (1 = paper) and `SNS_LOTS` are written into config.env by the Bot settings workflow.
+`python3 sunshine_sunset/test_sns_live.py` tests the live order path against a simulated AngelOne.
