@@ -170,6 +170,13 @@ def wait_until(target):
         time.sleep(min(rem, 1.0))
 
 
+def margin_text(need, free) -> str:
+    """The margin line of an order-placed Telegram message."""
+    if not need:
+        return "Margin needed: could not read from AngelOne"
+    return f"Margin needed: ₹{need:,.0f}" + (f" (free ₹{free:,.0f})" if free is not None else "")
+
+
 def key_event_today(day):
     """Key market event (RBI, Budget, election results, Fed) from market_events.txt, else None."""
     try:
@@ -488,8 +495,7 @@ class LemonnV4AngelBot:
         tg(f"🟢 SOLD NIFTY {k} straddle ({self.expiry}) x{qty}\n"
            f"CE ₹{opened[0].entry_px:.2f} + PE ₹{opened[1].entry_px:.2f} = ₹{e:.2f}\n"
            f"Combined stop ₹{e * COMBINED_SL:.2f} (+40%), exit {EXIT[0]}:{EXIT[1]:02d}"
-           + (f"\nMargin ₹{self.info['margin_needed']:,} of ₹{self.info['funds_free']:,} free"
-              if self.info.get("margin_needed") and self.info.get("funds_free") is not None else "")
+           + "\n" + margin_text(self.info.get("margin_needed"), self.info.get("funds_free"))
            + (f"\nBackup exchange stops at {BACKUP_SL_MULT}x each leg" if any(l.sl_order_id for l in opened) else ""))
         return True
 
