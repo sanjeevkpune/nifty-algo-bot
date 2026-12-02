@@ -152,6 +152,14 @@ so it will differ from the 15-slot backtest.
 * **Backtest (15 slots, 2016-2026):** 14.9% CAGR, max drawdown −26.7% (NIFTY 11.3%, −38.4%).
   **Tests:** `hilega_milega/test_hm_alerts.py`, `test_hm_paper.py`.
 
+### Live P&L record (all bots)
+
+Every bot keeps writing all its trades, paper and live, to its own tab, each row marked paper or live. On top of
+that, **live trades only** are added to the `Live P&L` tab of the V2 sheet (one row per closed trade, session or
+sale: gross, estimated charges, net) by `live_ledger.py`. Paper trades never go there, so that tab is your actual
+P&L. A row that can't be written is kept in `state/live_ledger_outbox.jsonl` and sent with the next one; each row
+is sent once. Tab and sheet can be changed with `LIVE_LEDGER_TAB` / `LIVE_LEDGER_SHEET_ID`.
+
 ### Retired
 
 `dhan_improved_with_filters.py` and `lemonn_nifty_sideways_v4_dhan.py` are the old Dhan copies of Lemonn v3 / v4. Since

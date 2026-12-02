@@ -50,6 +50,7 @@ SUITES = [
     ("Shared AngelOne session", "test_ao_session.py", 300),
     ("Key market event days", "test_market_events.py", 120),
     ("Hourly consolidated P&L", "test_hourly_pnl.py", 120),
+    ("Live P&L ledger (live trades only)", "test_live_ledger.py", 120),
     ("Sunshine & Sunset: paper", "sunshine_sunset/test_sns_paper.py", 300),
     ("Sunshine & Sunset: live order path", "sunshine_sunset/test_sns_live.py", 300),
     ("Hilega-Milega weekly alerts", "hilega_milega/test_hm_alerts.py", 300),

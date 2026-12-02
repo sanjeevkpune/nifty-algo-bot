@@ -1147,6 +1147,14 @@ class Day:
         self.save()
         self.write_sheet(name)
         gross, ch = session_money(self.st, s)
+        if not PAPER:
+            import live_ledger   # LIVE sessions also go to the 'Live P&L' tab (paper never does)
+            shorts = [l for r, l in s["legs"].items() if r in ("SCE", "SPE") and l.get("entry") is not None]
+            live_ledger.record("Sunshine & Sunset", f"{self.st['index']} {name} straddle "
+                               + " / ".join(l["symbol"] for l in shorts) + " + hedges",
+                               max((l["qty"] for l in shorts), default=0), gross, ch,
+                               ", ".join(sorted({str(l.get("reason")) for l in shorts if l.get("reason")})),
+                               ref=f"sns-{self.st.get('date', '')}-{self.st['index']}-{name}")
         L = s["legs"]
         parts = []
         for role in ROLES:

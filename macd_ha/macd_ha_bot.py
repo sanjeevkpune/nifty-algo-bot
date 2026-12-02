@@ -804,6 +804,10 @@ class Bot:
                  f"{h['exit']:.2f} (bought {h['entry']:.2f})\n"
                  f"Net P&L {inr(net)} (gross {inr(gross)}, charges {inr(ch)})", loud=not PAPER)
         self.write(TRADES_TAB, TRADE_HEAD, trade_row(pos))
+        if not PAPER:
+            import live_ledger   # LIVE spreads also go to the 'Live P&L' tab (paper never does)
+            live_ledger.record("MACD HA credit spread", f"NIFTY {pos['side']} spread {s['symbol']} / {h['symbol']}",
+                               pos["qty"], gross, ch, reason, ref=f"macd_ha-{pos.get('opened_at', '')}-{s['symbol']}")
         return True
 
     def mark(self):
