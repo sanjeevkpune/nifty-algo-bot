@@ -14,7 +14,7 @@ They run on one Google Cloud VM that is started and stopped by a **GCP instance 
 | 09:08 → 15:20 | NIFTY sideways ATM straddle (Lemonn v4) + watchdog every 10 min | `lemonn_nifty_sideways_v4_dhan.py` | Dhan | Paper unless `DHAN_V4_LIVE=1` | `dhan_v4.log` |
 | 09:30 | NIFTY + SENSEX dual-session strangle (Lemonn v3) | `dhan_improved_with_filters.py` | Dhan | Paper unless `DHAN_PAPER_MODE=0` | `dhan_improved.log` |
 | 09:39 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
-| 09:00 → 15:14, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset paper: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne prices | Paper only (no orders) | `sunshine_sunset/logs/paper.log` |
+| 09:00 → 15:14, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne | Paper unless `SNS_PAPER_MODE=0` (Bot settings workflow) | `sunshine_sunset/logs/paper.log` |
 | 14:45 | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
 | 15:45 | Daily summary of all bots to Telegram (reads the bots' files only) | `daily_summary.py` | none | n/a | `daily_summary.log` |
 | 09:00 daily, logrotate hourly | Disk housekeeping | `cleanup_logs.sh`, `bot_logrotate.conf` | none | n/a | `cleanup.log` |
@@ -80,7 +80,7 @@ test_lemonn_v4_connectivity.py   Read-only checks for the Dhan v4 bot
 etf_dukan/                  ETF ki Dukan bot, its own README, setup script and setup check
 dashboard/                  Strategy Desk: password-protected dashboard on port 8080 (see dashboard/README.md)
 hilega_milega/              Hilega-Milega weekly F&O alerts (alerts only, runs on GitHub, not the VM)
-sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle, paper trading on AngelOne prices (see its README)
+sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle on AngelOne, paper or live (see its README)
 ```
 
 The bot scripts stay in the repository root on purpose: the crontab, the relative run-lock files

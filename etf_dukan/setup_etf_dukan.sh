@@ -12,7 +12,8 @@
 #   ekd-api-key      secrets.EKD_API_KEY    optional separate SmartAPI app key; else the shared API_KEY is used
 #   bot-settings     written by the "Bot settings (paper/live, lots)" workflow (.github/workflows/bot-settings.yml):
 #                    paper/live and lots for every bot, KEY=number lines. It wins over the values above and over
-#                    the defaults startup.sh writes into config.env (PAPER_MODE, NUM_LOTS, DHAN_PAPER_MODE, ...).
+#                    the defaults startup.sh writes into config.env (PAPER_MODE, NUM_LOTS, DHAN_PAPER_MODE, ...,
+#                    SNS_PAPER_MODE, SNS_LOTS for the Sunshine & Sunset bot).
 # AngelOne login, Telegram and the Google service account are the ones startup.sh already writes
 # (/etc/trade-config/config.env and <trading-bot>/service_account.json).
 set -u
@@ -34,7 +35,7 @@ CONF=/etc/trade-config/config.env
 if [ -z "${BOT_SETTINGS}" ]; then
     echo "None saved yet: startup.sh defaults stay."
 elif [ -f "${CONF}" ]; then
-    for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS; do
+    for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS SNS_PAPER_MODE SNS_LOTS; do
         VAL=$(setting "${KEY}")
         [ -n "${VAL}" ] || continue
         # Replace the line in place (some bots read config.env themselves and keep the FIRST value).

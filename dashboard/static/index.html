@@ -65,7 +65,7 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:var(--bg)}tr.sel td{backgroun
     <button class="tab" data-t="adaptive">Adaptive strangle</button>
     <button class="tab" data-t="hm">Hilega-Milega alerts</button>
     <button class="tab" data-t="hmp">Hilega-Milega paper</button>
-    <button class="tab" data-t="sns">Sunshine &amp; Sunset paper</button>
+    <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
     <button class="tab" data-t="backtests">Backtests</button>
   </nav>
 
@@ -128,8 +128,8 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:var(--bg)}tr.sel td{backgroun
   </section>
 
   <section id="sns" hidden>
-    <h2>Sunshine &amp; Sunset, paper trading <span class="pill" id="sns-mode"></span></h2>
-    <p class="muted">Paper only, no real orders, on AngelOne prices, 5 lots. NIFTY on Monday and Tuesday, SENSEX on Wednesday and Thursday, and only when the weekly expiry is that day or the next trading day. Each session buys the hedges first (the OTM call and put nearest to ATM at ₹5 or less) and sells the ATM straddle only after both hedges are filled. NIFTY: hedges 9:21, sell 9:22, exit 10:16; hedges 2:26 pm, sell 2:27, exit 3:14. SENSEX: hedges 9:21, sell 9:22, exit 10:30; hedges 1:34 pm, sell 1:35, exit 3:14. 50% stop loss on each short leg (only that leg closes). SENSEX also has one trailing stop for the day: at ₹10,000 profit it locks ₹3,750, then ₹50 more for every ₹100. Fills at the best bid or ask; P&amp;L is after ₹20 per order and taxes. Margin is AngelOne's margin calculator for the whole 5-lot position at entry. Written live into the SnS_Paper_ tabs of the V2 sheet.</p>
+    <h2>Sunshine &amp; Sunset straddle <span class="pill" id="sns-mode"></span></h2>
+    <p class="muted">AngelOne, paper unless switched to live in the Bot settings workflow (mode and lots are set there; the Mode column shows which each row was). NIFTY on Monday and Tuesday, SENSEX on Wednesday and Thursday, and only when the weekly expiry is that day or the next trading day. Each session buys the hedges first (the OTM call and put nearest to ATM at ₹5 or less) and sells the ATM straddle only after both hedges are filled. NIFTY: hedges 9:21, sell 9:22, exit 10:16; hedges 2:26 pm, sell 2:27, exit 3:14. SENSEX: hedges 9:21, sell 9:22, exit 10:30; hedges 1:34 pm, sell 1:35, exit 3:14. 50% stop loss on each short leg (only that leg closes). SENSEX also has one trailing stop for the day: at ₹10,000 profit it locks ₹3,750, then ₹50 more for every ₹100. Fills at the best bid or ask; P&amp;L is after ₹20 per order and taxes. Margin is AngelOne's margin calculator for the whole 5-lot position at entry. Written live into the SnS_Paper_ tabs of the V2 sheet.</p>
     <div class="grid" id="sns-cards"></div>
     <h3>Daily net P&amp;L (bars) and running total (line)</h3><div class="chart" id="sns-chart"></div>
     <h3>Entries, newest first</h3><div class="tw"><table id="sns-trades"></table></div>
@@ -354,20 +354,20 @@ function render() {
   table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['sell_signal_week', 'Sell signal week'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
   table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
 
-  const sn = d.sns || {summary: {}, days: [], trades: [], daily: []}, ss = sn.summary || {}; pill('sns-mode', 'Paper');
+  const sn = d.sns || {summary: {}, days: [], trades: [], daily: []}, ss = sn.summary || {}; pill('sns-mode', S.sns ? S.sns.mode : 'Paper');
   cards('sns-cards', [['Running P&L, net of charges', S.sns ? S.sns.pnl : null, 'rs', 1], ['Days traded / winning', S.sns ? S.sns.trade_days + ' / ' + S.sns.wins : null],
     ['Sessions entered', ss.sessions], ['Stop losses hit', ss.sl_hits], ['Average margin, 5 lots', ss.avg_margin, 'rs'], ['Highest margin', ss.max_margin, 'rs'],
     ['Position now', ss.open_now]]);
-  chart('sns-chart', sn.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Sunshine & Sunset daily net P&L', empty: 'No traded days yet. The first trade is NIFTY on Tue 1 Dec 2026 at 9:22 am.'});
+  chart('sns-chart', sn.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Sunshine & Sunset daily net P&L', empty: 'No traded days yet.'});
   table('sns-trades', sn.trades, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['dte', 'DTE', 'n'], ['status', 'Status'],
     ['spot_at_entry', 'Spot', 'p'], ['hedge_ce', 'Hedge CE'], ['hedge_ce_buy', 'Buy', 'p'], ['hedge_pe', 'Hedge PE'], ['hedge_pe_buy', 'Buy', 'p'],
     ['hedges_confirmed_at', 'Hedges filled'], ['short_ce', 'Short CE'], ['ce_sell', 'Sell', 'p'], ['ce_exit', 'Exit', 'p'], ['ce_exit_reason', 'CE exit'],
     ['short_pe', 'Short PE'], ['pe_sell', 'Sell', 'p'], ['pe_exit', 'Exit', 'p'], ['pe_exit_reason', 'PE exit'], ['premium_collected', 'Premium ₹', 'r'],
     ['net_p_l', 'Net P&L ₹', 'r'], ['margin_required_with_hedges', 'Margin 5 lots ₹', 'r'], ['margin_without_hedges', 'Without hedges ₹', 'r'],
-    ['margin_source', 'Margin from'], ['note', 'Note']], 'No entries yet.');
+    ['margin_source', 'Margin from'], ['note', 'Note'], ['mode', 'Mode']], 'No entries yet.');
   table('sns-daily', sn.daily, [['date', 'Date'], ['day', 'Day'], ['index', 'Index'], ['dte', 'DTE', 'n'], ['status', 'Status'], ['am_net', 'AM net ₹', 'r'],
     ['pm_net', 'PM net ₹', 'r'], ['charges', 'Charges ₹', 'r'], ['day_net', 'Day net ₹', 'r'], ['trailing_sl', 'Trailing SL'],
-    ['max_margin_with_hedges', 'Max margin ₹', 'r'], ['note', 'Note']], 'No days yet.');
+    ['max_margin_with_hedges', 'Max margin ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
 
   const bt = d.backtests;
   renderLibrary(bt.library || {list: []});
