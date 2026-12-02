@@ -837,7 +837,7 @@ function render() {
     banner('adaptive', S.adaptive.mode, ['AngelOne']); playbook('adaptive');
     cards('ad-cards', [['Running P&L, net of charges', S.adaptive.pnl, 'rs', 1], ['Days traded / skipped', S.adaptive.trade_days + ' / ' + S.adaptive.skipped], ['Position now', S.adaptive.open_now]]);
     chart('ad-chart', d.adaptive.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Adaptive daily P&L', empty: 'No traded days yet.'});
-    table('ad-log', d.adaptive.log, [['date', 'Date'], ['timestamp', 'Time'], ['strategy_version', 'Version'], ['session_status', 'Status'], ['nifty_spot_950', 'Spot 9:50', 'p'], ['final_ce_symbol', 'CE'], ['final_pe_symbol', 'PE'], ['active_qty', 'Qty', 'n'], ['exit_reason', 'Exit / skip reason'], ['net_pnl', 'Net P&L', 'r']], 'No sessions logged yet.');
+    table('ad-log', d.adaptive.log, [['date', 'Date'], ['timestamp', 'Time'], ['strategy_version', 'Version'], ['session_status', 'Status'], ['nifty_spot_950', 'Spot at entry', 'p'], ['final_ce_symbol', 'CE'], ['final_pe_symbol', 'PE'], ['active_qty', 'Qty', 'n'], ['exit_reason', 'Exit / skip reason'], ['net_pnl', 'Net P&L', 'r']], 'No sessions logged yet.');
   }
   if (vis('hm')) {
     const hm = d.hm || {summary: {}}, hs = hm.summary; banner('hm', null, ['Alerts only', 'GitHub Actions']); playbook('hm');

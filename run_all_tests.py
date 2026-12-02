@@ -60,7 +60,7 @@ SUITES = [
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),
 ]
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
-CRON_TAGS = ["adaptive_strangle_v2.py", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
+CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
              "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR"]
 RETIRED = ["lemonn_nifty_sideways_v4_dhan.py", "dhan_improved_with_filters.py"]
 

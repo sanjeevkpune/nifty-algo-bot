@@ -221,6 +221,12 @@ _lock = f"run_lock_{_day}_live.json"
 check("6a watchdog: no lock at 11:00 -> nothing", not bot_mod.watchdog_should_run())
 _clock[0] = bot_mod.at_ist(_day, 9, 45)
 check("6b watchdog: no lock at 09:45 (VM booted late) -> start the bot", bot_mod.watchdog_should_run())
+check("6b2 entry time is 09:45 (5 min grace)", (bot_mod.ENTRY_HOUR, bot_mod.ENTRY_MIN, bot_mod.ENTRY_HHMM) == (9, 45, "09:45"),
+      f"{bot_mod.ENTRY_HOUR}:{bot_mod.ENTRY_MIN}")
+_clock[0] = bot_mod.at_ist(_day, 9, 50)
+check("6b3 watchdog: no lock at 09:50 (last minute of the grace) -> start the bot", bot_mod.watchdog_should_run())
+_clock[0] = bot_mod.at_ist(_day, 9, 51)
+check("6b4 watchdog: no lock at 09:51 (past the 09:45 + 5 min cut-off) -> nothing", not bot_mod.watchdog_should_run())
 _clock[0] = bot_mod.at_ist(_day, 11, 0)
 bot_mod.LOCK_SCRIPT_MARK = "test_adaptive_exit"           # here the "bot" process is this test
 _json.dump({"status": "active", "pid": os.getpid()}, open(_lock, "w"))

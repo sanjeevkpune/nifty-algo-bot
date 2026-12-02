@@ -42,14 +42,19 @@
       "hmp"
     ],
     [
-      "09:39",
+      "09:35",
       "Adaptive strangle wakes",
       "adaptive"
     ],
     [
-      "09:50",
-      "Adaptive strangle entry · Lemonn v3 morning strangle",
+      "09:45",
+      "Adaptive strangle entry",
       "adaptive"
+    ],
+    [
+      "09:50",
+      "Lemonn v3 morning strangle",
+      "v3"
     ],
     [
       "10:00",
@@ -523,11 +528,11 @@
         "label": "Trading day",
         "steps": [
           [
-            "09:39",
+            "09:35",
             "Bot wakes"
           ],
           [
-            "09:50",
+            "09:45",
             "Filters, then sell the strangle (5 min grace)"
           ],
           [
@@ -552,9 +557,9 @@
       },
       {
         "kind": "entry",
-        "title": "Entry, 9:50",
+        "title": "Entry, 9:45",
         "items": [
-          "Sell the CE and PE at 9:50 (up to 5 minutes' grace) once the filters pass."
+          "Sell the CE and PE at 9:45 (up to 5 minutes' grace) once the filters pass."
         ]
       },
       {
@@ -591,7 +596,7 @@
         "title": "Skip the day when",
         "items": [
           "Opening gap above 0.6%.",
-          "9:15-9:50 range above 140 points.",
+          "9:15-9:45 range above 140 points.",
           "Late start, missing contract or margin shortfall (logged as SKIPPED).",
           "Weekends and holidays."
         ]
@@ -973,7 +978,7 @@
     {
       "id": "adaptive",
       "days": "Mon-Fri, when gap and range filters pass",
-      "entry": "9:50 am (5 min grace)",
+      "entry": "9:45 am (5 min grace)",
       "exit": "3:00 pm, or the 40%-of-premium stop",
       "holding": "Intraday"
     },

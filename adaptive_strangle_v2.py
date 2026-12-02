@@ -3,7 +3,8 @@
 adaptive_strangle_v2.py (V4.4)  --  Nifty intraday short strangle bot (Zero-Touch Edition)
 
 2 Dec 2026: time exit 15:00 (AngelOne squares off intraday at 15:10); uses the shared AngelOne session
-(ao_session.py) and never logs out.
+(ao_session.py) and never logs out. Entry moved from 09:50 to 09:45 (user); the opening-range filter now
+measures 09:15 to the entry time; cron starts the bot at 09:35 (setup_vm_extras.sh).
 
 V4.2 Upgrades
 ---------------
@@ -128,7 +129,8 @@ PAPER_SLIPPAGE_PTS = env_float("PAPER_SLIPPAGE_PTS", 0.5)
 # --- Strategy rules ---------------------------------------------------
 NUM_LOTS = env_int("NUM_LOTS", 4)
 FALLBACK_LOT_SIZE = env_int("FALLBACK_LOT_SIZE", 65)
-ENTRY_HOUR, ENTRY_MIN = 9, 50
+ENTRY_HOUR, ENTRY_MIN = 9, 45     # 2 Dec 2026 (user): was 09:50. Cron starts the bot at 09:35.
+ENTRY_HHMM = f"{ENTRY_HOUR:02d}:{ENTRY_MIN:02d}"
 ENTRY_GRACE_MIN = env_int("ENTRY_GRACE_MIN", 5)
 EXIT_HOUR, EXIT_MIN = 15, 0      # AngelOne squares off intraday at 15:10; option bots exit 15:00, 15:03, 15:06, Sunshine & Sunset 15:08
 
@@ -403,7 +405,7 @@ class Bot:
             time.sleep(1.2)
             daily = self.smart.getCandleData({"exchange": "NSE", "symboltoken": NIFTY_SPOT_TOKEN,
                 "interval": "ONE_DAY", "fromdate": f"{today - datetime.timedelta(days=12)} 09:15",
-                "todate": f"{today} 09:50"})
+                "todate": f"{today} {ENTRY_HHMM}"})
             c_in = (intra or {}).get("data") or []
             c_d = (daily or {}).get("data") or []
             prev = [c for c in c_d if not str(c[0]).startswith(str(today))]
@@ -451,7 +453,7 @@ class Bot:
         if abs(gap_pct) > MAX_GAP_PERCENT:
             return False, o["ltp"], gap_pct, orb, f"Opening gap {gap_pct:+.2f}% exceeds {MAX_GAP_PERCENT}%."
         if orb > MAX_OPENING_RANGE_PTS:
-            return False, o["ltp"], gap_pct, orb, f"9:15-9:50 range {orb:.1f} pts exceeds {MAX_OPENING_RANGE_PTS} pts."
+            return False, o["ltp"], gap_pct, orb, f"9:15-{ENTRY_HOUR}:{ENTRY_MIN:02d} range {orb:.1f} pts exceeds {MAX_OPENING_RANGE_PTS} pts."
         return True, o["ltp"], gap_pct, orb, "PASSED"
 
     def check_margin(self):
@@ -1159,7 +1161,7 @@ class Bot:
         self.login()
         self.load_master()
         print(f"Mode: {'PAPER' if PAPER_MODE else 'LIVE'} | Expiry: {self.expiry} ({EXPIRY_MODE})")
-        print("Waiting for 9:50 AM IST ...")
+        print(f"Waiting for {ENTRY_HHMM} IST ...")
         wait_until(entry_time)
 
         ok, spot, gap_pct, orb, msg = self.check_filters()
@@ -1231,7 +1233,7 @@ class Bot:
 
         exit_reason, force_market = "N/A", False
         last_ok, feed_alerted = time.time(), False
-        last_status = now_ist()        # first P&L update STATUS_EVERY_MIN after entry (09:50 -> 11:20, 12:50, 14:20)
+        last_status = now_ist()        # first P&L update STATUS_EVERY_MIN after entry (09:45 -> 11:15, 12:45, 14:15)
 
         while True:
             now = now_ist()
@@ -1342,8 +1344,8 @@ def watchdog_should_run() -> bool:
     """Cron watchdog (every 10 min, flock): run the bot only when it is needed, silently otherwise.
       * today's run lock is 'active' but its process is gone -> run: handle_existing_lock() squares off
         the orphaned legs (the strangle is not resumed: its rolls and stop are not rebuilt mid-day);
-      * no run lock yet within the entry grace window (e.g. the VM booted after 09:39) -> run normally;
-      * anything else (running, finished, skipped, not yet 09:40) -> do nothing, send nothing."""
+      * no run lock yet within the entry grace window (e.g. the VM booted after the 09:35 start) -> run normally;
+      * anything else (running, finished, skipped, before 09:40) -> do nothing, send nothing."""
     today = now_ist().date()
     lock = f"run_lock_{today}_{'paper' if PAPER_MODE else 'live'}.json"
     if not os.path.exists(lock):
