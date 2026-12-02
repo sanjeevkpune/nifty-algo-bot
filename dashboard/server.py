@@ -114,6 +114,21 @@ def capital_row(values):
     return row
 
 
+def paper_flag_live(r):
+    """True for a row whose Paper column says FALSE (a live trade)."""
+    return str(r.get("paper", "TRUE")).strip().upper() == "FALSE"
+
+
+def current_mode(rows, is_live):
+    """Rows (oldest first) of the mode the bot is in now (that of the last row). Paper and live rows share one tab,
+    each marked; after a paper <-> live switch the totals count only the current mode's rows, so paper P&L never
+    lands in the live total. The tables still show every row with its marker."""
+    if not rows:
+        return []
+    live = is_live(rows[-1])
+    return [r for r in rows if is_live(r) == live]
+
+
 RANGES = {  # name: (sheet, range)
     "etf_holdings": ("etf", "Holdings!A4:R2000"),
     "etf_botlog": ("etf", "'Bot Log'!A1:P3000"),
@@ -121,7 +136,6 @@ RANGES = {  # name: (sheet, range)
     "etf_capital": ("etf", "Capital!A3:B16"),
     "adaptive_log": ("v2", "Sheet1!A1:R3000"),
     "v3_legs": ("v2", "AO_Dual_v3!A1:L5000"),        # AngelOne copy (Dhan bots off since 2 Dec 2026)
-    "v3_sessions": ("v2", "Lemonn_Log!A1:L2000"),
     "v4_daily": ("v2", "AO_v4_Daily!A1:W3000"),        # AngelOne copy
     "tt_backtests": ("v2", "'Tradetron Backtests'!A1:M100"),
     "tt_v4_monthly": ("v2", "'Tradetron v4 Monthly'!A1:C200"),
@@ -273,15 +287,18 @@ def build(raw, errors):
     etf_mode = str((botlog[-1] if botlog else {}).get("mode") or "paper").lower()
 
     v4 = sorted(R.get("v4_daily", []), key=lambda r: str(r.get("date")))
-    v4_days = by_date_sum((str(r.get("date")), num(r.get("day_p_l_before_charges"))) for r in v4)
+    v4_days = by_date_sum((str(r.get("date")), num(r.get("day_p_l_before_charges")))
+                          for r in current_mode(v4, paper_flag_live))
     v4_traded = [r for r in v4 if r.get("decision") and not str(r["decision"]).upper().startswith("SKIP")]
 
-    legs, sess = R.get("v3_legs", []), R.get("v3_sessions", [])
-    v3_days = by_date_sum([(str(r.get("date")), r["leg_pnl"]) for r in legs if isinstance(r.get("leg_pnl"), float)] +
-                          [(str(r.get("date")), r["session_pnl"]) for r in sess if isinstance(r.get("session_pnl"), float)])
+    legs = sorted(R.get("v3_legs", []), key=lambda r: str(r.get("date")))
+    v3_days = by_date_sum((str(r.get("date")), r["leg_pnl"]) for r in current_mode(legs, paper_flag_live)
+                          if isinstance(r.get("leg_pnl"), float))
 
     ad = R.get("adaptive_log", [])
-    ad_days = by_date_sum((str(r.get("date")), num(r.get("net_pnl"))) for r in ad if r.get("session_status") == "TRADED")
+    ad_days = by_date_sum((str(r.get("date")), num(r.get("net_pnl")))
+                          for r in current_mode(ad, lambda r: "LIVE" in str(r.get("strategy_version", "")).upper())
+                          if r.get("session_status") == "TRADED")
     status_by_day = {}
     for r in ad:
         status_by_day.setdefault(str(r.get("date")), set()).add(r.get("session_status"))
@@ -358,7 +375,10 @@ def build(raw, errors):
 
     # Sunshine & Sunset paper (sunshine_sunset/sns_paper.py on the VM): NIFTY Mon/Tue, SENSEX Wed/Thu, near expiry only
     st_, sd_ = R.get("sns_trades", []), R.get("sns_daily", [])
-    sns_days = by_date_sum((str(r.get("date")), r["day_net"]) for r in sd_ if isinstance(r.get("day_net"), float))
+    sns_days = by_date_sum((str(r.get("date")), r["day_net"])
+                           for r in current_mode(sorted(sd_, key=lambda r: str(r.get("date"))),
+                                                 lambda r: str(r.get("mode") or "").upper() == "LIVE")
+                           if isinstance(r.get("day_net"), float))
     margins = [r["margin_required_with_hedges"] for r in st_ if isinstance(r.get("margin_required_with_hedges"), float)]
     sns = {"days": sns_days, "daily": sorted(sd_, key=lambda r: str(r.get("date")), reverse=True),
            "trades": sorted(st_, key=lambda r: (str(r.get("date")), str(r.get("entry_time") or "")), reverse=True),
@@ -407,7 +427,7 @@ def build(raw, errors):
                 "open": [r for r in R.get("etf_holdings", []) if r.get("status") == "OPEN"],
                 "botlog": list(reversed(botlog))[:80], "sold": list(reversed(R.get("etf_sold", [])))},
         "v4": {"days": v4_days, "log": list(reversed(v4))},
-        "v3": {"days": v3_days, "legs": list(reversed(legs)), "sessions": list(reversed(sess))},
+        "v3": {"days": v3_days, "legs": list(reversed(legs))},
         "adaptive": {"days": ad_days, "log": list(reversed(ad))},
         "hm": hm,
         "hmp": hmp,

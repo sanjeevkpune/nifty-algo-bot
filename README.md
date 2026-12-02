@@ -109,7 +109,7 @@ so it will differ from the 15-slot backtest.
   morning legs were stopped or the morning lost ≥ ₹12,000.
 * **Risk:** 50% stop on each short leg (resting SL-limit order at the exchange); once one leg is stopped the other's stop
   moves to entry +10%; daily hard stop −₹45,000.
-* **Sheet:** `AO_Dual_v3`, `Lemonn_Log`. **Tests:** `test_lemonn_angelone.py`.
+* **Sheet:** `AO_Dual_v3`. **Tests:** `test_lemonn_angelone.py`.
 
 ### Sunshine & Sunset (paper)
 

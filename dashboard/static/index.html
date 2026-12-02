@@ -280,7 +280,6 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <details class="pb" id="pb-v3" open></details>
     <div class="panel"><h3>Daily P&amp;L (bars) and running total (line)</h3><div class="chart" id="v3-chart"></div></div>
     <div class="panel"><h3>Legs, newest first</h3><div class="tw"><table id="v3-legs"></table></div></div>
-    <div class="panel"><h3>Earlier session log</h3><div class="tw"><table id="v3-sess"></table></div></div>
   </section>
 
   <section id="adaptive" hidden>
@@ -826,14 +825,13 @@ function render() {
     banner('v4', S.v4.mode, ['AngelOne']); playbook('v4');
     cards('v4-cards', [['Running P&L, before charges', S.v4.pnl, 'rs', 1], ['Days traded / logged', S.v4.traded + ' / ' + S.v4.days_logged], ['Latest decision', S.v4.last_decision]]);
     chart('v4-chart', d.v4.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v4 daily P&L', empty: 'No days logged yet.'});
-    table('v4-log', d.v4.log, [['date', 'Date'], ['decision', 'Decision'], ['gap', 'Gap %', 'p'], ['vix', 'VIX', 'p'], ['score', 'Score', 'n'], ['strike', 'Strike', 'n'], ['combined_entry', 'Entry', 'p'], ['exit_reason', 'Exit reason'], ['day_p_l_before_charges', 'Day P&L', 'r'], ['lots', 'Lots', 'n']], 'No days logged yet.');
+    table('v4-log', d.v4.log, [['date', 'Date'], ['decision', 'Decision'], ['gap', 'Gap %', 'p'], ['vix', 'VIX', 'p'], ['score', 'Score', 'n'], ['strike', 'Strike', 'n'], ['combined_entry', 'Entry', 'p'], ['exit_reason', 'Exit reason'], ['day_p_l_before_charges', 'Day P&L', 'r'], ['lots', 'Lots', 'n'], ['paper', 'Paper'], ['source', 'Source']], 'No days logged yet.');
   }
   if (vis('v3')) {
     banner('v3', S.v3.mode, ['AngelOne']); playbook('v3');
     cards('v3-cards', [['Running P&L, before charges', S.v3.pnl, 'rs', 1], ['Days traded', S.v3.trade_days, 'n'], ['Winning days', S.v3.wins, 'n']]);
     chart('v3-chart', d.v3.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v3 daily P&L', empty: 'No traded days yet.'});
-    table('v3-legs', d.v3.legs, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['leg', 'Leg'], ['side', 'Side'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['exit', 'Exit', 'p'], ['reason', 'Reason'], ['leg_pnl', 'Leg P&L', 'r']], 'No legs logged yet.');
-    table('v3-sess', d.v3.sessions, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['ce_symbol', 'CE'], ['ce_reason', 'CE exit'], ['pe_symbol', 'PE'], ['pe_reason', 'PE exit'], ['session_pnl', 'Session P&L', 'r']], 'Nothing here.');
+    table('v3-legs', d.v3.legs, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['leg', 'Leg'], ['side', 'Side'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['exit', 'Exit', 'p'], ['reason', 'Reason'], ['leg_pnl', 'Leg P&L', 'r'], ['paper', 'Paper'], ['source', 'Source']], 'No legs logged yet.');
   }
   if (vis('adaptive')) {
     banner('adaptive', S.adaptive.mode, ['AngelOne']); playbook('adaptive');

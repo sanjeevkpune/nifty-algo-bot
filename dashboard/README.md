@@ -2,12 +2,16 @@
 
 One password-protected page for every bot in this repo, served by the trading VM on port 8080.
 
+Paper and live rows share each bot's tab, every row marked (Paper column, Mode column or the version text).
+The running P&L on each card counts only the rows of the mode the bot is in now, so after a switch to live the
+total starts from zero and paper P&L never mixes into it. The tables still list every row.
+
 | Tab | Reads |
 |---|---|
 | Overview | running P&L of every bot, the trading-day timeline, and every NSE holiday and key event day (`etf_dukan/nse_holidays.txt`, `market_events.txt`) |
 | ETF ki Dukan | tracker sheet (`EKD_GSHEET_ID`): Capital, Holdings, Sold, Bot Log |
-| Lemonn v4 straddle | V2 sheet (`GSHEET_ID_V2`): `Lemonn_v4_Daily` |
-| Lemonn v3 dual session | V2 sheet: `Lemonn_Dual_v3`, `Lemonn_Log` |
+| Lemonn v4 straddle | V2 sheet (`GSHEET_ID_V2`): `AO_v4_Daily` |
+| Lemonn v3 dual session | V2 sheet: `AO_Dual_v3` (older Dhan paper rows copied in, marked `Dhan` in the Source column) |
 | Adaptive strangle | V2 sheet: `Sheet1` |
 | Hilega-Milega alerts | V2 sheet: `HM_Trades`, `HM_Signals`, `HM_Weekly` (written by the weekly GitHub workflow; every signal, no cap) |
 | Sunshine & Sunset | V2 sheet: `SnS_Paper_Trades`, `SnS_Paper_Daily` |
