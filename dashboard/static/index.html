@@ -5,158 +5,411 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Strategy Desk</title>
 <style>
-:root{--bg:#f6f7f9;--panel:#fff;--fg:#17202b;--muted:#5d6b7a;--line:#dde2e8;--accent:#2f5d8a;--ok:#1d7a46;--bad:#b3261e;--tip:#fff;
---sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0f141a;--panel:#161d25;--fg:#e6ebf0;--muted:#93a1b0;--line:#26313d;--accent:#7fb0e0;--ok:#4cc38a;--bad:#ff7b72;--tip:#1d2630;color-scheme:dark}}
+:root{
+  --bg:#f3f5fa;--bg2:#e9edf6;--panel:#ffffff;--panel2:#f7f9fc;--fg:#141b2d;--muted:#5d6a82;--line:#dfe4ee;
+  --accent:#3b6cf6;--accent2:#0891b2;--ok:#0f8a52;--bad:#c62f2f;--gold:#b7791f;--violet:#7c3aed;--orange:#c2560c;--teal:#0d9488;
+  --tip:#ffffff;--shadow:0 1px 2px rgba(20,27,45,.06),0 8px 24px rgba(20,27,45,.06);--glow:rgba(59,108,246,.18);
+  --sans:"Inter","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;--mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,monospace;
+  color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0a0f1c;--bg2:#0f1628;--panel:#111a2e;--panel2:#152038;--fg:#e8edf7;--muted:#8d9ab3;--line:#22304d;
+  --accent:#6d93ff;--accent2:#22d3ee;--ok:#34d399;--bad:#f87171;--gold:#fbbf24;--violet:#a78bfa;--orange:#fb923c;--teal:#2dd4bf;
+  --tip:#18233d;--shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.25);--glow:rgba(109,147,255,.22);color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0a0f1c;--bg2:#0f1628;--panel:#111a2e;--panel2:#152038;--fg:#e8edf7;--muted:#8d9ab3;--line:#22304d;
+  --accent:#6d93ff;--accent2:#22d3ee;--ok:#34d399;--bad:#f87171;--gold:#fbbf24;--violet:#a78bfa;--orange:#fb923c;--teal:#2dd4bf;
+  --tip:#18233d;--shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.25);--glow:rgba(109,147,255,.22);color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--sans)}
-.wrap{max-width:1200px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-left)) 40px max(16px,env(safe-area-inset-right));display:flex;flex-direction:column;gap:18px}
-h1{font-size:26px;font-weight:600;margin:0}h2{font-size:18px;margin:0;font-weight:600}h3{font-size:14px;margin:0;font-weight:600}
-p{margin:0;max-width:75ch}.muted{color:var(--muted);font-size:12px}
-.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);padding-bottom:8px}
-.tab{font:inherit;background:none;border:1px solid transparent;border-radius:6px;padding:6px 12px;color:var(--muted);cursor:pointer}
-.tab:hover{color:var(--fg);border-color:var(--line)}.tab.on{color:var(--fg);background:var(--panel);border-color:var(--line)}
-.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-section{display:flex;flex-direction:column;gap:18px}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(900px 500px at 10% -10%,var(--glow),transparent 60%),radial-gradient(700px 400px at 100% 0%,rgba(34,211,238,.10),transparent 60%);
+  animation:drift 22s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translate3d(0,0,0)}to{transform:translate3d(-3%,2%,0)}}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left)) 48px max(16px,env(safe-area-inset-right))}
+h1,h2,h3{margin:0;letter-spacing:-.01em}h2{font-size:20px;font-weight:650}h3{font-size:14px;font-weight:600}
+p{margin:0;max-width:78ch}.muted{color:var(--muted);font-size:12px}a{color:var(--accent)}
+.num{font-variant-numeric:tabular-nums}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:14px;padding:18px 0 14px;flex-wrap:wrap}
+.mark{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff;flex:none;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 18px var(--glow);position:relative;overflow:hidden}
+.mark::after{content:"";position:absolute;inset:-40%;background:linear-gradient(120deg,transparent 40%,rgba(255,255,255,.45) 50%,transparent 60%);animation:shine 6s ease-in-out infinite}
+@keyframes shine{0%,70%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
+.brand{display:flex;flex-direction:column;min-width:0}
+.brand h1{font-size:19px;font-weight:700}.brand .hello{color:var(--muted);font-size:13px}
+.spacer{flex:1}
+.clock{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.time{font:600 15px/1 var(--mono);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.mkt{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:600;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted)}
+.mkt.open{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.mkt.pre{color:var(--gold);border-color:color-mix(in srgb,var(--gold) 45%,var(--line))}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor;position:relative;flex:none}
+.pulse .dot::after,.dot.pulse::after{content:"";position:absolute;inset:0;border-radius:50%;background:currentColor;animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
+@keyframes ping{0%{transform:scale(1);opacity:.7}80%,100%{transform:scale(2.8);opacity:0}}
+.iconbtn{font:inherit;width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer;display:grid;place-items:center}
+.iconbtn:hover{border-color:var(--accent)}.iconbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.iconbtn svg{width:18px;height:18px}
+
+/* hero */
+.hero{position:relative;overflow:hidden;border-radius:18px;padding:22px 24px;margin-bottom:16px;border:1px solid var(--line);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--panel)),var(--panel) 55%,color-mix(in srgb,var(--accent2) 10%,var(--panel)));box-shadow:var(--shadow)}
+.hero .row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end}
+.hero .lab{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+.hero .total{font-size:40px;font-weight:750;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.hero .sub{color:var(--muted);font-size:13px;margin-top:6px}
+.kpis{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
+.kpi{padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--panel) 75%,transparent);border:1px solid var(--line);min-width:120px;backdrop-filter:blur(6px)}
+.kpi b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.kpi span{font-size:11px;color:var(--muted)}
+.hero svg.wave{position:absolute;right:0;bottom:0;width:60%;height:70px;opacity:.35;pointer-events:none}
+.err{color:var(--bad);font-size:12px;margin-top:8px}
+
+/* tabs */
+.navwrap{position:sticky;top:0;z-index:5;margin:0 -4px 18px;padding:8px 4px;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(10px)}
+.tabs{position:relative;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:var(--shadow)}
+.tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;z-index:1;font:inherit;font-size:13px;font-weight:550;white-space:nowrap;background:none;border:0;border-radius:10px;padding:8px 14px;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:color .2s}
+.tab i{width:8px;height:8px;border-radius:3px;background:var(--c,var(--muted));flex:none;transition:transform .3s}
+.tab:hover{color:var(--fg)}.tab.on{color:var(--fg)}.tab.on i{transform:rotate(45deg) scale(1.15)}
+.tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ind{position:absolute;z-index:0;top:4px;bottom:4px;left:0;width:0;border-radius:10px;background:var(--panel2);border:1px solid var(--line);
+  box-shadow:inset 0 -2px 0 var(--c,var(--accent));transition:transform .35s cubic-bezier(.3,.9,.3,1),width .35s cubic-bezier(.3,.9,.3,1)}
+
+/* sections + cards */
+section{display:flex;flex-direction:column;gap:16px}
+.rise>*{animation:rise .55s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(min(var(--i,0),10) * 55ms)}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.banner{position:relative;overflow:hidden;border-radius:16px;padding:18px 20px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow)}
+.banner::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c)}
+.banner::after{content:"";position:absolute;right:-80px;top:-80px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--c) 28%,transparent),transparent 70%);animation:float 9s ease-in-out infinite alternate}
+@keyframes float{to{transform:translate(-30px,25px) scale(1.1)}}
+.banner .t{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
+.banner .ico{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--c)}
+.banner .ico svg{width:20px;height:20px}
+.banner p{color:var(--muted);margin-top:8px;position:relative;z-index:1;font-size:13.5px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--muted);background:var(--panel2)}
+.pill.Live{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 50%,var(--line))}
+.pill.Paper{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
-.big{font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-width:0;box-shadow:var(--shadow);transition:transform .25s,border-color .25s,box-shadow .25s}
+.card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.big{font-size:23px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
 .label{color:var(--muted);font-size:12px}
 .pos{color:var(--ok)}.neg{color:var(--bad)}
-.pill{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;color:var(--muted);vertical-align:middle;font-weight:400}
-.pill.Live{color:var(--bad);border-color:var(--bad)}.pill.Paper{color:var(--ok);border-color:var(--ok)}
-.tw{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
-table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--muted);font-weight:600}td.n,th.n{text-align:right}
-.chart{position:relative;min-height:230px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px}
-.chart svg{display:block;width:100%}.chart text{fill:var(--muted);font-size:11px}
-.tip{position:absolute;pointer-events:none;background:var(--tip);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.15)}
-.err{color:var(--bad);font-size:12px}
-a{color:var(--accent)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;min-width:0}
+.panel>h3{display:flex;align-items:center;gap:8px}
+.panel>h3::before{content:"";width:6px;height:6px;border-radius:2px;background:var(--c,var(--accent))}
+
+/* overview strategy cards */
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.scard{text-align:left;font:inherit;color:inherit;cursor:pointer;position:relative;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:6px;box-shadow:var(--shadow);transition:transform .25s,border-color .25s,box-shadow .25s}
+.scard::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--c),transparent)}
+.scard:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--c) 55%,var(--line));box-shadow:var(--shadow),0 10px 30px color-mix(in srgb,var(--c) 18%,transparent)}
+.scard:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.scard .h{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.scard .n{font-weight:650;font-size:14.5px}.scard .b{font-size:12px;color:var(--muted)}
+.scard .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.scard svg{width:100%;height:46px;display:block;margin-top:2px}
+.scard .f{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.scard .go{color:var(--c);font-weight:600;opacity:0;transform:translateX(-6px);transition:.25s}
+.scard:hover .go{opacity:1;transform:none}
+
+/* desk day timeline */
+.day{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:2px 18px;margin:0;padding:0;list-style:none}
+.day li{display:grid;grid-template-columns:52px 14px 1fr;gap:8px;align-items:start;padding:5px 6px;border-radius:8px;font-size:13px}
+.day .tm{font:600 12px/20px var(--mono);color:var(--muted)}
+.day .bd{width:10px;height:10px;margin-top:5px;border-radius:50%;border:2px solid var(--c,var(--muted));background:var(--panel)}
+.day li.done{opacity:.5}.day li.done .bd{background:var(--c,var(--muted))}
+.day li.next{background:color-mix(in srgb,var(--c,var(--accent)) 12%,transparent)}
+.day li.next .bd{background:var(--c);color:var(--c);position:relative}
+.day li.next .bd::after{content:"";position:absolute;inset:-2px;border-radius:50%;background:currentColor;animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
+.day li.next .tm{color:var(--fg)}
+.tag{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--c);margin-left:6px}
+
+/* playbook */
+.pb{border-radius:16px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow);overflow:hidden}
+.pb>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:14px 18px;font-weight:650;font-size:15px}
+.pb>summary::-webkit-details-marker{display:none}
+.pb>summary .chev{margin-left:auto;transition:transform .3s;color:var(--muted)}
+.pb[open]>summary .chev{transform:rotate(180deg)}
+.pb>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pb .sty{font-size:12px;font-weight:600;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);padding:2px 10px;border-radius:999px}
+.pbody{padding:0 18px 18px;display:flex;flex-direction:column;gap:16px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+.fact{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--panel2);min-width:0}
+.fact span{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.fact b{font-weight:600;font-size:13px;overflow-wrap:anywhere}
+.tl{display:flex;flex-direction:column;gap:6px}
+.tl .tll{font-size:12px;font-weight:600;color:var(--muted)}
+.steps{display:flex;overflow-x:auto;padding:6px 2px 4px;scrollbar-width:thin}
+.step{flex:1 0 120px;position:relative;padding-top:26px;padding-right:10px}
+.step::before{content:"";position:absolute;top:9px;left:12px;right:0;height:2px;background:linear-gradient(90deg,var(--c),color-mix(in srgb,var(--c) 25%,var(--line)))}
+.step:last-child::before{display:none}
+.step i{position:absolute;top:3px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--panel);border:3px solid var(--c)}
+.step b{display:block;font:700 12.5px/1.2 var(--mono);color:var(--c)}
+.step span{display:block;font-size:12.5px;line-height:1.35;margin-top:3px}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.rule{position:relative;border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 60px;background:var(--panel2);min-width:0;transition:transform .25s,border-color .25s}
+.rule:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--k) 55%,var(--line))}
+.rule .ri{position:absolute;left:14px;top:14px;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--k);background:color-mix(in srgb,var(--k) 15%,transparent)}
+.rule .ri svg{width:18px;height:18px}
+.rule h4{margin:0 0 6px;font-size:13.5px;font-weight:650;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.rule h4 small{font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--k)}
+.rule ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px}
+.rule li{font-size:13px;line-height:1.45}.rule li::marker{color:var(--k)}
+.rule.wide{grid-column:1/-1}
+
+/* tables + charts */
+.tw{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--panel2);z-index:1}
+td.n,th.n{text-align:right}tbody tr{transition:background .15s}tbody tr:hover td{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+tbody tr:last-child td{border-bottom:0}
 th button.sort{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit;white-space:nowrap}
-th button.sort:hover{color:var(--fg);text-decoration:underline}th button.sort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+th button.sort:hover{color:var(--fg)}th button.sort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chart{position:relative;min-height:230px}
+.chart svg{display:block;width:100%;overflow:visible}.chart text{fill:var(--muted);font-size:11px}
+.tip{position:absolute;pointer-events:none;background:var(--tip);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:12px;white-space:nowrap;box-shadow:var(--shadow);z-index:2}
+svg.grow .bar{transform-box:fill-box;animation:bar .8s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(min(var(--i),80) * 8ms)}
+svg.grow .bar.up{transform-origin:50% 100%}svg.grow .bar.dn{transform-origin:50% 0}
+@keyframes bar{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+svg.grow .ln{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.3s .2s cubic-bezier(.4,0,.2,1) forwards}
+svg.grow .area{animation:fade 1s .5s both}svg.grow .pt{animation:fade .4s 1.2s both}
+@keyframes draw{to{stroke-dashoffset:0}}@keyframes fade{from{opacity:0}}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{font:inherit;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;color:var(--muted);cursor:pointer}
-.chip:hover{color:var(--fg)}.chip.on{color:var(--fg);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.chip{font:inherit;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--muted);cursor:pointer;transition:.2s}
+.chip:hover{color:var(--fg);border-color:var(--accent)}.chip.on{color:#fff;border-color:transparent;background:linear-gradient(135deg,var(--accent),var(--accent2))}
 .chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.strat{display:flex;flex-direction:column;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
-.strat .card{background:var(--bg)}
-.rules{display:grid;grid-template-columns:minmax(110px,170px) 1fr;gap:8px 16px;margin:0}
-.rules dt{color:var(--muted);font-size:12px;font-weight:600}.rules dd{margin:0;max-width:90ch}
-@media (max-width:560px){.rules{grid-template-columns:1fr}.rules dd{margin-bottom:6px}}
-tr.pick{cursor:pointer}tr.pick:hover td{background:var(--bg)}tr.sel td{background:var(--bg);font-weight:600}
-.note{border-left:3px solid var(--accent);padding:6px 10px;font-size:13px;color:var(--muted)}
+.strat{display:flex;flex-direction:column;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow)}
+.strat .card,.strat .rule{background:var(--panel2)}
+#ov-sched td{white-space:normal;min-width:110px;vertical-align:top}#ov-sched td:first-child{font-weight:600;white-space:nowrap}
+tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,transparent);font-weight:600}
+.note{border-left:3px solid var(--accent);padding:8px 12px;font-size:13px;color:var(--muted);background:var(--panel2);border-radius:0 10px 10px 0}
+.foot{margin-top:28px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:14px}
+.foot i{font-style:normal;color:var(--fg)}
+@media (max-width:640px){.hero .total{font-size:32px}.kpis{margin-left:0}.top .spacer{display:none}.rules{grid-template-columns:1fr}.rule{padding-left:56px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}svg.grow .ln{stroke-dasharray:none;stroke-dashoffset:0}}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1>Strategy Desk</h1>
-    <p>Across the bots the running P&amp;L is <b id="total">…</b>. <span class="muted">Updated <span id="updated">…</span> · refreshes every minute.</span></p>
-    <p class="muted">The option bots write to the sheet at the end of each day; the ETF bot writes at about 3:10 pm. Click any column header to sort a table (click again to reverse, a third time for the original order).</p>
-    <p class="err" id="errors" hidden></p>
+  <header class="top">
+    <div class="mark" id="mark" aria-hidden="true">S</div>
+    <div class="brand"><h1 id="brand">Strategy Desk</h1><span class="hello" id="hello">Hello</span></div>
+    <div class="spacer"></div>
+    <div class="clock">
+      <span class="mkt" id="mkt"><span class="dot"></span><span id="mkt-t">Market</span></span>
+      <span class="time" id="clock" title="India time">--:--:--</span>
+      <button class="iconbtn" id="theme" type="button" title="Switch light / dark" aria-label="Switch light or dark theme"></button>
+    </div>
   </header>
-  <nav class="tabs" id="tabs">
-    <button class="tab on" data-t="overview">Overview</button>
-    <button class="tab" data-t="etf">ETF ki Dukan</button>
-    <button class="tab" data-t="v4">Lemonn v4 straddle</button>
-    <button class="tab" data-t="v3">Lemonn v3 dual session</button>
-    <button class="tab" data-t="adaptive">Adaptive strangle</button>
-    <button class="tab" data-t="hm">Hilega-Milega alerts</button>
-    <button class="tab" data-t="hmp">Hilega-Milega paper</button>
-    <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
-    <button class="tab" data-t="backtests">Backtests</button>
-  </nav>
+
+  <div class="hero">
+    <svg class="wave" viewBox="0 0 600 70" preserveAspectRatio="none" aria-hidden="true"><path id="wave" fill="none" stroke="var(--accent)" stroke-width="2"/></svg>
+    <div class="row">
+      <div>
+        <div class="lab">Running P&amp;L across the bots</div>
+        <div class="total" id="total">…</div>
+        <div class="sub">Updated <span id="updated">…</span> · refreshes every minute · option bots write at day end, the ETF bot at about 3:10 pm</div>
+      </div>
+      <div class="kpis" id="kpis"></div>
+    </div>
+    <p class="err" id="errors" hidden></p>
+  </div>
+
+  <div class="navwrap">
+    <nav class="tabs" id="tabs" aria-label="Strategies">
+      <span class="ind" id="ind" aria-hidden="true"></span>
+      <button class="tab on" data-t="overview">Overview</button>
+      <button class="tab" data-t="etf">ETF ki Dukan</button>
+      <button class="tab" data-t="v4">Lemonn v4 straddle</button>
+      <button class="tab" data-t="v3">Lemonn v3 dual session</button>
+      <button class="tab" data-t="adaptive">Adaptive strangle</button>
+      <button class="tab" data-t="hm">Hilega-Milega alerts</button>
+      <button class="tab" data-t="hmp">Hilega-Milega paper</button>
+      <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
+      <button class="tab" data-t="backtests">Backtests</button>
+    </nav>
+  </div>
 
   <section id="overview">
-    <h2>Running P&amp;L by strategy</h2>
-    <div class="grid" id="ov-cards"></div>
-    <div class="tw"><table id="ov-table"></table></div>
-    <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle is net of charges.</p>
+    <div class="sgrid" id="ov-cards"></div>
+    <div class="panel"><h3>When each strategy trades</h3><div class="tw"><table id="ov-sched"></table></div>
+      <p class="muted">Times are IST. Rows come from the playbook (dashboard/strategy_playbook.json); open a strategy's tab for its full rules.</p></div>
+    <div class="panel"><h3>My trading day <span class="muted" id="day-note"></span></h3><ul class="day" id="day"></ul></div>
+    <div class="panel"><h3>All strategies</h3><div class="tw"><table id="ov-table"></table></div>
+      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges. Click a card to open its tab, and any column header to sort.</p></div>
   </section>
 
   <section id="etf" hidden>
-    <h2>ETF ki Dukan <span class="pill" id="etf-mode"></span></h2>
+    <div class="banner" id="bn-etf"></div>
     <div class="grid" id="etf-cards"></div>
-    <h3>Net worth after each bot run</h3><div class="chart" id="etf-nav"></div>
-    <h3>Open lots</h3><div class="tw"><table id="etf-open"></table></div>
-    <h3>Bot log, newest first</h3><div class="tw"><table id="etf-log"></table></div>
-    <h3>Sells</h3><div class="tw"><table id="etf-sold"></table></div>
+    <details class="pb" id="pb-etf" open></details>
+    <div class="panel"><h3>Net worth after each bot run</h3><div class="chart" id="etf-nav"></div></div>
+    <div class="panel"><h3>Open lots</h3><div class="tw"><table id="etf-open"></table></div></div>
+    <div class="panel"><h3>Bot log, newest first</h3><div class="tw"><table id="etf-log"></table></div></div>
+    <div class="panel"><h3>Sells</h3><div class="tw"><table id="etf-sold"></table></div></div>
   </section>
 
   <section id="v4" hidden>
-    <h2>Lemonn v4 sideways straddle <span class="pill" id="v4-mode"></span></h2>
+    <div class="banner" id="bn-v4"></div>
     <div class="grid" id="v4-cards"></div>
-    <h3>Daily P&amp;L and running total</h3><div class="chart" id="v4-chart"></div>
-    <h3>Daily log, newest first</h3><div class="tw"><table id="v4-log"></table></div>
+    <details class="pb" id="pb-v4" open></details>
+    <div class="panel"><h3>Daily P&amp;L (bars) and running total (line)</h3><div class="chart" id="v4-chart"></div></div>
+    <div class="panel"><h3>Daily log, newest first</h3><div class="tw"><table id="v4-log"></table></div></div>
   </section>
 
   <section id="v3" hidden>
-    <h2>Lemonn v3 dual session <span class="pill" id="v3-mode"></span></h2>
+    <div class="banner" id="bn-v3"></div>
     <div class="grid" id="v3-cards"></div>
-    <h3>Daily P&amp;L and running total</h3><div class="chart" id="v3-chart"></div>
-    <h3>Legs, newest first</h3><div class="tw"><table id="v3-legs"></table></div>
-    <h3>Earlier session log</h3><div class="tw"><table id="v3-sess"></table></div>
+    <details class="pb" id="pb-v3" open></details>
+    <div class="panel"><h3>Daily P&amp;L (bars) and running total (line)</h3><div class="chart" id="v3-chart"></div></div>
+    <div class="panel"><h3>Legs, newest first</h3><div class="tw"><table id="v3-legs"></table></div></div>
+    <div class="panel"><h3>Earlier session log</h3><div class="tw"><table id="v3-sess"></table></div></div>
   </section>
 
   <section id="adaptive" hidden>
-    <h2>Adaptive strangle V4.2 <span class="pill" id="ad-mode"></span></h2>
+    <div class="banner" id="bn-adaptive"></div>
     <div class="grid" id="ad-cards"></div>
-    <h3>Daily net P&amp;L and running total</h3><div class="chart" id="ad-chart"></div>
-    <h3>Session log, newest first</h3><div class="tw"><table id="ad-log"></table></div>
+    <details class="pb" id="pb-adaptive" open></details>
+    <div class="panel"><h3>Daily net P&amp;L (bars) and running total (line)</h3><div class="chart" id="ad-chart"></div></div>
+    <div class="panel"><h3>Session log, newest first</h3><div class="tw"><table id="ad-log"></table></div></div>
   </section>
 
   <section id="hm" hidden>
-    <h2>Hilega-Milega weekly F&amp;O alerts <span class="pill">Alerts only</span></h2>
-    <p class="muted">Every signal, no cap. Weekly RSI(9) with green EMA3 and red WMA21. Buy: first week RSI is above 50 and above both lines. Sell: weekly RSI closes below 50. Filled at the next open, measured per signal on a notional ₹1 lakh each, net of 0.18% a side. Written every Friday evening by GitHub Actions into the HM_ tabs of the V2 sheet. Performance counts live signals only (from the week ending 27 Nov 2026); "backtest seed" rows were already in a buy state when tracking began and still get sell alerts.</p>
+    <div class="banner" id="bn-hm"></div>
     <div class="grid" id="hm-cards"></div>
-    <h3>Live signals: total P&amp;L by week (bars) and booked P&amp;L (line), ₹1 lakh per signal</h3><div class="chart" id="hm-chart"></div>
-    <h3>Open signals and next-open orders</h3><div class="tw"><table id="hm-open"></table></div>
-    <h3>Alerts, newest first</h3><div class="tw"><table id="hm-signals"></table></div>
-    <h3>Closed signals, newest first</h3><div class="tw"><table id="hm-closed"></table></div>
+    <details class="pb" id="pb-hm" open></details>
+    <div class="panel"><h3>Live signals: total P&amp;L by week (bars) and booked P&amp;L (line), ₹1 lakh per signal</h3><div class="chart" id="hm-chart"></div></div>
+    <div class="panel"><h3>Open signals and next-open orders</h3><div class="tw"><table id="hm-open"></table></div></div>
+    <div class="panel"><h3>Alerts, newest first</h3><div class="tw"><table id="hm-signals"></table></div></div>
+    <div class="panel"><h3>Closed signals, newest first</h3><div class="tw"><table id="hm-closed"></table></div></div>
   </section>
 
   <section id="hmp" hidden>
-    <h2>Hilega-Milega swing, paper trading <span class="pill" id="hmp-mode"></span></h2>
-    <p class="muted">Paper only, no real orders. Takes every buy and sell from the weekly alerts at AngelOne's opening price on the first trading day after the signal week (normally Monday). ₹40 lakh capital, ₹50,000 per buy in whole shares; when cash is short the biggest 3-month gain goes first and the rest are skipped. Whole position sold when the weekly RSI closes below 50, no profit target. P&amp;L is after estimated AngelOne delivery charges. Started with the signals of the week ending 27 Nov 2026 (bought 30 Nov). Updated by the VM at 9:25 am and 3:30 pm into the HM_Paper_ tabs of the V2 sheet.</p>
+    <div class="banner" id="bn-hmp"></div>
     <div class="grid" id="hmp-cards"></div>
-    <h3>Total P&amp;L by day (bars) and booked P&amp;L (line)</h3><div class="chart" id="hmp-chart"></div>
-    <h3>Open positions</h3><div class="tw"><table id="hmp-open"></table></div>
-    <h3>Closed trades, newest first</h3><div class="tw"><table id="hmp-closed"></table></div>
-    <h3>Skipped signals</h3><div class="tw"><table id="hmp-skipped"></table></div>
+    <details class="pb" id="pb-hmp" open></details>
+    <div class="panel"><h3>Total P&amp;L by day (bars) and booked P&amp;L (line)</h3><div class="chart" id="hmp-chart"></div></div>
+    <div class="panel"><h3>Open positions</h3><div class="tw"><table id="hmp-open"></table></div></div>
+    <div class="panel"><h3>Closed trades, newest first</h3><div class="tw"><table id="hmp-closed"></table></div></div>
+    <div class="panel"><h3>Skipped signals</h3><div class="tw"><table id="hmp-skipped"></table></div></div>
   </section>
 
   <section id="sns" hidden>
-    <h2>Sunshine &amp; Sunset straddle <span class="pill" id="sns-mode"></span></h2>
-    <p class="muted">AngelOne, paper unless switched to live in the Bot settings workflow (mode and lots are set there; the Mode column shows which each row was). NIFTY on Monday and Tuesday, SENSEX on Wednesday and Thursday, and only when the weekly expiry is that day or the next trading day. Each session buys the hedges first (the OTM call and put nearest to ATM at ₹5 or less) and sells the ATM straddle only after both hedges are filled. NIFTY: hedges 9:21, sell 9:22, exit 10:16; hedges 2:26 pm, sell 2:27, exit 3:14. SENSEX: hedges 9:21, sell 9:22, exit 10:30; hedges 1:34 pm, sell 1:35, exit 3:14. 50% stop loss on each short leg (only that leg closes). SENSEX also has one trailing stop for the day: at ₹10,000 profit it locks ₹3,750, then ₹50 more for every ₹100. Fills at the best bid or ask; P&amp;L is after ₹20 per order and taxes. Margin is AngelOne's margin calculator for the whole 5-lot position at entry. Written live into the SnS_Paper_ tabs of the V2 sheet.</p>
+    <div class="banner" id="bn-sns"></div>
     <div class="grid" id="sns-cards"></div>
-    <h3>Daily net P&amp;L (bars) and running total (line)</h3><div class="chart" id="sns-chart"></div>
-    <h3>Entries, newest first</h3><div class="tw"><table id="sns-trades"></table></div>
-    <h3>Days</h3><div class="tw"><table id="sns-daily"></table></div>
+    <details class="pb" id="pb-sns" open></details>
+    <div class="panel"><h3>Daily net P&amp;L (bars) and running total (line)</h3><div class="chart" id="sns-chart"></div></div>
+    <div class="panel"><h3>Entries, newest first</h3><div class="tw"><table id="sns-trades"></table></div></div>
+    <div class="panel"><h3>Days</h3><div class="tw"><table id="sns-daily"></table></div></div>
   </section>
 
   <section id="backtests" hidden>
-    <h2>Option-selling strategies: 5 lots, ₹12 lakh</h2>
-    <p class="muted">Every strategy discussed so far, tested the same way: 5 lots (NIFTY 65, SENSEX 20 per lot for the whole period), net of taxes, 0.05% slippage and ₹20 per order + GST. "% per year" is the average month × 12 on ₹12 lakh. "Oct23-Oct26" puts every strategy on the same 37 months. Click a row or a name below to see its rules. From the V2 sheet tabs Strategy Rules, Strategy Backtests 5L and Strategy Monthly 5L<span id="lib-src"></span>.</p>
-    <div class="tw"><table id="lib-table"></table></div>
+    <div class="banner" id="bn-backtests"></div>
+    <div class="panel"><h3>Option-selling strategies: 5 lots, ₹12 lakh</h3>
+      <p class="muted">Every strategy tested the same way: 5 lots (NIFTY 65, SENSEX 20 per lot for the whole period), net of taxes, 0.05% slippage and ₹20 per order + GST. "% per year" is the average month × 12 on ₹12 lakh. "Oct23-Oct26" puts every strategy on the same 37 months. Click a row or a name below to see its rules. From the V2 sheet tabs Strategy Rules, Strategy Backtests 5L and Strategy Monthly 5L<span id="lib-src"></span>.</p>
+      <div class="tw"><table id="lib-table"></table></div></div>
     <div class="chips" id="lib-chips" role="tablist" aria-label="Strategy"></div>
     <article class="strat" id="lib-detail"></article>
     <p class="muted">Backtests use Tradetron 1-minute option data. Past results are not a promise of future returns.</p>
-    <h2>Tradetron backtests (earlier runs, ₹1 lakh basis)</h2>
-    <p class="muted">Copied from each finished run's Tradetron report into the "Tradetron Backtests" tab of your V2 sheet. COVERAGE_PARTIAL means Tradetron lacked data for part of the window.</p>
-    <div class="tw"><table id="bt-table"></table></div>
-    <h3>Straddle Seller v4: monthly P&amp;L in the backtest</h3><div class="chart" id="bt-v4"></div>
-    <h2>ETF ki Dukan backtest (new setup, Python engine)</h2>
-    <div class="grid" id="etfbt-cards"></div>
-    <h3>Return by year</h3><div class="chart" id="etfbt-chart"></div>
+    <div class="panel"><h3>Tradetron backtests (earlier runs, ₹1 lakh basis)</h3>
+      <p class="muted">Copied from each finished run's Tradetron report into the "Tradetron Backtests" tab of the V2 sheet. COVERAGE_PARTIAL means Tradetron lacked data for part of the window.</p>
+      <div class="tw"><table id="bt-table"></table></div></div>
+    <div class="panel"><h3>Straddle Seller v4: monthly P&amp;L in the backtest</h3><div class="chart" id="bt-v4"></div></div>
+    <div class="panel"><h3>ETF ki Dukan backtest (new setup, Python engine)</h3><div class="grid" id="etfbt-cards"></div>
+      <h3>Return by year</h3><div class="chart" id="etfbt-chart"></div></div>
   </section>
+
+  <footer class="foot"><span id="foot-l">Strategy Desk</span><span><i>Plan the trade, trade the plan.</i></span></footer>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
 const INR = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
 const INR2 = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
 const isN = (v) => typeof v === 'number' && isFinite(v);
+const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let ANIM = true;   // true on first load and on a tab change: numbers count up, charts grow. Minute refreshes redraw quietly.
+
+// ---------------------------------------------------------------- look and feel
+const IC = {
+  universe: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+  entry: '<path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
+  add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  target: '<path d="M5 21V4h11l-2 4 2 4H5"/>',
+  exit: '<path d="M14 17l5-5-5-5"/><path d="M19 12H8"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
+  sl: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12h6"/>',
+  size: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
+  filter: '<path d="M3 5h18l-7 8v6l-4-2v-4z"/>',
+  note: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  time: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/><path d="M9 7h6"/>',
+  shop: '<path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11h16V9"/><path d="M3 9h18"/><path d="M10 20v-6h4v6"/>',
+  wave: '<path d="M3 12c2.5-5 5-5 7.5 0s5 5 7.5 0"/><path d="M3 18h18"/>',
+  split: '<path d="M4 6h6l4 6-4 6H4"/><path d="M14 12h6"/>',
+  spread: '<path d="M4 12h4l3-7 2 14 3-7h4"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  paper: '<path d="M6 3h9l5 5v13H6z"/><path d="M14 3v6h6"/><path d="M9 14h7M9 17h5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  lab: '<path d="M9 3h6M10 3v6L4 19a1.5 1.5 0 0 0 1.3 2h13.4A1.5 1.5 0 0 0 20 19l-6-10V3"/><path d="M7 15h10"/>',
+  moon: '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
+};
+function svgIcon(name) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[name] || IC.note) + '</svg>'; }
+const KIND = {universe: ['What it trades', 'var(--accent)'], entry: ['Entry', 'var(--ok)'], add: ['Add / adjust', 'var(--teal)'],
+  target: ['Target', 'var(--gold)'], exit: ['Exit', 'var(--violet)'], sl: ['Stop loss', 'var(--bad)'], size: ['Sizing', 'var(--accent2)'],
+  filter: ['Filters', 'var(--orange)'], note: ['Note', 'var(--muted)'], time: ['When', 'var(--accent2)']};
+const STRAT = {
+  etf: {name: 'ETF ki Dukan', c: '#f59e0b', icon: 'shop'},
+  v4: {name: 'Lemonn v4 sideways straddle', c: '#8b5cf6', icon: 'wave'},
+  v3: {name: 'Lemonn v3 dual session', c: '#6366f1', icon: 'split'},
+  adaptive: {name: 'Adaptive strangle', c: '#06b6d4', icon: 'bolt'},
+  hm: {name: 'Hilega-Milega weekly F&O alerts', c: '#10b981', icon: 'spread'},
+  hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
+  sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
+  backtests: {name: 'Backtests', c: '#64748b', icon: 'lab'},
+  sys: {name: 'Desk', c: '#94a3b8'},
+};
+document.querySelectorAll('.tab').forEach((t) => { const s = STRAT[t.dataset.t]; if (s) { t.style.setProperty('--c', s.c); t.prepend(document.createElement('i')); } });
+
+let THEME = null; try { THEME = localStorage.getItem('sd-theme'); } catch (e) {}
+function applyTheme() {
+  if (THEME) document.documentElement.setAttribute('data-theme', THEME); else document.documentElement.removeAttribute('data-theme');
+  const dark = THEME ? THEME === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  $('theme').innerHTML = svgIcon(dark ? 'sun' : 'moon');
+}
+$('theme').addEventListener('click', () => {
+  const dark = THEME ? THEME === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  THEME = dark ? 'light' : 'dark'; try { localStorage.setItem('sd-theme', THEME); } catch (e) {}
+  applyTheme(); ANIM = false; render();
+});
+applyTheme();
+
+// India time: greeting, clock, market status
+function ist() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false}).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  const h = +p.hour % 24, m = +p.minute;
+  return {h, m, mins: h * 60 + m, wd: p.weekday, date: p.weekday + ' ' + p.day + ' ' + p.month, clock: String(h).padStart(2, '0') + ':' + p.minute + ':' + p.second};
+}
+let OWNER = 'Sanjeev';
+function tick() {
+  const t = ist(), weekday = !['Sat', 'Sun'].includes(t.wd);
+  $('clock').textContent = t.clock + ' IST';
+  const g = t.h < 12 ? 'Good morning' : t.h < 17 ? 'Good afternoon' : 'Good evening';
+  $('hello').textContent = g + ', ' + OWNER + ' · ' + t.date;
+  const mk = $('mkt'); let cls = '', txt = 'Market closed';
+  if (weekday && t.mins >= 555 && t.mins < 940) { cls = 'open pulse'; txt = 'Market open'; }
+  else if (weekday && t.mins >= 540 && t.mins < 555) { cls = 'pre pulse'; txt = 'Pre-open'; }
+  else if (!weekday) txt = 'Weekend';
+  mk.className = 'mkt ' + cls; $('mkt-t').textContent = txt;
+  return t;
+}
+tick(); setInterval(tick, 1000);
+
+// ---------------------------------------------------------------- helpers
 function fmt(v, f) {
   if (v === null || v === undefined || v === '') return '';
   if (!isN(v)) return String(v);
@@ -169,13 +422,23 @@ function fmt(v, f) {
 function short(v) { const a = Math.abs(v), s = v < 0 ? '−' : '';
   if (a >= 1e7) return s + '₹' + (a / 1e7).toFixed(2) + 'Cr'; if (a >= 1e5) return s + '₹' + (a / 1e5).toFixed(1) + 'L';
   if (a >= 1e3) return s + '₹' + (a / 1e3).toFixed(0) + 'k'; return s + '₹' + INR.format(a); }
-function sign(el, v) { el.classList.toggle('pos', isN(v) && v > 0); el.classList.toggle('neg', isN(v) && v < 0); }
+function sign(e, v) { e.classList.toggle('pos', isN(v) && v > 0); e.classList.toggle('neg', isN(v) && v < 0); }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function countUp(node, v, f) {
+  node.textContent = fmt(v, f);
+  if (!ANIM || REDUCED || !isN(v) || !['rs', 'r', 'pct', 'p', undefined, 'n'].includes(f)) return;
+  const t0 = performance.now(), dur = 900;
+  const step = (now) => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    const x = v * e; node.textContent = fmt(f === 'pct' || f === 'p' ? x : Math.round(x), f); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function stagger(box) { [...box.children].forEach((c, i) => c.style.setProperty('--i', i)); }
 
 function cards(id, items) {
   $(id).replaceChildren(...items.map(([label, v, f, signed]) => {
     const c = el('div', 'card'); c.append(el('span', 'label', label));
-    const b = el('span', 'big', v === null || v === undefined ? '—' : fmt(v, f)); if (signed) sign(b, v); c.append(b); return c;
+    const b = el('span', 'big'); if (v === null || v === undefined) b.textContent = '—'; else countUp(b, v, f);
+    if (signed) sign(b, v); c.append(b); return c;
   }));
 }
 const SORT = {}, TABLES = {}, ROWHOOK = {};
@@ -212,42 +475,153 @@ function table(id, rows, cols, empty) {
 }
 const SVGNS = 'http://www.w3.org/2000/svg';
 function sv(tag, attrs, text) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; }
+let GID = 0;
 function chart(id, rows, o) {
   const box = $(id); box.replaceChildren();
   if (!rows || !rows.length) { box.append(el('p', 'muted', o.empty || 'Nothing to chart yet.')); return; }
-  const W = Math.max(300, box.clientWidth - 16), H = 220, m = {t: 10, r: 10, b: 24, l: 56};
-  const ys = rows.map((r) => r[o.y]).concat(o.line ? rows.map((r) => r[o.line]) : []);
+  if (!box.clientWidth) return;   // hidden tab: drawn when the tab opens
+  const W = Math.max(300, box.clientWidth), H = 230, m = {t: 12, r: 10, b: 24, l: 58};
+  const ys = rows.map((r) => r[o.y]).concat(o.line ? rows.map((r) => r[o.line]) : []).filter(isN);
   let lo = Math.min(0, ...ys), hi = Math.max(0, ...ys); if (lo === hi) { hi += 1; }
-  const pad = (hi - lo) * 0.08; lo = lo < 0 ? lo - pad : lo; hi += pad;
+  if (o.kind === 'line') { lo = Math.min(...ys); hi = Math.max(...ys); if (lo === hi) { lo -= 1; hi += 1; } }
+  const pad = (hi - lo) * 0.08; lo = lo < 0 || o.kind === 'line' ? lo - pad : lo; hi += pad;
   const y = (v) => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
-  const step = (W - m.l - m.r) / rows.length, bw = Math.min(40, Math.max(2, step * 0.7));
+  const step = (W - m.l - m.r) / rows.length, bw = Math.min(34, Math.max(2, step * 0.66));
   const cx = (i) => m.l + step * i + step / 2;
   const fy = o.unit === '%' ? (v) => v.toFixed(hi - lo < 10 ? 1 : 0) + '%' : short;
   const svg = sv('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.label || 'chart'});
+  if (ANIM && !REDUCED) svg.classList.add('grow');
+  const gid = 'g' + (++GID), defs = sv('defs'), lg = sv('linearGradient', {id: gid, x1: 0, x2: 0, y1: 0, y2: 1});
+  lg.append(sv('stop', {offset: '0', 'stop-color': 'var(--accent)', 'stop-opacity': '.28'}), sv('stop', {offset: '1', 'stop-color': 'var(--accent)', 'stop-opacity': '0'}));
+  defs.append(lg); svg.append(defs);
   for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4;
-    svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)'}));
-    svg.append(sv('text', {x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end'}, fy(v))); }
-  svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: 'var(--muted)'}));
+    svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)', 'stroke-dasharray': '3 4'}));
+    svg.append(sv('text', {x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end'}, fy(v))); }
+  if (lo < 0 && hi > 0) svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: 'var(--muted)', 'stroke-opacity': '.6'}));
   const every = Math.max(1, Math.ceil(rows.length / Math.floor((W - m.l) / 64)));
   rows.forEach((r, i) => { if (i % every === 0) svg.append(sv('text', {x: cx(i), y: H - 6, 'text-anchor': 'middle'}, String(r[o.x]).replace(/^20(\d\d)-/, '$1-'))); });
-  if (o.kind === 'line') {
-    svg.append(sv('path', {d: rows.map((r, i) => (i ? 'L' : 'M') + cx(i) + ' ' + y(r[o.y])).join(''), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2}));
-    rows.forEach((r, i) => svg.append(sv('circle', {cx: cx(i), cy: y(r[o.y]), r: 3.5, fill: 'var(--accent)'})));
-  } else {
-    rows.forEach((r, i) => { const v = r[o.y]; svg.append(sv('rect', {x: cx(i) - bw / 2, width: bw, y: Math.min(y(v), y(0)), height: Math.max(1, Math.abs(y(v) - y(0))), fill: v < 0 ? 'var(--bad)' : 'var(--ok)', opacity: 0.85})); });
-    if (o.line) { svg.append(sv('path', {d: rows.map((r, i) => (i ? 'L' : 'M') + cx(i) + ' ' + y(r[o.line])).join(''), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2}));
-      rows.forEach((r, i) => svg.append(sv('circle', {cx: cx(i), cy: y(r[o.line]), r: 3, fill: 'var(--accent)'}))); }
+  const linePath = (key) => rows.map((r, i) => (i ? 'L' : 'M') + cx(i).toFixed(1) + ' ' + y(num0(r[key])).toFixed(1)).join('');
+  const drawLine = (key, area) => {
+    const d = linePath(key);
+    if (area) svg.append(sv('path', {class: 'area', d: d + `L${cx(rows.length - 1)} ${H - m.b}L${cx(0)} ${H - m.b}Z`, fill: `url(#${gid})`}));
+    svg.append(sv('path', {class: 'ln', d, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.2, 'stroke-linejoin': 'round', pathLength: 1}));
+    if (rows.length <= 60) rows.forEach((r, i) => svg.append(sv('circle', {class: 'pt', cx: cx(i), cy: y(num0(r[key])), r: 3, fill: 'var(--panel)', stroke: 'var(--accent)', 'stroke-width': 2})));
+  };
+  if (o.kind === 'line') drawLine(o.y, true);
+  else {
+    rows.forEach((r, i) => { const v = num0(r[o.y]);
+      const b = sv('rect', {class: 'bar ' + (v < 0 ? 'dn' : 'up'), x: cx(i) - bw / 2, width: bw, y: Math.min(y(v), y(0)), height: Math.max(1, Math.abs(y(v) - y(0))), rx: Math.min(3, bw / 3), fill: v < 0 ? 'var(--bad)' : 'var(--ok)', opacity: 0.85});
+      b.style.setProperty('--i', i); svg.append(b); });
+    if (o.line) drawLine(o.line, false);
   }
   const tip = el('div', 'tip'); tip.hidden = true;
+  const guide = sv('line', {y1: m.t, y2: H - m.b, stroke: 'var(--muted)', 'stroke-dasharray': '2 3', opacity: 0}); svg.append(guide);
   const f = o.unit === '%' ? (v) => fmt(v, 'pct') : (v) => fmt(v, 'rs');
   rows.forEach((r, i) => { const hit = sv('rect', {x: m.l + step * i, width: step, y: m.t, height: H - m.t - m.b, fill: 'transparent'});
     hit.addEventListener('pointermove', (ev) => { tip.textContent = r[o.x] + ' · ' + f(r[o.y]) + (o.line ? ' · ' + (o.lineName || 'running') + ' ' + f(r[o.line]) : '');
-      tip.hidden = false; const b = box.getBoundingClientRect(); tip.style.left = Math.min(ev.clientX - b.left + 12, box.clientWidth - tip.offsetWidth) + 'px'; tip.style.top = Math.max(0, ev.clientY - b.top - 34) + 'px'; });
-    hit.addEventListener('pointerleave', () => { tip.hidden = true; }); svg.append(hit); });
+      tip.hidden = false; guide.setAttribute('x1', cx(i)); guide.setAttribute('x2', cx(i)); guide.setAttribute('opacity', 1);
+      const b = box.getBoundingClientRect(); tip.style.left = Math.max(0, Math.min(ev.clientX - b.left + 12, box.clientWidth - tip.offsetWidth)) + 'px'; tip.style.top = Math.max(0, ev.clientY - b.top - 36) + 'px'; });
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; guide.setAttribute('opacity', 0); }); svg.append(hit); });
   box.append(svg, tip);
 }
-function pill(id, mode) { const p = $(id); p.textContent = mode || '—'; p.className = 'pill ' + (mode || ''); }
+function num0(v) { return isN(v) ? v : 0; }
+function spark(values, color) {
+  const s = sv('svg', {viewBox: '0 0 200 46', preserveAspectRatio: 'none', 'aria-hidden': 'true'});
+  const v = values.filter(isN);
+  if (v.length < 2) { s.append(sv('line', {x1: 0, x2: 200, y1: 30, y2: 30, stroke: 'var(--line)', 'stroke-dasharray': '4 4'})); return s; }
+  const lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1;
+  const pts = v.map((x, i) => [i / (v.length - 1) * 200, 42 - (x - lo) / r * 36]);
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+  const gid = 's' + (++GID), defs = sv('defs'), lg = sv('linearGradient', {id: gid, x1: 0, x2: 0, y1: 0, y2: 1});
+  lg.append(sv('stop', {offset: '0', 'stop-color': color, 'stop-opacity': '.35'}), sv('stop', {offset: '1', 'stop-color': color, 'stop-opacity': '0'}));
+  defs.append(lg); s.append(defs);
+  if (ANIM && !REDUCED) s.classList.add('grow');
+  s.append(sv('path', {class: 'area', d: d + 'L200 46L0 46Z', fill: `url(#${gid})`}));
+  s.append(sv('path', {class: 'ln', d, fill: 'none', stroke: color, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', pathLength: 1}));
+  return s;
+}
+function modePill(mode) { const p = el('span', 'pill ' + (mode || '')); if (mode === 'Live') { p.classList.add('pulse'); p.append(el('span', 'dot')); } p.append(document.createTextNode(mode || '—')); return p; }
 
+// ---------------------------------------------------------------- banners and playbooks
+function banner(id, mode, extra) {
+  const s = STRAT[id], pb = (DATA.playbook || {})[id] || {}, box = $('bn-' + id); if (!box) return;
+  box.style.setProperty('--c', s.c); box.replaceChildren();
+  const t = el('div', 't'), ico = el('span', 'ico'); ico.innerHTML = svgIcon(s.icon);
+  const h = el('h2', '', s.name); t.append(ico, h);
+  if (mode) t.append(modePill(mode));
+  (extra || []).forEach((x) => t.append(el('span', 'pill', x)));
+  box.append(t);
+  if (pb.tagline) box.append(el('p', '', pb.tagline));
+}
+function ruleCard(kind, title, items, wide) {
+  const [kl, color] = KIND[kind] || KIND.note;
+  const c = el('div', 'rule' + (wide ? ' wide' : '')); c.style.setProperty('--k', color);
+  const ri = el('span', 'ri'); ri.innerHTML = svgIcon(kind); c.append(ri);
+  const h = el('h4'); if (title && title !== kl) h.append(el('small', '', kl), document.createTextNode(title)); else h.append(document.createTextNode(kl));
+  c.append(h);
+  const ul = el('ul'); (items || []).forEach((x) => ul.append(el('li', '', x))); c.append(ul);
+  return c;
+}
+const PB_OPEN = {}; try { Object.assign(PB_OPEN, JSON.parse(localStorage.getItem('sd-pb') || '{}')); } catch (e) {}
+function playbook(id) {
+  const box = $('pb-' + id), pb = (DATA.playbook || {})[id], s = STRAT[id]; if (!box) return;
+  box.style.setProperty('--c', s.c);
+  if (!pb) { box.hidden = true; return; }
+  box.hidden = false;
+  if (id in PB_OPEN) box.open = PB_OPEN[id];
+  const sum = el('summary'); const ico = el('span', 'ico'); ico.innerHTML = svgIcon('book'); ico.style.color = s.c; ico.style.display = 'inline-grid'; ico.style.width = '20px';
+  sum.append(ico, document.createTextNode('Playbook: rules, entry, exit, stop loss, sizing'));
+  if (pb.style) sum.append(el('span', 'sty', pb.style));
+  const ch = el('span', 'chev'); ch.innerHTML = svgIcon('chev'); ch.style.width = '18px'; ch.style.display = 'inline-grid'; sum.append(ch);
+  const body = el('div', 'pbody');
+  if (pb.facts && pb.facts.length) { const f = el('div', 'facts'); pb.facts.forEach(([k, v]) => { const d = el('div', 'fact'); d.append(el('span', '', k), el('b', '', v)); f.append(d); }); body.append(f); }
+  (pb.timelines || []).forEach((tl) => { const w = el('div', 'tl'); w.append(el('div', 'tll', tl.label || ''));
+    const st = el('div', 'steps'); tl.steps.forEach(([tm, what]) => { const x = el('div', 'step'); x.append(el('i'), el('b', '', tm), el('span', '', what)); st.append(x); });
+    w.append(st); body.append(w); });
+  const rules = el('div', 'rules'); (pb.rules || []).forEach((r) => rules.append(ruleCard(r.kind, r.title, r.items))); body.append(rules);
+  box.replaceChildren(sum, body);
+  box.ontoggle = () => { PB_OPEN[id] = box.open; try { localStorage.setItem('sd-pb', JSON.stringify(PB_OPEN)); } catch (e) {} };
+}
+
+// ---------------------------------------------------------------- overview
+const SERIES = {
+  etf: (d) => (d.etf.nav || []).map((r) => r.net_worth), v4: (d) => d.v4.days.map((r) => r.cum), v3: (d) => d.v3.days.map((r) => r.cum),
+  adaptive: (d) => d.adaptive.days.map((r) => r.cum), hmp: (d) => ((d.hmp || {}).curve || []).map((r) => r.total), sns: (d) => ((d.sns || {}).days || []).map((r) => r.cum)};
+function overview(d) {
+  const S0 = Object.fromEntries(d.strategies.map((s) => [s.id, s]));
+  $('ov-cards').replaceChildren(...d.strategies.map((s) => {
+    const meta = STRAT[s.id] || {c: 'var(--accent)'};
+    const c = el('button', 'scard'); c.type = 'button'; c.style.setProperty('--c', meta.c);
+    const h = el('div', 'h'); h.append(el('span', 'n', s.name), modePill(s.mode)); c.append(h);
+    c.append(el('span', 'b', s.broker + ' · ' + s.basis));
+    const v = el('span', 'v'); countUp(v, s.pnl, 'rs'); sign(v, s.pnl); c.append(v);
+    c.append(spark(SERIES[s.id] ? SERIES[s.id](d) : [], meta.c));
+    const f = el('div', 'f'); f.append(el('span', '', (s.trade_days ?? 0) + ((s.trade_days === 1) ? ' day traded' : ' days traded') + (isN(s.wins) ? ' · ' + s.wins + ' winning' : '')), el('span', 'go', 'Open →'));
+    c.append(f); c.addEventListener('click', () => show(s.id)); return c; }));
+  stagger($('ov-cards'));
+  table('ov-table', d.strategies, [['name', 'Strategy'], ['broker', 'Broker'], ['mode', 'Mode'], ['trade_days', 'Days traded', 'n'], ['wins', 'Winning days', 'n'], ['pnl', 'Running P&L (₹)', 'r'], ['last', 'Last row']]);
+  const sched = ((d.playbook || {}).schedule || []).map((r) => ({...r, name: (STRAT[r.id] || {}).name || r.id,
+    mode: r.id === 'hm' ? 'Alerts' : ((S0[r.id] || {}).mode || '')}));
+  ROWHOOK['ov-sched'] = (tr, row) => { tr.classList.add('pick'); tr.tabIndex = 0; tr.title = 'Open ' + row.name;
+    tr.firstChild.style.borderLeft = '3px solid ' + ((STRAT[row.id] || {}).c || 'transparent');
+    tr.addEventListener('click', () => show(row.id)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') show(row.id); }); };
+  table('ov-sched', sched, [['name', 'Strategy'], ['mode', 'Mode'], ['days', 'Trading days'], ['entry', 'Entry time'], ['exit', 'Exit time'], ['holding', 'Holding']], 'No schedule in the playbook file.');
+  deskDay();
+}
+function deskDay() {
+  const day = ((DATA || {}).playbook || {}).desk_day || [], t = ist(), weekday = !['Sat', 'Sun'].includes(t.wd);
+  const mins = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+  const nextAt = weekday ? day.findIndex(([tm]) => mins(tm) > t.mins) : -1;
+  $('day-note').textContent = weekday ? (nextAt >= 0 ? '· next up at ' + day[nextAt][0] : '· done for today') : '· weekend, the bots rest';
+  $('day').replaceChildren(...day.map(([tm, what, who], i) => {
+    const li = el('li', weekday ? (nextAt === -1 || i < nextAt ? 'done' : i === nextAt ? 'next' : '') : '');
+    li.style.setProperty('--c', (STRAT[who] || STRAT.sys).c);
+    const txt = el('span', '', what); if (STRAT[who] && who !== 'sys' && i === nextAt) txt.append(el('span', 'tag', 'next'));
+    li.append(el('span', 'tm', tm), el('span', 'bd'), txt); return li; }));
+}
+setInterval(() => { if (DATA && !$('overview').hidden) deskDay(); }, 30000);
+
+// ---------------------------------------------------------------- backtests library
 let PICK = null;
 function libRows(lib) {
   return lib.list.map((s) => { const p = s.perf || {}, r = s.rules;
@@ -261,16 +635,16 @@ function renderLibrary(lib) {
   if (!list.length) { $('lib-chips').replaceChildren(); $('lib-detail').replaceChildren(el('p', 'muted', 'No strategies in the Strategy Rules tab yet.')); table('lib-table', [], [['name', 'Strategy']]); return; }
   if (!PICK || !list.some((s) => s.id === PICK)) PICK = list[0].id;
   ROWHOOK['lib-table'] = (tr, row) => { tr.classList.add('pick'); tr.classList.toggle('sel', row.id === PICK); tr.tabIndex = 0;
-    const go = () => { PICK = row.id; renderLibrary(lib); };
+    const go = () => { PICK = row.id; ANIM = true; renderLibrary(lib); ANIM = false; };
     tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }); };
   table('lib-table', libRows(lib), [['name', 'Strategy'], ['group', 'Type'], ['window', 'Window'], ['total', 'Total net ₹', 'r'], ['pct', '% / yr on ₹12L', 'p'], ['c_pct', 'Oct23-Oct26 % / yr', 'p'], ['losing', 'Losing months', 'n'], ['months', 'Months', 'n'], ['dd', 'Worst DD month-end ₹', 'r'], ['dd_daily', 'Worst DD daily ₹', 'r'], ['worst', 'Worst month ₹', 'r'], ['margin', 'Margin (approx.)']], 'No rows.');
   $('lib-chips').replaceChildren(...list.map((s) => { const b = el('button', 'chip' + (s.id === PICK ? ' on' : ''), s.rules.strategy);
     b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', s.id === PICK ? 'true' : 'false');
-    b.addEventListener('click', () => { PICK = s.id; renderLibrary(lib); }); return b; }));
+    b.addEventListener('click', () => { PICK = s.id; ANIM = true; renderLibrary(lib); ANIM = false; }); return b; }));
   const s = list.find((x) => x.id === PICK), r = s.rules, p = s.perf;
-  const box = $('lib-detail'); box.replaceChildren();
-  const h = el('h3'); h.style.fontSize = '16px'; h.textContent = r.strategy + ' '; h.append(el('span', 'pill', r.group || '')); box.append(h);
-  box.append(el('p', 'muted', r.where_status || ''));
+  const box = $('lib-detail'); box.replaceChildren(); box.classList.toggle('rise', ANIM);
+  const h = el('h3'); h.style.fontSize = '17px'; h.textContent = r.strategy + ' '; h.append(el('span', 'pill', r.group || '')); box.append(h);
+  if (r.where_status) box.append(el('p', 'muted', r.where_status));
   if (p) {
     const g = el('div', 'grid'); g.id = 'lib-cards'; box.append(g);
     cards('lib-cards', [['Total net, ' + (p.window || ''), p.total_net, 'rs', 1], ['% per year on ₹12L', p.per_year_on_12l, 'pct', 1],
@@ -278,12 +652,14 @@ function renderLibrary(lib) {
       ['Worst drawdown, month-end', p.worst_drawdown_month_end, 'rs', 1], ['Worst drawdown, daily', p.worst_drawdown_daily, 'rs', 1],
       ['Worst month (' + (p.worst_month_when || '') + ')', p.worst_month, 'rs', 1], ['Margin, approx.', isN(p.margin_low) ? short(p.margin_low) + ' to ' + short(p.margin_high) : null]]);
   } else box.append(el('p', 'note', 'Backtest not in yet. The rules are below; the performance card appears once a row with id "' + s.id + '" is added to the Strategy Backtests 5L tab.'));
-  const dl = el('dl', 'rules');
-  [['Instrument', 'instrument_and_expiry'], ['Holding', 'holding'], ['Trading days', 'trading_days'], ['Entry', 'entry'], ['Exit', 'exit'],
-   ['Stop loss', 'stop_loss'], ['No-trade days and filters', 'no_trade_days_and_filters'], ['Size', 'size_5_lots'],
-   ['Assumptions and caveats', 'assumptions_and_caveats'], ['Source', 'source']].forEach(([lab, k]) => {
-    if (r[k] === null || r[k] === undefined || r[k] === '') return; dl.append(el('dt', '', lab), el('dd', '', String(r[k]))); });
-  box.append(dl);
+  const rules = el('div', 'rules');
+  const val = (k) => (r[k] === null || r[k] === undefined || r[k] === '') ? null : String(r[k]);
+  const when = [val('holding'), val('trading_days')].filter(Boolean);
+  [['universe', 'Instrument and expiry', [val('instrument_and_expiry')]], ['time', 'Holding and days', when], ['entry', 'Entry', [val('entry')]], ['exit', 'Exit', [val('exit')]],
+   ['sl', 'Stop loss', [val('stop_loss')]], ['filter', 'No-trade days and filters', [val('no_trade_days_and_filters')]], ['size', 'Size (5 lots)', [val('size_5_lots')]],
+   ['note', 'Assumptions and caveats', [val('assumptions_and_caveats')]], ['note', 'Source', [val('source')]]].forEach(([k, t, items]) => {
+    items = items.filter(Boolean); if (items.length) rules.append(ruleCard(k, t, items)); });
+  box.append(rules);
   if (s.monthly && s.monthly.length) {
     box.append(el('h3', '', 'Net P&L by month (bars) and running total (line)'));
     const c = el('div', 'chart'); c.id = 'lib-chart'; box.append(c);
@@ -296,101 +672,131 @@ function renderLibrary(lib) {
     if (p.notes) box.append(el('p', 'note', String(p.notes)));
     if (typeof p.report === 'string' && /^https:\/\//.test(p.report)) { const a = el('a', '', 'Open the Tradetron report'); a.href = p.report; a.target = '_blank'; a.rel = 'noopener'; const q = el('p'); q.append(a); box.append(q); }
   }
+  stagger(box);
 }
+
+// ---------------------------------------------------------------- render
 let DATA = null;
 function render() {
   const d = DATA; if (!d) return;
-  const t = $('total'); t.textContent = fmt(d.total_pnl, 'rs'); sign(t, d.total_pnl);
+  if (d.owner) { OWNER = d.owner; $('mark').textContent = OWNER.trim().charAt(0).toUpperCase() || 'S'; $('brand').textContent = OWNER + "'s Strategy Desk"; document.title = OWNER + "'s Strategy Desk"; $('foot-l').textContent = OWNER + "'s Strategy Desk · " + d.strategies.length + ' strategies on one screen'; tick(); }
+  const t = $('total'); countUp(t, d.total_pnl, 'rs'); sign(t, d.total_pnl);
   $('updated').textContent = d.updated;
   const errs = Object.entries(d.errors || {}); $('errors').hidden = !errs.length;
   $('errors').textContent = errs.length ? 'Could not read: ' + errs.map(([k, v]) => k + ' (' + v + ')').join('; ') : '';
   const S = Object.fromEntries(d.strategies.map((s) => [s.id, s]));
-  $('ov-cards').replaceChildren(...d.strategies.map((s) => { const c = el('div', 'card');
-    c.append(el('span', 'label', s.name + ' · ' + s.broker + ' · ' + s.basis)); const b = el('span', 'big', fmt(s.pnl, 'rs')); sign(b, s.pnl); c.append(b);
-    c.append(el('span', 'muted', s.mode + ' · last row ' + (s.last || '—'))); return c; }));
-  table('ov-table', d.strategies, [['name', 'Strategy'], ['mode', 'Mode'], ['trade_days', 'Days traded', 'n'], ['wins', 'Winning days', 'n'], ['pnl', 'Running P&L (₹)', 'r'], ['last', 'Last row']]);
+  const live = d.strategies.filter((s) => s.mode === 'Live').length, best = d.strategies.slice().sort((a, b) => b.pnl - a.pnl)[0];
+  $('kpis').replaceChildren(...[[live, 'live'], [d.strategies.length - live, 'paper'], [best ? best.name : '—', 'leading', true]].map(([v, l, txt]) => {
+    const k = el('div', 'kpi'), b = el('b'); if (txt) b.textContent = v; else countUp(b, v, 'n'); if (txt) b.style.fontSize = '14px'; k.append(b, el('span', '', l)); return k; }));
+  const wv = [0, ...(d.v4.days.concat(d.v3.days, d.adaptive.days).map((r) => r.pnl))].reduce((a, v) => { a.push(a[a.length - 1] + v); return a; }, [0]);
+  const lo = Math.min(...wv), hi = Math.max(...wv) || 1; $('wave').setAttribute('d', wv.length > 2 ? wv.map((v, i) => (i ? 'L' : 'M') + (i / (wv.length - 1) * 600).toFixed(1) + ' ' + (64 - (v - lo) / ((hi - lo) || 1) * 56).toFixed(1)).join('') : 'M0 50 C150 20 300 60 450 30 S600 40 600 40');
 
-  const c = d.etf.capital || {}; pill('etf-mode', S.etf.mode);
-  cards('etf-cards', [['Net worth', c.net_worth, 'rs'], ['Realised net profit', c.realised_net_profit ?? 0, 'rs', 1], ['Unrealised P/L', c.unrealised_pl ?? 0, 'rs', 1],
-    ['Free cash', c.free_cash, 'rs'], ['Open positions / max', c.open_positions], ['Total withdrawn', c.total_withdrawn ?? 0, 'rs']]);
-  chart('etf-nav', d.etf.nav, {kind: 'line', x: 'date', y: 'net_worth', label: 'ETF net worth by day', empty: 'No bot runs logged yet.'});
-  table('etf-open', d.etf.open, [['buy_date', 'Buy date'], ['nse_symbol', 'Symbol'], ['type', 'Type'], ['buy_type_new_avg', 'Buy'], ['qty', 'Qty', 'n'], ['buy_price', 'Buy price', 'p'], ['cmp', 'CMP', 'p'], ['current_value', 'Value', 'r'], ['lot_p_l', 'Lot P/L %', 'p'], ['position_p_l', 'Position P/L %', 'p']], 'No open lots.');
-  table('etf-log', d.etf.botlog, [['date', 'Date'], ['time', 'Time'], ['mode', 'Mode'], ['event', 'Event'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['price', 'Price', 'p'], ['value', 'Value', 'r'], ['net_p_l', 'Net P&L', 'r'], ['note', 'Note']], 'The bot has not logged anything yet.');
-  table('etf-sold', d.etf.sold, [['sell_date', 'Sell date'], ['nse_symbol', 'Symbol'], ['actual_qty_sold', 'Qty sold', 'n'], ['sell_price', 'Sell price', 'p'], ['net_profit', 'Net profit', 'r'], ['profit_on_cost', 'Profit % on cost', 'p'], ['holding_days', 'Days held', 'n']], 'No sells yet.');
+  const vis = (id) => !$(id).hidden;
+  if (vis('overview')) overview(d);
 
-  pill('v4-mode', S.v4.mode);
-  cards('v4-cards', [['Running P&L, before charges', S.v4.pnl, 'rs', 1], ['Days traded / logged', S.v4.traded + ' / ' + S.v4.days_logged], ['Latest decision', S.v4.last_decision]]);
-  chart('v4-chart', d.v4.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v4 daily P&L', empty: 'No days logged yet.'});
-  table('v4-log', d.v4.log, [['date', 'Date'], ['decision', 'Decision'], ['gap', 'Gap %', 'p'], ['vix', 'VIX', 'p'], ['score', 'Score', 'n'], ['strike', 'Strike', 'n'], ['combined_entry', 'Entry', 'p'], ['exit_reason', 'Exit reason'], ['day_p_l_before_charges', 'Day P&L', 'r'], ['lots', 'Lots', 'n']], 'No days logged yet.');
-
-  pill('v3-mode', S.v3.mode);
-  cards('v3-cards', [['Running P&L, before charges', S.v3.pnl, 'rs', 1], ['Days traded', S.v3.trade_days], ['Winning days', S.v3.wins]]);
-  chart('v3-chart', d.v3.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v3 daily P&L', empty: 'No traded days yet.'});
-  table('v3-legs', d.v3.legs, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['leg', 'Leg'], ['side', 'Side'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['exit', 'Exit', 'p'], ['reason', 'Reason'], ['leg_pnl', 'Leg P&L', 'r']], 'No legs logged yet.');
-  table('v3-sess', d.v3.sessions, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['ce_symbol', 'CE'], ['ce_reason', 'CE exit'], ['pe_symbol', 'PE'], ['pe_reason', 'PE exit'], ['session_pnl', 'Session P&L', 'r']], 'Nothing here.');
-
-  pill('ad-mode', S.adaptive.mode);
-  cards('ad-cards', [['Running P&L, net of charges', S.adaptive.pnl, 'rs', 1], ['Days traded / skipped', S.adaptive.trade_days + ' / ' + S.adaptive.skipped], ['Position now', S.adaptive.open_now]]);
-  chart('ad-chart', d.adaptive.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Adaptive daily P&L', empty: 'No traded days yet.'});
-  table('ad-log', d.adaptive.log, [['date', 'Date'], ['timestamp', 'Time'], ['strategy_version', 'Version'], ['session_status', 'Status'], ['nifty_spot_950', 'Spot 9:50', 'p'], ['final_ce_symbol', 'CE'], ['final_pe_symbol', 'PE'], ['active_qty', 'Qty', 'n'], ['exit_reason', 'Exit / skip reason'], ['net_pnl', 'Net P&L', 'r']], 'No sessions logged yet.');
-
-  const hm = d.hm || {summary: {}}, hs = hm.summary;
-  cards('hm-cards', [['Open buy signals (all)', hs.open_all], ['Live open / closed', (hs.open_live ?? '—') + ' / ' + (hs.closed_live ?? '—')],
-    ['Live open P&L', hs.open_pnl, 'rs', 1], ['Live booked P&L', hs.booked_pnl, 'rs', 1], ['Win rate, closed (net)', hs.win_rate, 'pct'],
-    ['Average closed signal (net)', hs.avg_net, 'pct', 1], ['Average vs NIFTY, same weeks', hs.vs_nifty, 'pct', 1],
-    ['Last week ending', hs.week || null], ['Last week buys / sells', (hs.buys ?? '—') + ' / ' + (hs.sells ?? '—')]]);
-  chart('hm-chart', hm.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Live signal P&L', empty: 'No weekly rows yet. The first run is Friday evening after the close.'});
-  table('hm-open', hm.open, [['symbol', 'Symbol'], ['status', 'Status'], ['source', 'Source'], ['buy_signal_week', 'Buy signal week'], ['entry_date_next_open', 'Entry date'], ['entry_price', 'Entry', 'p'], ['last_price', 'Last', 'p'], ['return', 'Return %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n'], ['sell_signal_week', 'Sell signal week']], 'No open signals.');
-  table('hm-signals', hm.signals, [['alert_time_ist', 'Alert time'], ['signal_week', 'Week'], ['signal', 'Signal'], ['symbol', 'Symbol'], ['weekly_close', 'Close', 'p'], ['rsi_9', 'RSI', 'p'], ['green_ema3', 'Green', 'p'], ['red_wma21', 'Red', 'p'], ['3m_gain_at_signal', '3M %', 'p'], ['note', 'Note']], 'No alerts yet.');
-  table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['sell_signal_week', 'Sell signal week'], ['exit_date_next_open', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
-
-  const p = d.hmp || {summary: {}}, ps = p.summary || {}; pill('hmp-mode', 'Paper');
-  cards('hmp-cards', [['Net worth', ps.net_worth, 'rs'], ['Total P&L', ps.total_p_l, 'rs', 1], ['Return on ₹40L', ps.return, 'pct', 1],
-    ['Open P&L', ps.open_p_l, 'rs', 1], ['Booked P&L', ps.booked_p_l, 'rs', 1], ['Cash', ps.cash, 'rs'],
-    ['Open / closed', (ps.open_positions ?? '—') + ' / ' + (ps.closed_trades ?? '—')], ['Win rate, closed', ps.win_rate, 'pct'],
-    ['Last update', ps.date || null]]);
-  chart('hmp-chart', p.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Paper P&L', empty: 'No paper runs yet. The VM runs at 9:25 am and 3:30 pm.'});
-  table('hmp-open', p.open, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['buy_value', 'Cost ₹', 'r'], ['last_price', 'Last', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No open positions.');
-  table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['sell_signal_week', 'Sell signal week'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
-  table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
-
-  const sn = d.sns || {summary: {}, days: [], trades: [], daily: []}, ss = sn.summary || {}; pill('sns-mode', S.sns ? S.sns.mode : 'Paper');
-  cards('sns-cards', [['Running P&L, net of charges', S.sns ? S.sns.pnl : null, 'rs', 1], ['Days traded / winning', S.sns ? S.sns.trade_days + ' / ' + S.sns.wins : null],
-    ['Sessions entered', ss.sessions], ['Stop losses hit', ss.sl_hits], ['Average margin, 5 lots', ss.avg_margin, 'rs'], ['Highest margin', ss.max_margin, 'rs'],
-    ['Position now', ss.open_now]]);
-  chart('sns-chart', sn.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Sunshine & Sunset daily net P&L', empty: 'No traded days yet.'});
-  table('sns-trades', sn.trades, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['dte', 'DTE', 'n'], ['status', 'Status'],
-    ['spot_at_entry', 'Spot', 'p'], ['hedge_ce', 'Hedge CE'], ['hedge_ce_buy', 'Buy', 'p'], ['hedge_pe', 'Hedge PE'], ['hedge_pe_buy', 'Buy', 'p'],
-    ['hedges_confirmed_at', 'Hedges filled'], ['short_ce', 'Short CE'], ['ce_sell', 'Sell', 'p'], ['ce_exit', 'Exit', 'p'], ['ce_exit_reason', 'CE exit'],
-    ['short_pe', 'Short PE'], ['pe_sell', 'Sell', 'p'], ['pe_exit', 'Exit', 'p'], ['pe_exit_reason', 'PE exit'], ['premium_collected', 'Premium ₹', 'r'],
-    ['net_p_l', 'Net P&L ₹', 'r'], ['margin_required_with_hedges', 'Margin 5 lots ₹', 'r'], ['margin_without_hedges', 'Without hedges ₹', 'r'],
-    ['margin_source', 'Margin from'], ['note', 'Note'], ['mode', 'Mode']], 'No entries yet.');
-  table('sns-daily', sn.daily, [['date', 'Date'], ['day', 'Day'], ['index', 'Index'], ['dte', 'DTE', 'n'], ['status', 'Status'], ['am_net', 'AM net ₹', 'r'],
-    ['pm_net', 'PM net ₹', 'r'], ['charges', 'Charges ₹', 'r'], ['day_net', 'Day net ₹', 'r'], ['trailing_sl', 'Trailing SL'],
-    ['max_margin_with_hedges', 'Max margin ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
-
-  const bt = d.backtests;
-  renderLibrary(bt.library || {list: []});
-  table('bt-table', bt.tradetron, [['strategy', 'Strategy'], ['window', 'Window'], ['capital', 'Capital', 'r'], ['net_p_l', 'Net P&L', 'r'], ['cagr', 'CAGR %', 'p'], ['win_rate', 'Win rate %', 'p'], ['max_dd', 'Max DD (₹)', 'r'], ['sharpe', 'Sharpe', 'p'], ['trades', 'Trades', 'n'], ['high_caveats', 'High caveats'], ['report', 'Report', 'link'], ['updated', 'Copied on']], 'The "Tradetron Backtests" tab is empty.');
-  chart('bt-v4', bt.v4_monthly, {x: 'month', y: 'p_l', label: 'v4 backtest monthly P&L', empty: 'No monthly rows.'});
-  const e = bt.etf_summary || {};
-  cards('etfbt-cards', [['Fund + withdrawn (from ₹40L)', e['Fund + withdrawn (from 40L)'], 'rs'], ['XIRR per year', e['XIRR %'], 'pct'], ['Max drawdown', e['Max drawdown %'], 'pct'], ['NIFTYBEES XIRR, same withdrawals', e['NIFTYBEES XIRR %'], 'pct']]);
-  chart('etfbt-chart', bt.etf_yearly, {x: 'year', y: 'return', unit: '%', label: 'ETF backtest return by year'});
+  if (vis('etf')) {
+    const c = d.etf.capital || {}; banner('etf', S.etf.mode, ['AngelOne']); playbook('etf');
+    cards('etf-cards', [['Net worth', c.net_worth, 'rs'], ['Realised net profit', c.realised_net_profit ?? 0, 'rs', 1], ['Unrealised P/L', c.unrealised_pl ?? 0, 'rs', 1],
+      ['Free cash', c.free_cash, 'rs'], ['Open positions / max', c.open_positions], ['Total withdrawn', c.total_withdrawn ?? 0, 'rs']]);
+    chart('etf-nav', d.etf.nav, {kind: 'line', x: 'date', y: 'net_worth', label: 'ETF net worth by day', empty: 'No bot runs logged yet.'});
+    table('etf-open', d.etf.open, [['buy_date', 'Buy date'], ['nse_symbol', 'Symbol'], ['type', 'Type'], ['buy_type_new_avg', 'Buy'], ['qty', 'Qty', 'n'], ['buy_price', 'Buy price', 'p'], ['cmp', 'CMP', 'p'], ['current_value', 'Value', 'r'], ['lot_p_l', 'Lot P/L %', 'p'], ['position_p_l', 'Position P/L %', 'p']], 'No open lots.');
+    table('etf-log', d.etf.botlog, [['date', 'Date'], ['time', 'Time'], ['mode', 'Mode'], ['event', 'Event'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['price', 'Price', 'p'], ['value', 'Value', 'r'], ['net_p_l', 'Net P&L', 'r'], ['note', 'Note']], 'The bot has not logged anything yet.');
+    table('etf-sold', d.etf.sold, [['sell_date', 'Sell date'], ['nse_symbol', 'Symbol'], ['actual_qty_sold', 'Qty sold', 'n'], ['sell_price', 'Sell price', 'p'], ['net_profit', 'Net profit', 'r'], ['profit_on_cost', 'Profit % on cost', 'p'], ['holding_days', 'Days held', 'n']], 'No sells yet.');
+  }
+  if (vis('v4')) {
+    banner('v4', S.v4.mode, ['Dhan']); playbook('v4');
+    cards('v4-cards', [['Running P&L, before charges', S.v4.pnl, 'rs', 1], ['Days traded / logged', S.v4.traded + ' / ' + S.v4.days_logged], ['Latest decision', S.v4.last_decision]]);
+    chart('v4-chart', d.v4.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v4 daily P&L', empty: 'No days logged yet.'});
+    table('v4-log', d.v4.log, [['date', 'Date'], ['decision', 'Decision'], ['gap', 'Gap %', 'p'], ['vix', 'VIX', 'p'], ['score', 'Score', 'n'], ['strike', 'Strike', 'n'], ['combined_entry', 'Entry', 'p'], ['exit_reason', 'Exit reason'], ['day_p_l_before_charges', 'Day P&L', 'r'], ['lots', 'Lots', 'n']], 'No days logged yet.');
+  }
+  if (vis('v3')) {
+    banner('v3', S.v3.mode, ['Dhan']); playbook('v3');
+    cards('v3-cards', [['Running P&L, before charges', S.v3.pnl, 'rs', 1], ['Days traded', S.v3.trade_days, 'n'], ['Winning days', S.v3.wins, 'n']]);
+    chart('v3-chart', d.v3.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v3 daily P&L', empty: 'No traded days yet.'});
+    table('v3-legs', d.v3.legs, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['leg', 'Leg'], ['side', 'Side'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['exit', 'Exit', 'p'], ['reason', 'Reason'], ['leg_pnl', 'Leg P&L', 'r']], 'No legs logged yet.');
+    table('v3-sess', d.v3.sessions, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['ce_symbol', 'CE'], ['ce_reason', 'CE exit'], ['pe_symbol', 'PE'], ['pe_reason', 'PE exit'], ['session_pnl', 'Session P&L', 'r']], 'Nothing here.');
+  }
+  if (vis('adaptive')) {
+    banner('adaptive', S.adaptive.mode, ['AngelOne']); playbook('adaptive');
+    cards('ad-cards', [['Running P&L, net of charges', S.adaptive.pnl, 'rs', 1], ['Days traded / skipped', S.adaptive.trade_days + ' / ' + S.adaptive.skipped], ['Position now', S.adaptive.open_now]]);
+    chart('ad-chart', d.adaptive.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Adaptive daily P&L', empty: 'No traded days yet.'});
+    table('ad-log', d.adaptive.log, [['date', 'Date'], ['timestamp', 'Time'], ['strategy_version', 'Version'], ['session_status', 'Status'], ['nifty_spot_950', 'Spot 9:50', 'p'], ['final_ce_symbol', 'CE'], ['final_pe_symbol', 'PE'], ['active_qty', 'Qty', 'n'], ['exit_reason', 'Exit / skip reason'], ['net_pnl', 'Net P&L', 'r']], 'No sessions logged yet.');
+  }
+  if (vis('hm')) {
+    const hm = d.hm || {summary: {}}, hs = hm.summary; banner('hm', null, ['Alerts only', 'GitHub Actions']); playbook('hm');
+    cards('hm-cards', [['Open buy signals (all)', hs.open_all, 'n'], ['Live open / closed', (hs.open_live ?? '—') + ' / ' + (hs.closed_live ?? '—')],
+      ['Live open P&L', hs.open_pnl, 'rs', 1], ['Live booked P&L', hs.booked_pnl, 'rs', 1], ['Win rate, closed (net)', hs.win_rate, 'pct'],
+      ['Average closed signal (net)', hs.avg_net, 'pct', 1], ['Average vs NIFTY, same weeks', hs.vs_nifty, 'pct', 1],
+      ['Last week ending', hs.week || null], ['Last week buys / sells', (hs.buys ?? '—') + ' / ' + (hs.sells ?? '—')]]);
+    chart('hm-chart', hm.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Live signal P&L', empty: 'No weekly rows yet. The first run is Friday evening after the close.'});
+    table('hm-open', hm.open, [['symbol', 'Symbol'], ['status', 'Status'], ['source', 'Source'], ['buy_signal_week', 'Buy signal week'], ['entry_date_next_open', 'Entry date'], ['entry_price', 'Entry', 'p'], ['last_price', 'Last', 'p'], ['return', 'Return %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n'], ['sell_signal_week', 'Sell signal week']], 'No open signals.');
+    table('hm-signals', hm.signals, [['alert_time_ist', 'Alert time'], ['signal_week', 'Week'], ['signal', 'Signal'], ['symbol', 'Symbol'], ['weekly_close', 'Close', 'p'], ['rsi_9', 'RSI', 'p'], ['green_ema3', 'Green', 'p'], ['red_wma21', 'Red', 'p'], ['3m_gain_at_signal', '3M %', 'p'], ['note', 'Note']], 'No alerts yet.');
+    table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['sell_signal_week', 'Sell signal week'], ['exit_date_next_open', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
+  }
+  if (vis('hmp')) {
+    const p = d.hmp || {summary: {}}, ps = p.summary || {}; banner('hmp', 'Paper', ['AngelOne prices']); playbook('hmp');
+    cards('hmp-cards', [['Net worth', ps.net_worth, 'rs'], ['Total P&L', ps.total_p_l, 'rs', 1], ['Return on ₹40L', ps.return, 'pct', 1],
+      ['Open P&L', ps.open_p_l, 'rs', 1], ['Booked P&L', ps.booked_p_l, 'rs', 1], ['Cash', ps.cash, 'rs'],
+      ['Open / closed', (ps.open_positions ?? '—') + ' / ' + (ps.closed_trades ?? '—')], ['Win rate, closed', ps.win_rate, 'pct'],
+      ['Last update', ps.date || null]]);
+    chart('hmp-chart', p.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Paper P&L', empty: 'No paper runs yet. The VM runs at 9:25 am and 3:30 pm.'});
+    table('hmp-open', p.open, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['buy_value', 'Cost ₹', 'r'], ['last_price', 'Last', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No open positions.');
+    table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['sell_signal_week', 'Sell signal week'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
+    table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
+  }
+  if (vis('sns')) {
+    const sn = d.sns || {summary: {}, days: [], trades: [], daily: []}, ss = sn.summary || {}; banner('sns', S.sns ? S.sns.mode : 'Paper', ['AngelOne', 'mode and lots: Bot settings workflow']); playbook('sns');
+    cards('sns-cards', [['Running P&L, net of charges', S.sns ? S.sns.pnl : null, 'rs', 1], ['Days traded / winning', S.sns ? S.sns.trade_days + ' / ' + S.sns.wins : null],
+      ['Sessions entered', ss.sessions, 'n'], ['Stop losses hit', ss.sl_hits, 'n'], ['Average margin, 5 lots', ss.avg_margin, 'rs'], ['Highest margin', ss.max_margin, 'rs'],
+      ['Position now', ss.open_now]]);
+    chart('sns-chart', sn.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Sunshine & Sunset daily net P&L', empty: 'No traded days yet.'});
+    table('sns-trades', sn.trades, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['dte', 'DTE', 'n'], ['status', 'Status'],
+      ['spot_at_entry', 'Spot', 'p'], ['hedge_ce', 'Hedge CE'], ['hedge_ce_buy', 'Buy', 'p'], ['hedge_pe', 'Hedge PE'], ['hedge_pe_buy', 'Buy', 'p'],
+      ['hedges_confirmed_at', 'Hedges filled'], ['short_ce', 'Short CE'], ['ce_sell', 'Sell', 'p'], ['ce_exit', 'Exit', 'p'], ['ce_exit_reason', 'CE exit'],
+      ['short_pe', 'Short PE'], ['pe_sell', 'Sell', 'p'], ['pe_exit', 'Exit', 'p'], ['pe_exit_reason', 'PE exit'], ['premium_collected', 'Premium ₹', 'r'],
+      ['net_p_l', 'Net P&L ₹', 'r'], ['margin_required_with_hedges', 'Margin 5 lots ₹', 'r'], ['margin_without_hedges', 'Without hedges ₹', 'r'],
+      ['margin_source', 'Margin from'], ['note', 'Note'], ['mode', 'Mode']], 'No entries yet.');
+    table('sns-daily', sn.daily, [['date', 'Date'], ['day', 'Day'], ['index', 'Index'], ['dte', 'DTE', 'n'], ['status', 'Status'], ['am_net', 'AM net ₹', 'r'],
+      ['pm_net', 'PM net ₹', 'r'], ['charges', 'Charges ₹', 'r'], ['day_net', 'Day net ₹', 'r'], ['trailing_sl', 'Trailing SL'],
+      ['max_margin_with_hedges', 'Max margin ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
+  }
+  if (vis('backtests')) {
+    const bt = d.backtests; banner('backtests', null, ['5 lots · ₹12 lakh']);
+    $('bn-backtests').append(el('p', '', 'Every option-selling idea on one basis, with its rules, so they can be compared side by side.'));
+    renderLibrary(bt.library || {list: []});
+    table('bt-table', bt.tradetron, [['strategy', 'Strategy'], ['window', 'Window'], ['capital', 'Capital', 'r'], ['net_p_l', 'Net P&L', 'r'], ['cagr', 'CAGR %', 'p'], ['win_rate', 'Win rate %', 'p'], ['max_dd', 'Max DD (₹)', 'r'], ['sharpe', 'Sharpe', 'p'], ['trades', 'Trades', 'n'], ['high_caveats', 'High caveats'], ['report', 'Report', 'link'], ['updated', 'Copied on']], 'The "Tradetron Backtests" tab is empty.');
+    chart('bt-v4', bt.v4_monthly, {x: 'month', y: 'p_l', label: 'v4 backtest monthly P&L', empty: 'No monthly rows.'});
+    const e = bt.etf_summary || {};
+    cards('etfbt-cards', [['Fund + withdrawn (from ₹40L)', e['Fund + withdrawn (from 40L)'], 'rs'], ['XIRR per year', e['XIRR %'], 'pct'], ['Max drawdown', e['Max drawdown %'], 'pct'], ['NIFTYBEES XIRR, same withdrawals', e['NIFTYBEES XIRR %'], 'pct']]);
+    chart('etfbt-chart', bt.etf_yearly, {x: 'year', y: 'return', unit: '%', label: 'ETF backtest return by year'});
+  }
+  ANIM = false;
 }
+
+// ---------------------------------------------------------------- data + navigation
 async function load() {
   try { const r = await fetch('/api/data', {cache: 'no-store'}); const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.status); DATA = j; render(); }
   catch (err) { $('errors').hidden = false; $('errors').textContent = 'Could not load data: ' + err.message; }
 }
+function moveInd() {
+  const on = document.querySelector('.tab.on'), ind = $('ind'); if (!on) return;
+  ind.style.width = on.offsetWidth + 'px'; ind.style.transform = `translateX(${on.offsetLeft}px)`;
+  ind.style.setProperty('--c', (STRAT[on.dataset.t] || {}).c || 'var(--accent)');
+}
 function show(id) {
-  document.querySelectorAll('section').forEach((s) => { s.hidden = s.id !== id; });
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.t === id));
+  document.querySelectorAll('section').forEach((s) => { s.hidden = s.id !== id; s.classList.remove('rise'); });
+  document.querySelectorAll('.tab').forEach((t) => { t.classList.toggle('on', t.dataset.t === id); t.setAttribute('aria-current', t.dataset.t === id ? 'page' : 'false'); });
+  const sec = $(id); stagger(sec); void sec.offsetWidth; sec.classList.add('rise');
+  const on = document.querySelector('.tab.on'); if (on) on.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: REDUCED ? 'auto' : 'smooth'});
+  moveInd();
   try { history.replaceState(null, '', '#' + id); } catch (e) {}
-  render();
+  ANIM = true; render();
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.t)));
-if (location.hash && $(location.hash.slice(1))) show(location.hash.slice(1));
-let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+show(location.hash && $(location.hash.slice(1)) && $(location.hash.slice(1)).tagName === 'SECTION' ? location.hash.slice(1) : 'overview');
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if ($(h) && $(h).tagName === 'SECTION' && $(h).hidden) show(h); });
+let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { moveInd(); ANIM = false; render(); }, 150); });
 load(); setInterval(load, 60000);
 </script>
 </body>

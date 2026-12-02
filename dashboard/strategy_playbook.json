@@ -1,0 +1,982 @@
+{
+  "_about": "Rules shown in the 'Playbook' panel of each strategy tab on the Strategy Desk. Plain text only. Keys match the tab ids in static/index.html. Edit here when a bot's rules change; the page picks it up on the next refresh (no restart needed). Rule kinds: universe, entry, add, target, exit, sl, size, filter, note.",
+  "desk_day": [
+    [
+      "08:15",
+      "VM starts (GCP instance schedule)",
+      "sys"
+    ],
+    [
+      "09:08",
+      "Lemonn v4 wakes and starts watching the open",
+      "v4"
+    ],
+    [
+      "09:15",
+      "Market opens",
+      "sys"
+    ],
+    [
+      "09:21",
+      "Sunshine & Sunset: hedges, then ATM straddle at 9:22 (near-expiry days)",
+      "sns"
+    ],
+    [
+      "09:25",
+      "Hilega-Milega paper: fills at the open on the first day after a signal week",
+      "hmp"
+    ],
+    [
+      "09:30",
+      "Lemonn v3 wakes",
+      "v3"
+    ],
+    [
+      "09:39",
+      "Adaptive strangle wakes",
+      "adaptive"
+    ],
+    [
+      "09:50",
+      "Adaptive strangle entry · Lemonn v3 morning strangle",
+      "adaptive"
+    ],
+    [
+      "10:00",
+      "Lemonn v4 straddle entry window (10:00-10:05)",
+      "v4"
+    ],
+    [
+      "10:16",
+      "Sunshine & Sunset morning exit (NIFTY; SENSEX 10:30)",
+      "sns"
+    ],
+    [
+      "13:35",
+      "SENSEX days: Lemonn v3 and Sunshine & Sunset afternoon entries",
+      "v3"
+    ],
+    [
+      "14:16",
+      "NIFTY days: Lemonn v3 afternoon straddle (Sunshine & Sunset 14:27)",
+      "v3"
+    ],
+    [
+      "14:45",
+      "ETF ki Dukan wakes: sells at 3:00, buys at 3:10",
+      "etf"
+    ],
+    [
+      "15:10",
+      "Adaptive strangle time exit",
+      "adaptive"
+    ],
+    [
+      "15:14",
+      "Sunshine & Sunset day exit",
+      "sns"
+    ],
+    [
+      "15:20",
+      "Lemonn v4 time exit",
+      "v4"
+    ],
+    [
+      "15:28",
+      "Lemonn v3 afternoon exit",
+      "v3"
+    ],
+    [
+      "15:30",
+      "Hilega-Milega paper marks positions to market",
+      "hmp"
+    ],
+    [
+      "15:45",
+      "Daily Telegram summary",
+      "sys"
+    ],
+    [
+      "16:00",
+      "VM stops",
+      "sys"
+    ]
+  ],
+  "etf": {
+    "tagline": "Buy what has fallen the most, sell small profits often, and let a 20% core ride.",
+    "style": "Positional · delivery",
+    "facts": [
+      [
+        "Broker",
+        "AngelOne"
+      ],
+      [
+        "Capital",
+        "₹40 lakh"
+      ],
+      [
+        "Per buy",
+        "₹40,000"
+      ],
+      [
+        "Max positions",
+        "30"
+      ],
+      [
+        "Runs",
+        "Mon-Fri, 2:45 pm"
+      ],
+      [
+        "Withdrawal",
+        "₹15,000 / month after 6 months"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Every trading day",
+        "steps": [
+          [
+            "14:45",
+            "Bot wakes, reads AngelOne prices"
+          ],
+          [
+            "15:00",
+            "Sells: one target sell + any Core 3x"
+          ],
+          [
+            "15:10",
+            "Buys: new + one averaging"
+          ],
+          [
+            "15:10",
+            "Writes the Google Sheet"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "What it trades",
+        "items": [
+          "47 ETFs (including GOLDBEES and SILVERBEES) and 30 NIFTY 50 stocks.",
+          "Stocks: at most 4 financials and at most 3 from any other sector.",
+          "The list refreshes by liquidity on 1 April and 1 October."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "New buy",
+        "items": [
+          "Rank by daily RSI(14), lowest first. Shortlist = top 8 ETFs and top 2 stocks.",
+          "Buy the lowest-RSI shortlisted name that is not already held: one new ETF and one new stock a day.",
+          "No buy-back of a counter sold in the last 7 days."
+        ]
+      },
+      {
+        "kind": "add",
+        "title": "Averaging",
+        "items": [
+          "When a holding is 4% (ETF) or 8% (stock) below its last buy price, buy ₹40,000 more.",
+          "One averaging buy a day, biggest fall first, only in a group (ETF or stock) that got no new buy that day."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "ETF +5%, stock +8% on the average cost.",
+          "At target sell 80%; the other 20% becomes a Core lot.",
+          "One target sell a day: the biggest gain first."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Core exit",
+        "items": [
+          "A Core lot is sold whole when the price reaches 3x its cost."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "None by design: a falling holding is averaged, not stopped out."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing and costs",
+        "items": [
+          "Fixed ₹40,000 for every new and averaging buy, whole shares.",
+          "At most 30 open positions.",
+          "₹15,000 a month is withdrawn after the first 6 months and kept back from buys.",
+          "Charges: ₹20 per order plus statutory; no DP charge."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Backtest (Nov 2021-Nov 2026)",
+        "items": [
+          "₹80.9L total including withdrawals, 16.1% a year, worst drawdown -11.7%.",
+          "Mode: paper until the live start date is set (DDPI, EKD_PAPER_MODE=0)."
+        ]
+      }
+    ]
+  },
+  "v4": {
+    "tagline": "Sell the NIFTY ATM straddle only on quiet, sideways mornings close to expiry.",
+    "style": "Intraday · short straddle",
+    "facts": [
+      [
+        "Broker",
+        "Dhan"
+      ],
+      [
+        "Index",
+        "NIFTY weekly"
+      ],
+      [
+        "Size",
+        "5 lots (325 qty)"
+      ],
+      [
+        "Margin",
+        "≈ ₹6.8-9.8L"
+      ],
+      [
+        "Days",
+        "0-3 trading days to expiry"
+      ],
+      [
+        "Bot",
+        "lemonn_nifty_sideways_v4_dhan.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Trading day",
+        "steps": [
+          [
+            "09:08",
+            "Bot wakes"
+          ],
+          [
+            "09:15",
+            "Measures gap and 9:15-9:59 range"
+          ],
+          [
+            "10:00",
+            "Sell ATM CE + PE (till 10:05)"
+          ],
+          [
+            "15:20",
+            "Time exit"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "Instrument",
+        "items": [
+          "NIFTY weekly options, nearest expiry.",
+          "Sell the ATM call and the ATM put (spot rounded to 50)."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Entry, 10:00-10:05",
+        "items": [
+          "Opening gap 0.5% or less.",
+          "9:15-9:59 range 140 points or less.",
+          "At least 2 of 4 sideways signs: India VIX at most previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:00 cheaper than the same strike at 9:20; 5-min ADX(14) below 20."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "Combined stop: both legs close when CE + PE premium is 40% above the combined entry premium (checked every ~2 s).",
+          "Backup exchange stop on each leg at 2.5x its entry.",
+          "Daily hard stop at -₹45,000."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "No fixed target: the trade earns from time decay until the exit."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit",
+        "items": [
+          "Both legs at 15:20, or earlier on a stop."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "No-trade days",
+        "items": [
+          "More than 3 NSE trading days to expiry (with the Tuesday expiry: Thu, Fri, Mon, Tue trade; Wed skips).",
+          "Gap above 0.5%, range above 140 points, or fewer than 2 sideways signs.",
+          "Weekends and NSE holidays."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing",
+        "items": [
+          "5 lots = 325 qty, one trade a day, MIS."
+        ]
+      }
+    ]
+  },
+  "v3": {
+    "tagline": "Two short-premium sessions a day: a morning strangle and an afternoon straddle.",
+    "style": "Intraday · two sessions",
+    "facts": [
+      [
+        "Broker",
+        "Dhan"
+      ],
+      [
+        "Index",
+        "NIFTY Mon/Tue/Fri · SENSEX Wed/Thu"
+      ],
+      [
+        "Size",
+        "5 lots (NIFTY 325 / SENSEX 100)"
+      ],
+      [
+        "Margin",
+        "≈ ₹8-10L"
+      ],
+      [
+        "Bot",
+        "dhan_improved_with_filters.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "NIFTY days (Mon, Tue, Fri)",
+        "steps": [
+          [
+            "09:30",
+            "Bot wakes"
+          ],
+          [
+            "09:50",
+            "Morning OTM2 strangle (till 10:00)"
+          ],
+          [
+            "14:15",
+            "Morning exit"
+          ],
+          [
+            "14:16",
+            "Afternoon ATM straddle (till 14:30)"
+          ],
+          [
+            "15:28",
+            "Afternoon exit"
+          ]
+        ]
+      },
+      {
+        "label": "SENSEX days (Wed, Thu)",
+        "steps": [
+          [
+            "09:30",
+            "Bot wakes"
+          ],
+          [
+            "09:50",
+            "Morning OTM2 strangle (till 10:00)"
+          ],
+          [
+            "13:30",
+            "Morning exit"
+          ],
+          [
+            "13:35",
+            "Afternoon ATM straddle (till 13:45)"
+          ],
+          [
+            "15:28",
+            "Afternoon exit"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "Instrument",
+        "items": [
+          "NIFTY (strike step 50) on Mon, Tue, Fri; SENSEX (strike step 100) on Wed, Thu.",
+          "Nearest weekly expiry."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Entry",
+        "items": [
+          "Morning 9:50-10:00: premium-matched OTM2 short strangle.",
+          "Afternoon: ATM short straddle around the synthetic future (spot + ATM CE - ATM PE). NIFTY 14:16-14:30, SENSEX 13:35-13:45."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "50% stop on each short leg, resting SL-limit order at the exchange.",
+          "Once one leg is stopped, the other leg's stop moves to its entry +10%.",
+          "Daily hard stop at -₹45,000."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "No fixed target: time exits collect the decay."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit",
+        "items": [
+          "Morning: 14:15 (NIFTY) / 13:30 (SENSEX).",
+          "Afternoon: 15:28."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "Filters",
+        "items": [
+          "Whole day skipped if the index opens more than 0.5% from the previous close.",
+          "Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX).",
+          "Afternoon skipped if both morning legs were stopped or the morning P&L is -₹12,000 or worse.",
+          "Weekends and exchange holidays."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing",
+        "items": [
+          "5 lots, MIS (NIFTY 325 qty, SENSEX 100 qty).",
+          "Optional protection wings are off (tested worse)."
+        ]
+      }
+    ]
+  },
+  "adaptive": {
+    "tagline": "A NIFTY short strangle whose width adapts to the day's premium, with one roll per side.",
+    "style": "Intraday · short strangle",
+    "facts": [
+      [
+        "Broker",
+        "AngelOne"
+      ],
+      [
+        "Index",
+        "NIFTY next-week expiry"
+      ],
+      [
+        "Size",
+        "4 lots (260 qty) live"
+      ],
+      [
+        "Margin",
+        "≈ ₹6.7-8.1L at 4 lots"
+      ],
+      [
+        "Bot",
+        "adaptive_strangle_v2.py (V4.4)"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Trading day",
+        "steps": [
+          [
+            "09:39",
+            "Bot wakes"
+          ],
+          [
+            "09:50",
+            "Filters, then sell the strangle (5 min grace)"
+          ],
+          [
+            "live",
+            "Rolls a tested side once"
+          ],
+          [
+            "15:10",
+            "Time exit"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "Instrument",
+        "items": [
+          "NIFTY options, next week's expiry.",
+          "Each short strike sits (ATM CE + ATM PE premium) x 1.25 points away from ATM."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Entry, 9:50",
+        "items": [
+          "Sell the CE and PE at 9:50 (up to 5 minutes' grace) once the filters pass."
+        ]
+      },
+      {
+        "kind": "add",
+        "title": "Roll",
+        "items": [
+          "If spot comes within 40 points of a short strike, that side moves 100 points further out.",
+          "At most one roll per side a day."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "Hard stop: close everything when the loss reaches 40% of the combined premium collected."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "No fixed target: held to the time exit."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit",
+        "items": [
+          "All legs at 15:10, with re-priced LIMIT orders and confirmed cancels."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "Skip the day when",
+        "items": [
+          "Opening gap above 0.6%.",
+          "9:15-9:50 range above 140 points.",
+          "Late start, missing contract or margin shortfall (logged as SKIPPED).",
+          "Weekends and holidays."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing",
+        "items": [
+          "4 lots live (260 qty); one trade a day."
+        ]
+      }
+    ]
+  },
+  "hm": {
+    "tagline": "Weekly momentum on every F&O stock: buy the fresh RSI breakout, sell when RSI loses 50.",
+    "style": "Swing · alerts only",
+    "facts": [
+      [
+        "Where",
+        "GitHub Actions + Telegram"
+      ],
+      [
+        "Universe",
+        "NSE F&O stocks"
+      ],
+      [
+        "Chart",
+        "Weekly"
+      ],
+      [
+        "Measured on",
+        "₹1 lakh per signal"
+      ],
+      [
+        "Costs",
+        "0.18% a side"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Each week",
+        "steps": [
+          [
+            "Fri 16:45",
+            "Weekly scan, Telegram alert, sheet update"
+          ],
+          [
+            "Sat 09:00",
+            "Back-up run"
+          ],
+          [
+            "Mon 08:00",
+            "Back-up run"
+          ],
+          [
+            "Mon 09:15",
+            "Signals fill at the open"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "Indicator",
+        "items": [
+          "Weekly RSI(9) with a green line (EMA 3 of RSI) and a red line (WMA 21 of RSI)."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Buy",
+        "items": [
+          "First week the RSI closes above 50 and above both lines.",
+          "Filled at the next open (normally Monday)."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Sell",
+        "items": [
+          "Weekly RSI closes below 50; sold at the next open."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "None: the weekly RSI exit is the only exit."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "None (a +30% target was tested and did not help)."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing",
+        "items": [
+          "Every signal, no cap, each measured on a notional ₹1 lakh, net of 0.18% a side.",
+          "Performance counts live signals only (from the week ending 27 Nov 2026). Backtest seed rows were already in a buy state when tracking began and still get sell alerts."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Alert",
+        "items": [
+          "Telegram shows live sells and the top 5 buys by 3-month gain; the rest are listed on one line."
+        ]
+      }
+    ]
+  },
+  "hmp": {
+    "tagline": "The weekly Hilega-Milega signals, traded on paper with ₹40 lakh.",
+    "style": "Swing · paper",
+    "facts": [
+      [
+        "Prices",
+        "AngelOne"
+      ],
+      [
+        "Capital",
+        "₹40 lakh"
+      ],
+      [
+        "Per buy",
+        "₹50,000"
+      ],
+      [
+        "Started",
+        "Signals of week ending 27 Nov 2026"
+      ],
+      [
+        "Bot",
+        "hilega_milega/hm_paper.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Each week",
+        "steps": [
+          [
+            "Fri 16:45",
+            "Weekly signals arrive"
+          ],
+          [
+            "Mon 09:25",
+            "Buys and sells at the opening price"
+          ],
+          [
+            "15:30",
+            "Marks positions to market (daily)"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "entry",
+        "title": "Buy",
+        "items": [
+          "Every buy signal from the weekly alerts, at AngelOne's opening price on the first trading day after the signal week.",
+          "When cash is short the biggest 3-month gain goes first and the rest are skipped."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Sell",
+        "items": [
+          "Whole position when the weekly RSI closes below 50."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "None: the RSI exit only."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "No profit target."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing and costs",
+        "items": [
+          "₹50,000 per buy in whole shares from ₹40 lakh.",
+          "P&L is after estimated AngelOne delivery charges."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Mode",
+        "items": [
+          "Paper only, no real orders. The VM updates the HM_Paper_ tabs at 9:25 am and 3:30 pm."
+        ]
+      }
+    ]
+  },
+  "sns": {
+    "tagline": "Hedged ATM straddles on NIFTY and SENSEX, only on the expiry day and the day before.",
+    "style": "Intraday · hedged straddle",
+    "facts": [
+      [
+        "Prices",
+        "AngelOne: paper unless set live in Bot settings"
+      ],
+      [
+        "Size",
+        "5 lots (Bot settings workflow)"
+      ],
+      [
+        "Days",
+        "NIFTY Mon/Tue · SENSEX Wed/Thu"
+      ],
+      [
+        "Only when",
+        "Expiry today or next trading day"
+      ],
+      [
+        "Bot",
+        "sunshine_sunset/sns_paper.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "NIFTY (Mon, Tue)",
+        "steps": [
+          [
+            "09:21",
+            "Buy hedges"
+          ],
+          [
+            "09:22",
+            "Sell ATM straddle"
+          ],
+          [
+            "10:16",
+            "Morning exit"
+          ],
+          [
+            "14:26",
+            "Buy hedges"
+          ],
+          [
+            "14:27",
+            "Sell ATM straddle"
+          ],
+          [
+            "15:14",
+            "Day exit"
+          ]
+        ]
+      },
+      {
+        "label": "SENSEX (Wed, Thu)",
+        "steps": [
+          [
+            "09:21",
+            "Buy hedges"
+          ],
+          [
+            "09:22",
+            "Sell ATM straddle"
+          ],
+          [
+            "10:30",
+            "Morning exit"
+          ],
+          [
+            "13:34",
+            "Buy hedges"
+          ],
+          [
+            "13:35",
+            "Sell ATM straddle"
+          ],
+          [
+            "15:14",
+            "Day exit"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "Instrument",
+        "items": [
+          "NIFTY on Monday and Tuesday, SENSEX on Wednesday and Thursday, nearest weekly expiry.",
+          "Hedges: the OTM call and put nearest ATM at ₹5 or less."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Entry",
+        "items": [
+          "Buy both hedges first; sell the ATM straddle only after both hedges are filled (live: order COMPLETE and shown in AngelOne positions), else the session is skipped.",
+          "Two sessions a day: morning 9:22, afternoon 14:27 (NIFTY) / 13:35 (SENSEX)."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "50% stop on each short leg; only the leg that hits closes.",
+          "SENSEX trailing stop for the whole day: at ₹10,000 profit lock ₹3,750, then ₹50 more for every ₹100."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "No fixed target: time exits."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit",
+        "items": [
+          "Morning: 10:16 (NIFTY) / 10:30 (SENSEX).",
+          "Afternoon and day: 15:14."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "No-trade days",
+        "items": [
+          "Days that are not the expiry day or the day before it.",
+          "Fridays, weekends and exchange holidays."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing and costs",
+        "items": [
+          "5 lots plus hedges. Margin from AngelOne's calculator at entry.",
+          "Fills at the best bid or ask; P&L after ₹20 per order and taxes."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Backtest (5 lots, ₹12L)",
+        "items": [
+          "Expiry day + day before: about 8% a year, 9 losing months in 61."
+        ]
+      }
+    ]
+  },
+  "schedule": [
+    {
+      "id": "etf",
+      "days": "Mon-Fri, every trading day",
+      "entry": "Buys at 3:10 pm (new + averaging)",
+      "exit": "Sells at 3:00 pm (target or Core 3x)",
+      "holding": "Positional, days to months"
+    },
+    {
+      "id": "v4",
+      "days": "NIFTY expiry week: 0-3 trading days to expiry (Thu, Fri, Mon, Tue)",
+      "entry": "10:00-10:05 am",
+      "exit": "3:20 pm, or the 40% combined stop",
+      "holding": "Intraday"
+    },
+    {
+      "id": "v3",
+      "days": "NIFTY Mon, Tue, Fri · SENSEX Wed, Thu",
+      "entry": "AM 9:50-10:00 · PM NIFTY 2:16-2:30, SENSEX 1:35-1:45",
+      "exit": "AM NIFTY 2:15 / SENSEX 1:30 · PM 3:28",
+      "holding": "Intraday, 2 sessions"
+    },
+    {
+      "id": "adaptive",
+      "days": "Mon-Fri, when gap and range filters pass",
+      "entry": "9:50 am (5 min grace)",
+      "exit": "3:10 pm, or the 40%-of-premium stop",
+      "holding": "Intraday"
+    },
+    {
+      "id": "sns",
+      "days": "NIFTY Mon/Tue, SENSEX Wed/Thu, only expiry day + day before",
+      "entry": "AM 9:22 (hedges 9:21) · PM NIFTY 2:27, SENSEX 1:35",
+      "exit": "AM NIFTY 10:16 / SENSEX 10:30 · PM 3:14",
+      "holding": "Intraday, 2 sessions"
+    },
+    {
+      "id": "hm",
+      "days": "Signals Friday after the close",
+      "entry": "Monday open after a weekly buy signal",
+      "exit": "Monday open after weekly RSI closes below 50",
+      "holding": "Swing, weeks to months"
+    },
+    {
+      "id": "hmp",
+      "days": "Signals Friday; trades on the first trading day after",
+      "entry": "9:25 am at the opening price",
+      "exit": "9:25 am at the open, after weekly RSI < 50",
+      "holding": "Swing, weeks to months"
+    }
+  ]
+}

@@ -139,6 +139,18 @@ RANGES = {  # name: (sheet, range)
 }
 SNAPSHOT_FILE = os.path.join(HERE, "strategy_snapshot.json")
 STRAT_KEYS = ("strat_rules", "strat_bt", "strat_monthly")
+PLAYBOOK_FILE = os.path.join(HERE, "strategy_playbook.json")
+OWNER = CFG.get("DASH_OWNER", "Sanjeev")
+
+
+def playbook():
+    """Rules for each strategy tab (entry, exit, stop loss, target, sizing), from strategy_playbook.json in the repo."""
+    try:
+        with open(PLAYBOOK_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError) as e:
+        print(f"playbook not loaded: {e}", flush=True)
+        return {}
 
 
 def strategy_snapshot():
@@ -343,6 +355,8 @@ def build(raw, errors):
 
     return {
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "owner": OWNER,
+        "playbook": playbook(),
         "errors": errors,
         "total_pnl": round(sum(s["pnl"] for s in strategies), 2),
         "strategies": strategies,
