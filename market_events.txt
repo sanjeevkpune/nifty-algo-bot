@@ -1,0 +1,28 @@
+# Key market event days: the intraday OPTION bots do not trade on these days and send a Telegram note.
+# (Adaptive Strangle, Lemonn v3/v4 on AngelOne, Sunshine & Sunset. ETF ki Dukan and Hilega-Milega are not affected.)
+# One day per line:  YYYY-MM-DD | what happens
+# A line starting with # is ignored. To trade on a day after all, put # in front of it.
+# To switch the whole feature off: SKIP_EVENT_DAYS=0 in config.env.
+# NSE holidays stay in etf_dukan/nse_holidays.txt.
+#
+# RBI MPC: decision ~10:00 am on the last meeting day (RBI press release 23 Mar 2026).
+# US Fed FOMC: decision ~11:30 pm-00:30 am IST, so the day listed is the Indian session that reacts (Fed calendar, revised 12 Nov 2026).
+
+2026-12-04 | RBI rate decision (MPC 2-4 Dec)
+2026-12-10 | US Fed decision overnight (FOMC 8-9 Dec)
+2027-01-28 | US Fed decision overnight (FOMC 26-27 Jan)
+# Budget: 1 Feb by convention, not yet notified; change the date if the government picks another day.
+2027-02-01 | Union Budget 2027-28
+2027-02-05 | RBI rate decision (MPC 3-5 Feb)
+2027-03-18 | US Fed decision overnight (FOMC 16-17 Mar)
+2027-04-29 | US Fed decision overnight (FOMC 27-28 Apr)
+2027-06-10 | US Fed decision overnight (FOMC 8-9 Jun)
+2027-07-29 | US Fed decision overnight (FOMC 27-28 Jul)
+2027-09-16 | US Fed decision overnight (FOMC 14-15 Sep)
+2027-10-28 | US Fed strategy meeting overnight (FOMC 26-27 Oct)
+2027-11-18 | US Fed decision overnight (FOMC 16-17 Nov)
+
+# Still to add when announced:
+#   - Results day for UP, Punjab, Uttarakhand, Goa, Manipur (Election Commission expected to announce dates in Jan 2027; likely March)
+#   - RBI MPC dates for 2027-28 (RBI publishes them around late March 2027)
+#   - Results day for Gujarat and Himachal Pradesh (likely Dec 2027)

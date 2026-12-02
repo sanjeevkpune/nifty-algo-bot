@@ -989,6 +989,17 @@ class Bot:
         except Exception as e:
             print(f"Auto-holiday API check failed: {e}")
 
+        # Key market event day (RBI, Budget, election results, Fed): no trade, one Telegram note (market_events.txt)
+        try:
+            import market_events
+            event = market_events.event_on(today)
+        except Exception as e:
+            print(f"market_events check failed ({e}); trading as normal")
+            event = None
+        if event:
+            abort_and_log(f"Key market event day: {event}")
+            return
+
         entry_time = at_ist(today, ENTRY_HOUR, ENTRY_MIN)
         exit_time = at_ist(today, EXIT_HOUR, EXIT_MIN)
         grace_limit = entry_time + datetime.timedelta(minutes=ENTRY_GRACE_MIN)

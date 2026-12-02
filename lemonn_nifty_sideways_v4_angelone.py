@@ -170,6 +170,16 @@ def wait_until(target):
         time.sleep(min(rem, 1.0))
 
 
+def key_event_today(day):
+    """Key market event (RBI, Budget, election results, Fed) from market_events.txt, else None."""
+    try:
+        import market_events
+        return market_events.event_on(day)
+    except Exception as e:
+        print(f"market_events check failed ({e}); trading as normal", flush=True)
+        return None
+
+
 def is_holiday(day: datetime.date) -> bool:
     try:
         with open(HOLIDAY_FILE) as f:
@@ -760,6 +770,11 @@ class LemonnV4AngelBot:
             self.phase, self.info["decision"] = "done", "SKIP: NSE holiday"
             self.save_state()
             return tg("📅 NSE holiday. NIFTY v4 sleeping.")
+        event = key_event_today(self.today)
+        if event:
+            self.phase, self.info["decision"] = "done", f"SKIP: event day ({event})"
+            self.save_state()
+            return tg(f"📅 NIFTY v4: no trade today. Key market event: {event}.")
         self.broker.login()
         self.load_master()
         tg(f"🚀 LEMONN NIFTY v4 on AngelOne | {NUM_LOTS} lots x {self.lot_size} | expiry {self.expiry} "

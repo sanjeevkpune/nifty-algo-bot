@@ -149,6 +149,16 @@ def wait_until(target):
         time.sleep(min(rem, 1.0))
 
 
+def key_event_today(day):
+    """Key market event (RBI, Budget, election results, Fed) from market_events.txt, else None."""
+    try:
+        import market_events
+        return market_events.event_on(day)
+    except Exception as e:
+        print(f"market_events check failed ({e}); trading as normal", flush=True)
+        return None
+
+
 def is_holiday(day: datetime.date) -> bool:
     try:
         with open(HOLIDAY_FILE) as f:
@@ -746,6 +756,11 @@ class LemonnDualAngelBot:
             self.phase, self.info["decision"] = "done", "SKIP: holiday"
             self.save_state()
             return tg(f"📅 {P['calendar']} holiday. Sleeping.")
+        event = key_event_today(self.today)
+        if event:
+            self.phase, self.info["decision"] = "done", f"SKIP: event day ({event})"
+            self.save_state()
+            return tg(f"📅 Lemonn v3 ({INDEX}): no trade today. Key market event: {event}.")
         self.broker.login()
         self.load_master()
         tg(f"🚀 LEMONN DUAL-SESSION v3 on AngelOne | {INDEX} | {NUM_LOTS} lots x {self.lot_size} | "

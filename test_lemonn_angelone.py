@@ -443,9 +443,32 @@ def t9_squared_off_by_angelone():
           and fake.net.get("24000PE") == 0, fake.net)
     v4.tg = TG4
 
+def t10_event_day_skip():
+    """Key market event day (market_events.txt): no login, no order, one Telegram note, day marked done."""
+    for mod, cls in ((v4, "LemonnV4AngelBot"), (v3, "LemonnDualAngelBot")):
+        clock = Clock(dt.datetime.combine(dt.date(2026, 12, 4), dt.time(9, 8), IST))   # RBI day
+        fake = FakeSmart(clock, make_prices(lambda t: 24000))
+        br = setup(mod, clock, fake, paper=True)
+        logins = []
+        br.login = lambda: logins.append(1)
+        sent, old_tg = [], mod.tg
+        mod.tg = lambda m: sent.append(m)
+        try:
+            bot = getattr(mod, cls)(broker=br)
+            bot.run()
+            bot.run()                       # watchdog re-run: quiet
+        finally:
+            mod.tg = old_tg
+        st = json.load(open(bot.state_path))
+        check(f"{mod.__name__}: event day skipped with one note",
+              not logins and not fake.orders and len(sent) == 1 and "RBI" in sent[0]
+              and st["info"].get("decision", "").startswith("SKIP: event day"), (sent, st["info"]))
+
+
 if __name__ == "__main__":
     for t in (t1_v4_paper_combined_stop, t2_v4_live_time_exit_with_other_bot, t3_v3_live_stop_and_survivor,
-              t4_trade_partial, t5_margin_skip, t6_adaptive_clash, t7_restart_reconcile, t8_relogin, t9_squared_off_by_angelone):
+              t4_trade_partial, t5_margin_skip, t6_adaptive_clash, t7_restart_reconcile, t8_relogin, t9_squared_off_by_angelone,
+              t10_event_day_skip):
         try:
             t()
         except Exception as e:
