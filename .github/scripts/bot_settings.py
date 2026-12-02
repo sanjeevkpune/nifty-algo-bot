@@ -21,14 +21,13 @@ ALL = "All strategies"
 BOTS = {
     # name in the dropdown: (label, mode key, value meaning LIVE, value meaning PAPER, size key)
     "Adaptive Strangle (AngelOne)": ("Adaptive Strangle", "PAPER_MODE", "0", "1", "NUM_LOTS"),
-    "Lemonn v3 Dual-Session (Dhan)": ("Lemonn v3 Dual-Session", "DHAN_PAPER_MODE", "0", "1", "DHAN_NUM_LOTS"),
-    "Lemonn v4 Sideways Straddle (Dhan)": ("Lemonn v4 Sideways", "DHAN_V4_LIVE", "1", "0", "DHAN_V4_NUM_LOTS"),
     "ETF ki Dukan (AngelOne)": ("ETF ki Dukan", "EKD_PAPER_MODE", "0", "1", "EKD_BUY_AMOUNT"),
     "Sunshine & Sunset (AngelOne)": ("Sunshine & Sunset", "SNS_PAPER_MODE", "0", "1", "SNS_LOTS"),
     "Lemonn v3 Dual-Session (AngelOne)": ("Lemonn v3 Dual-Session (AngelOne)", "AO_V3_PAPER_MODE", "0", "1", "AO_V3_NUM_LOTS"),
     "Lemonn v4 Sideways Straddle (AngelOne)": ("Lemonn v4 Sideways (AngelOne)", "AO_V4_PAPER_MODE", "0", "1", "AO_V4_NUM_LOTS"),
 }
 ETF = "ETF ki Dukan (AngelOne)"
+# The Dhan keys stay below only so settings saved before 2 Dec 2026 still parse; the Dhan bots are retired.
 # What startup.sh / setup_etf_dukan.sh use when the workflow has never set a value.
 DEFAULTS = {"PAPER_MODE": "0", "NUM_LOTS": "4", "DHAN_PAPER_MODE": "1", "DHAN_NUM_LOTS": "5",
             "DHAN_V4_LIVE": "0", "DHAN_V4_NUM_LOTS": "5", "EKD_PAPER_MODE": "1",
