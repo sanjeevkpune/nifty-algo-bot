@@ -1,0 +1,811 @@
+#!/usr/bin/env python3
+"""
+lemonn_dual_session_v3_angelone.py  (v1.0)
+NIFTY + SENSEX dual-session options selling bot on AngelOne SmartAPI.
+
+The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dhan, which stays as it
+is). Same rules (Tradetron "Lemonn Dual Session NIFTY+SENSEX Final", template 999489342):
+
+  * Mon / Tue / Fri -> NIFTY  (NFO, strike step 50,  ORB limit 140 pts)
+    Wed / Thu       -> SENSEX (BFO, strike step 100, ORB limit 450 pts)
+    Nearest weekly expiry, AO_V3_NUM_LOTS lots (default 5), intraday.
+  * Day skipped if the index opens more than 0.50% away from the previous close.
+  * MORNING 09:50-10:00: only if the 09:15-09:50 range is within the ORB limit.
+    Premium-matched OTM1-OTM4 short strangle (default OTM2).
+    50% stop per leg; once one leg is stopped, the survivor's stop moves to entry + 10%.
+    Time exit 14:15 (NIFTY) / 13:30 (SENSEX).
+  * AFTERNOON 14:16-14:30 (NIFTY) / 13:35-13:45 (SENSEX): skipped if both morning legs were stopped
+    or the morning realised P&L is <= -12,000. Synthetic-future ATM short straddle, same stops.
+    Time exit 15:28.
+
+AngelOne specifics (connection and orders as in the live adaptive_strangle_v2.py, via angelone_broker.py):
+  * SmartConnect + TOTP login, never a logout (other bots share the account).
+  * Entries and exits are marketable LIMITs re-priced after a confirmed cancel, sized from THIS bot's
+    own quantity (another bot may hold the same strike).
+  * Exchange stops: STOPLOSS_LIMIT BUY per short leg (variety STOPLOSS); the survivor's stop is
+    modified to cost + 10%. A stop the price gaps through is cancelled (confirmed) and the rest is
+    bought with a marketable limit (NSE has no SL-market for options).
+  * Margin check before each session against the funds free right now (shared account).
+  * Restart: AngelOne's net per strike minus the other bots' holdings is compared with this bot's legs.
+
+Paper / live: paper unless AO_V3_PAPER_MODE is exactly 0 ("Bot settings (paper/live, lots)" workflow).
+Paper fills: LTP -/+ 0.25 points, as in the Dhan copy.
+
+Output: state/lemonn_ao_v3_<yyyymmdd>.json (read by daily_summary.py), Google Sheet GSHEET_ID_V2 tab
+"AO_Dual_v3" (one row per leg as soon as it closes, same columns as Lemonn_Dual_v3), Telegram.
+
+Usage:  python3 lemonn_dual_session_v3_angelone.py          run today (cron 09:12 + watchdog)
+        python3 lemonn_dual_session_v3_angelone.py check    read-only check of today's index feeds
+"""
+import sys
+import os
+import json
+import time
+import datetime
+from dataclasses import dataclass, asdict
+from typing import Optional, Dict, List, Tuple
+from zoneinfo import ZoneInfo
+
+CONFIG_ENV_PATH = "/etc/trade-config/config.env"
+if os.path.exists(CONFIG_ENV_PATH):
+    with open(CONFIG_ENV_PATH, "r") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, val = line.split("=", 1)
+                os.environ.setdefault(key.strip(), val.strip())
+
+import requests
+import angelone_broker as ab
+
+try:
+    import gspread
+except Exception:
+    gspread = None
+
+IST = ZoneInfo("Asia/Kolkata")
+def now_ist(): return datetime.datetime.now(IST)
+def at_ist(date, hour, minute): return datetime.datetime.combine(date, datetime.time(hour, minute), tzinfo=IST)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
+GSHEET_ID_V2 = os.environ.get("GSHEET_ID_V2")
+SERVICE_ACCOUNT_FILE = os.environ.get("SERVICE_ACCOUNT_FILE", os.path.join(HERE, "service_account.json"))
+SHEET_TAB = os.environ.get("AO_V3_SHEET_TAB", "AO_Dual_v3")
+STATE_DIR = os.environ.get("LEMONN_STATE_DIR", os.path.join(HERE, "state"))
+ME = "lemonn_ao_v3"
+
+PAPER_MODE = os.environ.get("AO_V3_PAPER_MODE", "1").strip() != "0"
+NUM_LOTS = int(os.environ.get("AO_V3_NUM_LOTS", "5"))
+PAPER_SLIPPAGE_PTS = 0.25
+
+# --- Strategy rules (same as the Dhan v3 bot) ---
+MAX_GAP_PCT = 0.50
+SL_MULT = 1.50
+SL_COST_BUFFER = 1.10
+MORNING_MAX_LOSS_CB = -12000.0
+
+PROFILES = {
+    "NIFTY": dict(exch="NFO", step=50, orb=140.0, m_exit=(14, 15), a_entry=(14, 16), a_last=(14, 30),
+                  hedge=500, calendar="NSE"),
+    "SENSEX": dict(exch="BFO", step=100, orb=450.0, m_exit=(13, 30), a_entry=(13, 35), a_last=(13, 45),
+                   hedge=1500, calendar="BSE"),
+}
+_WD = now_ist().weekday()
+INDEX = "SENSEX" if _WD in (2, 3) else "NIFTY"
+if os.environ.get("LEMONN_FORCE_INDEX", "").upper() in PROFILES:      # testing only
+    INDEX = os.environ["LEMONN_FORCE_INDEX"].upper()
+P = PROFILES[INDEX]
+EXCH = P["exch"]
+SPOT_EXCH, SPOT_TOKEN = ab.SPOT[INDEX]
+STRIKE_STEP = P["step"]
+MAX_ORB_PTS = P["orb"]
+M_ENTRY, M_ENTRY_LAST, M_EXIT = (9, 50), (10, 0), P["m_exit"]
+A_ENTRY, A_ENTRY_LAST, A_EXIT = P["a_entry"], P["a_last"], (15, 28)
+
+HEDGE_ENABLED = os.environ.get("HEDGE_ENABLED", "0").strip().lower() in ("1", "true", "yes")
+HEDGE_WIDTH_PTS = int(os.environ.get(f"HEDGE_WIDTH_PTS_{INDEX}", str(P["hedge"])))
+DAILY_HARD_STOP = float(os.environ.get("DAILY_HARD_STOP", "-45000"))
+SL_LIMIT_BUFFER_PCT = float(os.environ.get("SL_LIMIT_BUFFER_PCT", "0.05"))
+USE_EXCHANGE_SL = os.environ.get("USE_EXCHANGE_SL", "1").strip().lower() in ("1", "true", "yes")
+MARGIN_HEADROOM = float(os.environ.get("AO_MARGIN_HEADROOM", "1.10"))
+POLL_SECS = float(os.environ.get("AO_POLL_SECS", "3.0"))
+SL_CHECK_SECS = float(os.environ.get("AO_SL_CHECK_SECS", "4.0"))
+HOLIDAY_FILE = os.path.join(HERE, "etf_dukan", "nse_holidays.txt")
+
+BOT_TAG = f"🔷 ANGEL v3 · Dual-Session ({INDEX})"
+
+
+def tg(message: str):
+    tag = ("[PAPER] " if PAPER_MODE else "[LIVE] ") + BOT_TAG + "\n"
+    print(f"{now_ist():%H:%M:%S} {tag}{message}", flush=True)
+    if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+        try:
+            import notify
+            notify.send(tag, message, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, timeout=5, retry=False)
+            return
+        except ImportError:
+            pass
+        except Exception:
+            return
+        try:
+            requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                          json={"chat_id": TELEGRAM_CHAT_ID, "text": f"{tag}{message}"}, timeout=5)
+        except Exception:
+            pass
+
+
+def log(msg: str):
+    print(f"{now_ist():%H:%M:%S} {msg}", flush=True)
+
+
+def wait_until(target):
+    while True:
+        rem = (target - now_ist()).total_seconds()
+        if rem <= 0:
+            return
+        time.sleep(min(rem, 1.0))
+
+
+def is_holiday(day: datetime.date) -> bool:
+    try:
+        with open(HOLIDAY_FILE) as f:
+            if day.isoformat() in {l.split("#")[0].strip() for l in f}:
+                return True
+    except OSError:
+        pass
+    try:
+        import pandas_market_calendars as mcal
+        return mcal.get_calendar(P["calendar"]).schedule(start_date=str(day), end_date=str(day)).empty
+    except Exception:
+        return False
+
+
+@dataclass
+class Leg:
+    session: str
+    opt_type: str
+    strike: int
+    symbol: str
+    token: str
+    side: str            # "SELL" = short premium leg, "BUY" = protection wing
+    qty: int
+    entry_px: float
+    sl_px: float = 0.0
+    is_hedge: bool = False
+    active: bool = True
+    sl_moved_to_cost: bool = False
+    sl_order_id: str = ""
+    sl_limit_px: float = 0.0
+    exit_px: float = 0.0
+    exit_reason: str = ""
+    sheet_logged: bool = False
+
+    def pnl(self, px: float) -> float:
+        return (self.entry_px - px) * self.qty if self.side == "SELL" else (px - self.entry_px) * self.qty
+
+
+class LemonnDualAngelBot:
+    def __init__(self, broker=None):
+        self.broker = broker or ab.AngelBroker(log=log, alert=tg)
+        self.options: List[dict] = []
+        self.expiry = None
+        self.lot_size = 0
+        self.today = now_ist().date()
+        self.legs: List[Leg] = []
+        self.realized_pnl = 0.0
+        self.phase = "init"     # init -> morning_open -> morning_done -> afternoon_open -> done
+        self.halted = False
+        self.info: Dict = {}
+        self._ws = None
+        self._sheet_retry_at = 0.0
+        self.state_path = os.path.join(STATE_DIR, f"{ME}_{self.today:%Y%m%d}.json")
+
+    # ---------------- state
+    def save_state(self):
+        try:
+            os.makedirs(STATE_DIR, exist_ok=True)
+            tmp = self.state_path + ".tmp"
+            with open(tmp, "w") as fh:
+                json.dump({"date": str(self.today), "broker": "AngelOne", "index": INDEX, "exch": EXCH,
+                           "paper": PAPER_MODE, "lots": NUM_LOTS, "phase": self.phase, "halted": self.halted,
+                           "realized_pnl": self.realized_pnl, "legs": [asdict(l) for l in self.legs],
+                           "info": self.info}, fh, indent=1)
+            os.replace(tmp, self.state_path)
+        except Exception as e:
+            print(f"⚠️ State save failed: {e}")
+
+    def load_state(self) -> bool:
+        if not os.path.exists(self.state_path):
+            return False
+        try:
+            with open(self.state_path) as fh:
+                st = json.load(fh)
+            self.phase = st.get("phase", "init")
+            self.halted = st.get("halted", False)
+            self.realized_pnl = float(st.get("realized_pnl", 0.0))
+            self.legs = [Leg(**d) for d in st.get("legs", [])]
+            self.info = st.get("info", {}) or {}
+            msg = (f"♻️ Resumed state: phase={self.phase}, active legs={sum(l.active for l in self.legs)}, "
+                   f"realised ₹{self.realized_pnl:,.0f}")
+            print(msg) if self.phase in ("init", "done") else tg(msg)
+            return True
+        except Exception as e:
+            tg(f"⚠️ Could not read state file ({e}). Starting fresh - CHECK ANGELONE POSITIONS MANUALLY.")
+            return False
+
+    # ---------------- master and data
+    def load_master(self):
+        m = ab.load_index_master(self.today, STATE_DIR, log=log)
+        opts = [r for r in m["options"] if r["name"] == INDEX and r["exch"] == EXCH]
+        spot = self.get_spot() or float(self.spot_ohlc().get("close") or 0)
+        if spot > 0:                       # sanity: strikes within 15% of spot
+            opts = [r for r in opts if spot * 0.85 < r["strike"] < spot * 1.15]
+        if not opts:
+            raise RuntimeError(f"Scrip master has no {INDEX} options on/after {self.today}.")
+        self.expiry = datetime.date.fromisoformat(sorted({r["expiry"] for r in opts})[0])
+        self.options = [r for r in opts if r["expiry"] == self.expiry.isoformat()]
+        lots = [r["lot"] for r in self.options if r["lot"] > 0]
+        self.lot_size = max(set(lots), key=lots.count) if lots else 0
+        if self.lot_size <= 0:
+            raise RuntimeError(f"Could not read the {INDEX} lot size from the scrip master.")
+        log(f"✅ Master loaded. {INDEX} expiry {self.expiry}, lot size {self.lot_size}")
+
+    def find_contract(self, strike: int, opt_type: str) -> Optional[Dict]:
+        for r in self.options:
+            if r["strike"] == float(strike) and r["opt"] == opt_type:
+                return {"symbol": r["symbol"], "token": r["token"], "strike": int(strike)}
+        return None
+
+    def get_spot(self) -> float:
+        return self.broker.ltp(SPOT_EXCH, [SPOT_TOKEN]).get(SPOT_TOKEN, 0.0)
+
+    def spot_ohlc(self) -> dict:
+        q = self.broker.full(SPOT_EXCH, SPOT_TOKEN)
+        if q.get("open") and q.get("close"):
+            return q
+        d = self.today
+        bars = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_MINUTE", at_ist(d, 9, 15), now_ist())
+        days = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_DAY", at_ist(d - datetime.timedelta(days=12), 9, 15),
+                                   at_ist(d, 9, 15))
+        prev = [b for b in days if b["t"].date() < d]
+        if not bars or not prev:
+            return {}
+        return {"ltp": bars[-1]["c"], "open": bars[0]["o"], "high": max(b["h"] for b in bars),
+                "low": min(b["l"] for b in bars), "close": prev[-1]["c"]}
+
+    # ---------------- filters
+    def gap_too_big(self) -> bool:
+        o = self.spot_ohlc()
+        op, pc = float(o.get("open") or 0), float(o.get("close") or 0)
+        if op > 0 and pc > 0:
+            gap = abs(op - pc) / pc * 100.0
+            self.info["gap_pct"] = round(gap, 3)
+            if gap > MAX_GAP_PCT:
+                tg(f"🛑 Gap filter: {INDEX} opened {gap:.2f}% from previous close (> {MAX_GAP_PCT}%). No trades today.")
+                return True
+            log(f"✅ Gap filter passed: {gap:.2f}%")
+            return False
+        tg("⚠️ Gap check could not read OHLC - proceeding (same as the Dhan bot).")
+        return False
+
+    def orb_too_wide(self) -> bool:
+        orb_end = at_ist(self.today, *M_ENTRY)
+        o = self.spot_ohlc()
+        hi = float(o.get("high") or 0)
+        lo = float(o.get("low") or 0) or float("inf")
+        if now_ist() < orb_end:
+            log(f"🔍 Watching {INDEX} 09:15-09:50 range (limit {MAX_ORB_PTS:.0f} pts)...")
+        while now_ist() < orb_end:
+            s = self.get_spot()
+            if s > 0:
+                hi, lo = max(hi, s), min(lo, s)
+                if hi - lo > MAX_ORB_PTS:
+                    self.info["orb_pts"] = round(hi - lo, 1)
+                    tg(f"🛑 ORB filter: range {hi - lo:.1f} pts > {MAX_ORB_PTS:.0f}. Skipping morning session.")
+                    return True
+            time.sleep(10)
+        if hi > 0 and lo < float("inf"):
+            self.info["orb_pts"] = round(hi - lo, 1)
+            if hi - lo > MAX_ORB_PTS:
+                tg(f"🛑 ORB filter: range {hi - lo:.1f} pts > {MAX_ORB_PTS:.0f}. Skipping morning session.")
+                return True
+            log(f"✅ Opening range OK: {hi - lo:.1f} pts")
+        return False
+
+    # ---------------- strikes (same logic as the Dhan bot)
+    def select_strikes(self, spot: float, session: str) -> Tuple[int, int]:
+        atm = int(round(spot / STRIKE_STEP) * STRIKE_STEP)
+        if session == "MORNING_OTM2":
+            ce_c = {atm + i * STRIKE_STEP: self.find_contract(atm + i * STRIKE_STEP, "CE") for i in range(1, 5)}
+            pe_c = {atm - i * STRIKE_STEP: self.find_contract(atm - i * STRIKE_STEP, "PE") for i in range(1, 5)}
+            d_ce, d_pe = atm + 2 * STRIKE_STEP, atm - 2 * STRIKE_STEP
+            if not ce_c.get(d_ce) or not pe_c.get(d_pe):
+                return d_ce, d_pe
+            toks = [c["token"] for c in list(ce_c.values()) + list(pe_c.values()) if c]
+            ltp = self.broker.ltp(EXCH, toks)
+            target = (ltp.get(ce_c[d_ce]["token"], 0) + ltp.get(pe_c[d_pe]["token"], 0)) / 2.0
+            if target <= 0:
+                return d_ce, d_pe
+            best, best_score = (d_ce, d_pe), float("inf")
+            for cs, cc in ce_c.items():
+                for ps, pc in pe_c.items():
+                    if not cc or not pc:
+                        continue
+                    c_px, p_px = ltp.get(cc["token"], 0.0), ltp.get(pc["token"], 0.0)
+                    if c_px > 5.0 and p_px > 5.0:
+                        score = abs(c_px - p_px) + 0.5 * abs((c_px + p_px) / 2.0 - target)
+                        if score < best_score:
+                            best, best_score = (cs, ps), score
+            return best
+        ce, pe = self.find_contract(atm, "CE"), self.find_contract(atm, "PE")
+        if ce and pe:
+            ltp = self.broker.ltp(EXCH, [ce["token"], pe["token"]])
+            c_px, p_px = ltp.get(ce["token"], 0.0), ltp.get(pe["token"], 0.0)
+            if c_px > 0 and p_px > 0:
+                k = int(round((spot + c_px - p_px) / STRIKE_STEP) * STRIKE_STEP)
+                return k, k
+        return atm, atm
+
+    # ---------------- orders
+    def execute_order(self, symbol: str, token: str, side: str, qty: int, ref_px: float) -> Optional[Tuple[float, int]]:
+        if PAPER_MODE:
+            if ref_px <= 0:
+                ref_px = self.broker.ltp(EXCH, [token]).get(str(token), 0.0)
+            if ref_px <= 0:
+                return None
+            px = ref_px + PAPER_SLIPPAGE_PTS if side == "BUY" else max(0.05, ref_px - PAPER_SLIPPAGE_PTS)
+            return round(px, 2), qty
+        avg, filled, problem = self.broker.trade(EXCH, symbol, token, side, qty)
+        if filled <= 0:
+            tg(f"❌ {symbol} {side} NOT filled ({problem or 'no fill'}).")
+            return None
+        if filled < qty:
+            tg(f"⚠️ {symbol} {side}: only {filled}/{qty} filled ({problem}).")
+        return avg or ref_px, filled
+
+    def place_exchange_sl(self, leg: Leg) -> None:
+        if PAPER_MODE or not USE_EXCHANGE_SL:
+            return
+        trig = ab.tick(leg.sl_px)
+        lim = ab.tick(trig * (1 + SL_LIMIT_BUFFER_PCT))
+        oid = self.broker.place_sl(EXCH, leg.symbol, leg.token, leg.qty, trig, lim)
+        if oid:
+            leg.sl_order_id, leg.sl_limit_px = oid, lim
+        else:
+            tg(f"⚠️ Exchange SL not accepted for {leg.symbol}. Software stop will be used.")
+
+    def move_exchange_sl(self, leg: Leg):
+        if not leg.sl_order_id:
+            return
+        trig = ab.tick(leg.sl_px)
+        lim = ab.tick(trig * (1 + SL_LIMIT_BUFFER_PCT))
+        if self.broker.modify_sl(leg.sl_order_id, EXCH, leg.symbol, leg.token, leg.qty, trig, lim):
+            leg.sl_limit_px = lim
+        else:
+            tg(f"⚠️ Could not move exchange SL for {leg.symbol}; software stop at ₹{leg.sl_px:.2f} still active.")
+
+    def close_leg(self, leg: Leg, ref_px: float, reason: str) -> bool:
+        """Close THIS bot's quantity of the leg (never the whole symbol). A resting stop is cancelled
+        first (confirmed); whatever it filled meanwhile counts."""
+        if not leg.active:
+            return True
+        qty, done_qty, done_val = leg.qty, 0, 0.0
+        if leg.sl_order_id and not PAPER_MODE:
+            info = self.broker.cancel_confirm(leg.sl_order_id, "STOPLOSS")
+            if info is None:
+                tg(f"🚨 Could not cancel the stop order of {leg.symbol}; not sending a second order. "
+                   f"CHECK ANGELONE AND CLOSE MANUALLY IF NEEDED.")
+                return False
+            f = self.broker.filled_of(info) or (qty if self.broker.status_of(info) == "complete" else 0)
+            if f:
+                done_qty, done_val = f, f * (self.broker.avg_of(info) or leg.sl_px)
+            leg.sl_order_id = ""
+            self.save_state()
+            if done_qty >= qty:
+                self._book_exit(leg, done_val / done_qty, "SL_HIT_EXCHANGE" if reason == "TIME_EXIT" else reason)
+                return True
+        side = "BUY" if leg.side == "SELL" else "SELL"
+        fill = self.execute_order(leg.symbol, leg.token, side, qty - done_qty, ref_px)
+        if fill:
+            done_val += fill[0] * fill[1]
+            done_qty += fill[1]
+        if done_qty < qty:
+            tg(f"🚨 FAILED TO CLOSE {leg.symbol} fully ({done_qty}/{qty}, {reason}). Close the rest manually in AngelOne now!")
+            if done_qty:
+                leg.qty -= done_qty
+                self.realized_pnl += Leg(**{**asdict(leg), "qty": done_qty}).pnl(done_val / done_qty)
+                self.save_state()
+            return False
+        self._book_exit(leg, round(done_val / done_qty, 2), reason)
+        return True
+
+    def _book_exit(self, leg: Leg, px: float, reason: str):
+        leg.exit_px, leg.active, leg.exit_reason = px, False, reason
+        pnl = leg.pnl(px)
+        self.realized_pnl += pnl
+        self.save_state()
+        tg(f"🔴 CLOSED {leg.symbol} @ ₹{px:.2f} | {reason} | P&L ₹{pnl:,.0f} | Day ₹{self.realized_pnl:,.0f}")
+
+    def margin_ok(self, session: str, legs: List[Tuple[dict, str]], qty: int) -> bool:
+        need = self.broker.margin([(EXCH, c["token"], qty, side) for c, side in legs])
+        free = self.broker.funds()
+        self.info[f"{session}_margin"] = round(need) if need else None
+        self.info[f"{session}_funds_free"] = round(free) if free is not None else None
+        self.save_state()
+        if PAPER_MODE or need is None or free is None:
+            if not PAPER_MODE:
+                tg(f"⚠️ {session}: could not read margin ({need}) or funds ({free}); trading without the check.")
+            return True
+        if free < need * MARGIN_HEADROOM:
+            tg(f"🛑 {session} skipped: margin ₹{need:,.0f} (+{(MARGIN_HEADROOM - 1) * 100:.0f}% headroom) "
+               f"> free ₹{free:,.0f} (other bots on the account use the rest).")
+            return False
+        return True
+
+    def deploy_session(self, session: str, ce_strike: int, pe_strike: int) -> bool:
+        ce, pe = self.find_contract(ce_strike, "CE"), self.find_contract(pe_strike, "PE")
+        if not ce or not pe:
+            tg(f"⚠️ {session} skipped: strikes {ce_strike}/{pe_strike} not in the master.")
+            return False
+        if not PAPER_MODE and EXCH == "NFO":
+            clash = ab.others_symbols(self.today, ME, STATE_DIR)
+            if ce["token"] in clash or pe["token"] in clash:
+                tg(f"🛑 {session} skipped: {ce['symbol']}/{pe['symbol']} is also held by the Adaptive Strangle, "
+                   f"whose exit closes the whole symbol.")
+                return False
+        qty = NUM_LOTS * self.lot_size
+        hedges = []
+        if HEDGE_ENABLED:
+            hce = self.find_contract(ce_strike + HEDGE_WIDTH_PTS, "CE")
+            hpe = self.find_contract(pe_strike - HEDGE_WIDTH_PTS, "PE")
+            if hce and hpe:
+                hedges = [("CE", hce), ("PE", hpe)]
+            else:
+                tg(f"⚠️ {session}: protection strikes not found - trading unhedged.")
+        toks = [ce["token"], pe["token"]] + [c["token"] for _, c in hedges]
+        ltp = self.broker.ltp(EXCH, toks)
+        if ltp.get(ce["token"], 0) <= 0 or ltp.get(pe["token"], 0) <= 0:
+            tg(f"⚠️ {session} aborted: no valid option prices.")
+            return False
+        if not self.margin_ok(session, [(c, "BUY") for _, c in hedges] + [(ce, "SELL"), (pe, "SELL")], qty):
+            return False
+
+        opened: List[Leg] = []
+
+        def unwind(why: str):
+            tg(f"↩️ {session} unwinding ({why}).")
+            for l in [l for l in opened if l.side == "SELL"] + [l for l in opened if l.side == "BUY"]:
+                self.close_leg(l, ltp.get(l.token, 0.0), "UNWIND")
+            self.flush_sheet(force=True)
+
+        for opt, c in hedges:          # protection first (lowers the margin for the sells)
+            f = self.execute_order(c["symbol"], c["token"], "BUY", qty, ltp.get(c["token"], 0.0))
+            if not f:
+                unwind("protection leg failed")
+                return False
+            leg = Leg(session, opt, c["strike"], c["symbol"], c["token"], "BUY", f[1], f[0], is_hedge=True)
+            self.legs.append(leg); opened.append(leg); self.save_state()
+
+        for opt, c in (("CE", ce), ("PE", pe)):
+            f = self.execute_order(c["symbol"], c["token"], "SELL", qty, ltp.get(c["token"], 0.0))
+            if not f:
+                unwind(f"{opt} sell failed")
+                return False
+            leg = Leg(session, opt, c["strike"], c["symbol"], c["token"], "SELL", f[1], f[0],
+                      sl_px=round(f[0] * SL_MULT, 1))
+            self.legs.append(leg); opened.append(leg); self.save_state()
+
+        for leg in opened:
+            if leg.side == "SELL":
+                self.place_exchange_sl(leg)
+        self.save_state()
+        lines = [f"{'BUY ' if l.is_hedge else 'SELL'} {l.symbol} x{l.qty} @ ₹{l.entry_px:.2f}"
+                 + ("" if l.is_hedge else f" (SL ₹{l.sl_px:.2f}{', exch' if l.sl_order_id else ''})")
+                 for l in opened]
+        m = self.info.get(f"{session}_margin")
+        tg(f"🟢 {session} DEPLOYED ({INDEX} {self.expiry})\n" + "\n".join(lines)
+           + (f"\nMargin ₹{m:,} of ₹{self.info.get(f'{session}_funds_free') or 0:,} free" if m else ""))
+        return True
+
+    # ---------------- monitor
+    def _on_stop(self, leg: Leg, px: float, reason: str):
+        was_cost = leg.sl_moved_to_cost
+        self._book_exit(leg, px, reason)
+        if not was_cost:
+            self._tighten_survivor(leg)
+
+    def mtm(self, ltp: Dict[str, float]) -> float:
+        return self.realized_pnl + sum(l.pnl(ltp.get(l.token, l.entry_px)) for l in self.legs if l.active)
+
+    def close_all(self, ltp: Dict[str, float], reason: str):
+        for l in [l for l in self.legs if l.active and l.side == "SELL"] + \
+                 [l for l in self.legs if l.active and l.side == "BUY"]:
+            self.close_leg(l, ltp.get(l.token, 0.0), reason)
+
+    def monitor_until(self, exit_time: datetime.datetime):
+        gap_through: Dict[str, int] = {}
+        last_sl_check = 0.0
+        while now_ist() < exit_time and not self.halted:
+            self.flush_sheet()
+            active = [l for l in self.legs if l.active]
+            if not any(l.side == "SELL" for l in active):
+                break
+            ltp = self.broker.ltp(EXCH, [l.token for l in active])
+
+            if ltp and self.mtm(ltp) <= DAILY_HARD_STOP:
+                tg(f"🚨 HARD STOP: day MTM ₹{self.mtm(ltp):,.0f} <= ₹{DAILY_HARD_STOP:,.0f}. Closing everything.")
+                self.close_all(ltp, "HARD_STOP")
+                self.halted = True
+                self.save_state()
+                break
+
+            check_sl = (not PAPER_MODE and any(l.sl_order_id for l in active)
+                        and time.time() - last_sl_check >= SL_CHECK_SECS)
+            if check_sl:
+                last_sl_check = time.time()
+
+            for leg in [l for l in active if l.side == "SELL" and l.active]:
+                px = ltp.get(str(leg.token), 0.0)
+                reason = "COST_SL_HIT" if leg.sl_moved_to_cost else "50%_SL_HIT"
+                if leg.sl_order_id:
+                    if px > 0 and px > leg.sl_limit_px:
+                        # price is through the stop's limit: after 2 checks cancel it and buy the rest
+                        gap_through[leg.token] = gap_through.get(leg.token, 0) + 1
+                        if gap_through[leg.token] >= 2:
+                            tg(f"⚡ {leg.symbol} gapped through SL limit (LTP ₹{px:.2f}); cancelling the stop "
+                               f"and buying back with a marketable limit.")
+                            was_cost = leg.sl_moved_to_cost
+                            if self.close_leg(leg, px, reason) and not was_cost:
+                                self._tighten_survivor(leg)
+                            gap_through.pop(leg.token, None)
+                        continue
+                    if not check_sl:
+                        continue
+                    o = self.broker.order_info(leg.sl_order_id)
+                    st = self.broker.status_of(o)
+                    if st == "complete":
+                        leg.sl_order_id = ""
+                        self._on_stop(leg, self.broker.avg_of(o) or leg.sl_px, reason)
+                        continue
+                    if st in ("rejected", "cancelled", "canceled"):
+                        tg(f"⚠️ Exchange SL for {leg.symbol} is {st}; switching to software stop.")
+                        leg.sl_order_id = ""
+                        self.save_state()
+                    else:
+                        continue
+                if px > 0 and px >= leg.sl_px:
+                    fill = self.execute_order(leg.symbol, leg.token, "BUY", leg.qty, px)
+                    if fill and fill[1] >= leg.qty:
+                        self._on_stop(leg, fill[0], reason)
+                    elif fill:
+                        leg.qty -= fill[1]
+                        self.realized_pnl += (leg.entry_px - fill[0]) * fill[1]
+                        self.save_state()
+                        tg(f"🚨 Stop on {leg.symbol}: only {fill[1]} bought back, {leg.qty} still open - retrying.")
+                    else:
+                        tg(f"🚨 Stop on {leg.symbol} could not be executed - retrying next loop.")
+            time.sleep(POLL_SECS)
+
+        if not self.halted:
+            rem = [l for l in self.legs if l.active]
+            if rem:
+                ltp = self.broker.ltp(EXCH, [l.token for l in rem])
+                self.close_all(ltp, "TIME_EXIT")
+        self.flush_sheet(force=True)
+        self.verify_flat()
+
+    def _tighten_survivor(self, leg: Leg):
+        """After a stop that was closed by close_leg (gap-through chase): same survivor rule as _on_stop."""
+        for other in [l for l in self.legs if l.active and l.session == leg.session and l.side == "SELL"]:
+            new_sl = round(other.entry_px * SL_COST_BUFFER, 1)
+            if new_sl < other.sl_px:
+                other.sl_px, other.sl_moved_to_cost = new_sl, True
+                self.move_exchange_sl(other)
+                self.save_state()
+                tg(f"🛡️ {other.symbol} stop tightened to cost + 10% (₹{other.sl_px:.2f})")
+
+    # ---------------- shared-account checks
+    def _mine(self) -> Dict[str, int]:
+        out: Dict[str, int] = {}
+        for l in self.legs:
+            if l.active:
+                out[l.token] = out.get(l.token, 0) + (-l.qty if l.side == "SELL" else l.qty)
+        return out
+
+    def reconcile_positions(self):
+        if PAPER_MODE or not any(l.active for l in self.legs):
+            return
+        net = self.broker.positions(EXCH)
+        if net is None:
+            tg("⚠️ Could not read AngelOne positions for the restart check.")
+            return
+        others = ab.others_expected(self.today, EXCH, ME, STATE_DIR)
+        for tok, own in self._mine().items():
+            legs = [l for l in self.legs if l.active and l.token == tok]
+            have = net.get(tok, 0) - others.get(tok, 0)
+            if have == own:
+                continue
+            if have == 0:
+                for leg in legs:
+                    if leg.sl_order_id:
+                        o = self.broker.order_info(leg.sl_order_id, fresh=True)
+                        if self.broker.status_of(o) == "complete":
+                            leg.sl_order_id = ""
+                            self._book_exit(leg, self.broker.avg_of(o) or leg.sl_px, "SL_HIT_EXCHANGE (while offline)")
+                            continue
+                    px = self.broker.ltp(EXCH, [leg.token]).get(leg.token, leg.entry_px)
+                    tg(f"⚠️ {leg.symbol} is flat at AngelOne (after the other bots' {others.get(tok, 0)}); "
+                       f"marking closed at LTP ₹{px:.2f} (check fills).")
+                    self._book_exit(leg, px, "FLAT_AT_BROKER")
+            else:
+                tg(f"⚠️ {legs[0].symbol}: AngelOne net {net.get(tok, 0)}, other bots {others.get(tok, 0)}, "
+                   f"so this bot has {have} but expected {own}. Please check manually.")
+
+    def verify_flat(self):
+        if PAPER_MODE or not self.legs:
+            return
+        time.sleep(2)
+        net = self.broker.positions(EXCH)
+        if net is None:
+            tg("⚠️ Could not read AngelOne positions after the exit. Check them in the app.")
+            return
+        others = ab.others_expected(self.today, EXCH, ME, STATE_DIR)
+        mine = self._mine()
+        bad = [f"{l.symbol} (AngelOne {net.get(l.token, 0)}, other bots {others.get(l.token, 0)})"
+               for l in {x.token: x for x in self.legs}.values()
+               if net.get(l.token, 0) - others.get(l.token, 0) != mine.get(l.token, 0)]
+        if bad:
+            tg(f"🚨 After the exit this bot's share is not flat: {', '.join(bad)}. CHECK ANGELONE MANUALLY.")
+        else:
+            log("✅ Verified: this bot's share of every strike is flat at AngelOne.")
+
+    # ---------------- sheet
+    def _sheet(self):
+        if self._ws is None:
+            sh = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2)
+            try:
+                self._ws = sh.worksheet(SHEET_TAB)
+            except Exception:
+                self._ws = sh.add_worksheet(title=SHEET_TAB, rows="2000", cols="12")
+                self._ws.append_row(["Date", "Index", "Session", "Leg", "Side", "Symbol", "Qty", "Entry", "Exit",
+                                     "Reason", "Leg_PnL", "Paper"])
+        return self._ws
+
+    def _row(self, l: Leg) -> list:
+        return [str(self.today), INDEX, l.session, l.opt_type + (" hedge" if l.is_hedge else ""),
+                l.side, l.symbol, l.qty, l.entry_px, l.exit_px, l.exit_reason,
+                round(l.pnl(l.exit_px), 2) if not l.active else "", PAPER_MODE]
+
+    def flush_sheet(self, force: bool = False, include_open: bool = False):
+        if not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
+            return
+        todo = [l for l in self.legs if not l.sheet_logged and (include_open or not l.active)]
+        if not todo or (not force and time.time() < self._sheet_retry_at):
+            return
+        try:
+            self._sheet().append_rows([self._row(l) for l in todo])
+            for l in todo:
+                l.sheet_logged = True
+            self.save_state()
+        except Exception as e:
+            self._ws = None
+            self._sheet_retry_at = time.time() + 60
+            print(f"⚠️ Sheet logging failed (will retry): {e}")
+
+    def log_sheet(self):
+        self.flush_sheet(force=True, include_open=True)
+
+    # ---------------- main flow
+    def _in_window(self, first, last) -> bool:
+        return at_ist(self.today, *first) <= now_ist() <= at_ist(self.today, *last)
+
+    def run(self):
+        if self.today.weekday() >= 5:
+            return print("Weekend - nothing to trade.")
+        self.load_state()
+        if self.phase == "done":
+            self.log_sheet()
+            return print("Today's sessions are already complete.")
+        if is_holiday(self.today):
+            self.phase, self.info["decision"] = "done", "SKIP: holiday"
+            self.save_state()
+            return tg(f"📅 {P['calendar']} holiday. Sleeping.")
+        self.broker.login()
+        self.load_master()
+        tg(f"🚀 LEMONN DUAL-SESSION v3 on AngelOne | {INDEX} | {NUM_LOTS} lots x {self.lot_size} | "
+           f"hedge {'ON ' + str(HEDGE_WIDTH_PTS) + 'pts' if HEDGE_ENABLED else 'OFF'} | "
+           f"exch SL {'ON' if USE_EXCHANGE_SL and not PAPER_MODE else 'OFF'}")
+        self.reconcile_positions()
+
+        if self.phase == "init":
+            wait_until(at_ist(self.today, 9, 15))
+            if self.gap_too_big():
+                self.info["decision"] = "SKIP: gap"
+                self.phase = "done"; self.save_state()
+                return tg(f"🏁 DAY COMPLETE | gap filter, no trade")
+            if not self.orb_too_wide():
+                wait_until(at_ist(self.today, *M_ENTRY))
+                if self._in_window(M_ENTRY, M_ENTRY_LAST):
+                    spot = self.get_spot()
+                    if spot > 0:
+                        ce_k, pe_k = self.select_strikes(spot, "MORNING_OTM2")
+                        if self.deploy_session("MORNING_OTM2", ce_k, pe_k):
+                            self.phase = "morning_open"; self.save_state()
+                    else:
+                        tg("⚠️ No spot price for the morning session.")
+                else:
+                    tg("⏰ Started after the 09:50-10:00 entry window - morning session skipped.")
+            else:
+                self.info["decision"] = "SKIP morning: ORB"
+            if self.phase == "init":
+                self.phase = "morning_done"; self.save_state()
+
+        if self.phase == "morning_open":
+            self.monitor_until(at_ist(self.today, *M_EXIT))
+            self.phase = "done" if self.halted else "morning_done"
+            self.save_state()
+
+        if self.phase == "morning_done":
+            m_sl = sum(1 for l in self.legs if l.session == "MORNING_OTM2" and l.side == "SELL"
+                       and l.exit_reason.startswith(("50%_SL", "COST_SL", "SL_HIT")))
+            if m_sl >= 2 or self.realized_pnl <= MORNING_MAX_LOSS_CB:
+                tg(f"🛑 Chop breaker: {m_sl} morning stops, realised ₹{self.realized_pnl:,.0f}. Afternoon skipped.")
+                self.phase = "done"; self.save_state()
+            else:
+                wait_until(at_ist(self.today, *A_ENTRY))
+                if self._in_window(A_ENTRY, A_ENTRY_LAST):
+                    spot = self.get_spot()
+                    if spot > 0:
+                        k, _ = self.select_strikes(spot, "AFTERNOON_ATM")
+                        if self.deploy_session("AFTERNOON_ATM", k, k):
+                            self.phase = "afternoon_open"; self.save_state()
+                    else:
+                        tg("⚠️ No spot price for the afternoon session.")
+                else:
+                    tg(f"⏰ Past the {A_ENTRY[0]}:{A_ENTRY[1]:02d}-{A_ENTRY_LAST[0]}:{A_ENTRY_LAST[1]:02d} "
+                       f"entry window - afternoon session skipped.")
+                if self.phase == "morning_done":
+                    self.phase = "done"; self.save_state()
+
+        if self.phase == "afternoon_open":
+            self.monitor_until(at_ist(self.today, *A_EXIT))
+            self.phase = "done"; self.save_state()
+
+        self.log_sheet()
+        tg(f"🏁 DAY COMPLETE | Realised P&L (before charges): ₹{self.realized_pnl:,.0f}")
+
+
+def check():
+    """Read-only: today's index feeds from AngelOne. No orders."""
+    bot = LemonnDualAngelBot()
+    bot.broker.login()
+    bot.load_master()
+    print(f"{INDEX}: expiry {bot.expiry}, lot {bot.lot_size}, {len(bot.options)} strikes")
+    print("Spot:", bot.get_spot())
+    print("OHLC:", bot.spot_ohlc())
+    spot = bot.get_spot()
+    if spot:
+        ce_k, pe_k = bot.select_strikes(spot, "MORNING_OTM2")
+        print("Morning strikes now:", ce_k, pe_k)
+        ce, pe = bot.find_contract(ce_k, "CE"), bot.find_contract(pe_k, "PE")
+        if ce and pe:
+            q = NUM_LOTS * bot.lot_size
+            print("Margin:", bot.broker.margin([(EXCH, ce["token"], q, "SELL"), (EXCH, pe["token"], q, "SELL")]))
+    print("Funds free:", bot.broker.funds())
+    print("Mode:", "PAPER" if PAPER_MODE else "LIVE")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "check":
+        sys.exit(check())
+    bot = None
+    try:
+        bot = LemonnDualAngelBot()
+        bot.run()
+    except Exception as e:
+        open_legs = [l.symbol for l in (bot.legs if bot else []) if l.active]
+        tg(f"🚨 v3 (AngelOne) BOT CRASH 🚨\n{e}\nOpen legs: {open_legs or 'none'}. "
+           f"Exchange stops (if live) stay in place; the watchdog restarts the bot within 10 min.")
+        sys.exit(1)

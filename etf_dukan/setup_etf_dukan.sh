@@ -12,7 +12,8 @@
 #   ekd-api-key      secrets.EKD_API_KEY    optional separate SmartAPI app key; else the shared API_KEY is used
 #   bot-settings     written by the "Bot settings (paper/live, lots)" workflow (.github/workflows/bot-settings.yml):
 #                    paper/live and lots for every bot, KEY=number lines. It wins over the values above and over
-#                    the defaults startup.sh writes into config.env (PAPER_MODE, NUM_LOTS, DHAN_PAPER_MODE, ...).
+#                    the defaults startup.sh writes into config.env (PAPER_MODE, NUM_LOTS, DHAN_PAPER_MODE, ...,
+#                    AO_V3_* / AO_V4_* for the Lemonn bots on AngelOne; missing = paper, 5 lots).
 # AngelOne login, Telegram and the Google service account are the ones startup.sh already writes
 # (/etc/trade-config/config.env and <trading-bot>/service_account.json).
 set -u
@@ -34,7 +35,8 @@ CONF=/etc/trade-config/config.env
 if [ -z "${BOT_SETTINGS}" ]; then
     echo "None saved yet: startup.sh defaults stay."
 elif [ -f "${CONF}" ]; then
-    for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS; do
+    for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS \
+               AO_V3_PAPER_MODE AO_V3_NUM_LOTS AO_V4_PAPER_MODE AO_V4_NUM_LOTS; do
         VAL=$(setting "${KEY}")
         [ -n "${VAL}" ] || continue
         # Replace the line in place (some bots read config.env themselves and keep the FIRST value).
@@ -46,6 +48,15 @@ elif [ -f "${CONF}" ]; then
         echo "  ${KEY}=${VAL}"
     done
     chmod 644 "${CONF}"
+fi
+
+# Optional separate SmartAPI app key for the Lemonn v3/v4 AngelOne bots (GitHub secret LEMONN_AO_API_KEY, pushed
+# by the Deploy to VM workflow). Gives them their own request allowance, apart from the live Adaptive Strangle.
+LEMONN_AO_KEY=$(meta lemonn-ao-api-key)
+if [ -n "${LEMONN_AO_KEY}" ] && [ -f "${CONF}" ]; then
+    sed -i '/^LEMONN_AO_API_KEY=/d' "${CONF}"
+    echo "LEMONN_AO_API_KEY=${LEMONN_AO_KEY}" >> "${CONF}"
+    echo "  LEMONN_AO_API_KEY set (separate SmartAPI app for the Lemonn AngelOne bots)"
 fi
 
 echo "=== ETF ki Dukan bot: setup ==="
