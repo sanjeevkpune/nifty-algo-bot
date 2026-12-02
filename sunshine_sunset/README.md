@@ -36,8 +36,14 @@ so the live Adaptive Strangle's session is left alone.
   shows it. The straddle is sold only after both hedges are confirmed (checked again just before selling).
 * Before the hedges, AngelOne's margin for the whole planned position is compared with the available funds
   (`rmsLimit`); below 105% of it, the session is skipped and nothing is sent.
-* Exits (stop loss, time, trailing stop) buy back the short legs first, then sell the hedges. Every exit order is
-  sized from the smaller of what the bot holds and what AngelOne's position book shows, so nothing doubles. If an
+* Exits (stop loss, time, trailing stop) buy back the short legs first, then sell the hedges. The bot closes only
+  **its own** quantity (from its own fills), never "the symbol to zero", and cancels only its own pending orders:
+  other bots on the same AngelOne account (Adaptive Strangle, Lemonn v3/v4 on AngelOne) may hold the same strike.
+  Its share of AngelOne's net position = net minus what the other bots' state files say they hold
+  (`run_lock_<date>_live.json`, `state/lemonn_ao_v3|v4_<date>.json`); that share is used for the hedge
+  confirmation, restarts and the end-of-day flat check.
+* It never trades a strike the live Adaptive Strangle holds (that bot's exit flattens a symbol to zero): such a
+  hedge strike is passed over, and if the ATM strike is held the session is skipped. If an
   exit cannot be completed the bot keeps retrying and sends a 🚨 Telegram alert to close it by hand.
 * After a restart, a leg whose order was in flight is checked against AngelOne's positions. At the end of the day
   every symbol traded is checked flat; if not, a 🚨 alert is sent.

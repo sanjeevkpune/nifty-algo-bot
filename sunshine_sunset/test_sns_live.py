@@ -9,7 +9,8 @@ import sys
 import tempfile
 
 TMP = tempfile.mkdtemp()
-os.environ.update(SNS_STATE_DIR=TMP, GSHEET_ID_V2="", SNS_GSHEET_ID="", SNS_LOTS="5", SNS_POLL_SECS="3",
+OTH = tempfile.mkdtemp()
+os.environ.update(SNS_STATE_DIR=TMP, SNS_OTHERS_DIR=OTH, GSHEET_ID_V2="", SNS_GSHEET_ID="", SNS_LOTS="5", SNS_POLL_SECS="3",
                   SNS_PAPER_MODE="0")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sns_paper as P  # noqa: E402
@@ -191,6 +192,34 @@ P.run(today=mon, broker=br, sheet=None, contracts_loader=lambda i, d: contracts(
 am = P.Day(mon, br, None).load()["sessions"]["AM"]
 check(am["legs"]["SCE"]["reason"] == "SL 50%" and am["legs"]["SCE"]["exit_at"] < "09:41", "live SL bought back the CE at 09:40")
 check(am["legs"]["SPE"]["reason"] == "TIME EXIT" and all(v == 0 for v in br.smart.pos.values()), "rest closed at 10:16, flat")
+
+# another bot (live Lemonn v4 on AngelOne) is short the same ATM CE: S&S closes only its own 325
+import json as _json  # noqa: E402
+wed = dt.date(2026, 12, 9)
+os.makedirs(os.path.join(OTH, "state"), exist_ok=True)
+other_tok = "CE85000"
+with open(os.path.join(OTH, "state", f"lemonn_ao_v4_{wed:%Y%m%d}.json"), "w") as f:
+    _json.dump({"paper": False, "exch": "BFO", "legs": [{"token": other_tok, "side": "SELL", "qty": 100, "active": True}]}, f)
+clock = Clock(P.at(wed, "09:05"))
+P.now_ist, P.sleep = clock.now, clock.sleep
+br = P.Broker()
+br.smart = FakeSmart(clock, 85000)
+br.smart.pos["SENSEX09DEC2685000CE"] = -100              # the other bot's short, already at AngelOne
+SENT.clear()
+P.run(today=wed, broker=br, sheet=None, contracts_loader=lambda i, d: contracts(i, wed, 85000, 100, 20))
+st = P.Day(wed, br, None).load()
+check(st["sessions"]["AM"]["legs"]["SCE"]["symbol"] == "SENSEX09DEC2685000CE", "S&S also short the shared ATM CE")
+check(br.smart.pos["SENSEX09DEC2685000CE"] == -100, "after S&S exits, the other bot's -100 is untouched")
+check(not any("NOT FLAT" in m for m in SENT), "no false 'not flat' alarm with another bot in the same strike")
+
+# the live Adaptive Strangle holds the ATM strike -> S&S does not trade it (NFO)
+tue6 = dt.date(2027, 1, 5)
+with open(os.path.join(OTH, f"run_lock_{tue6}_live.json"), "w") as f:
+    _json.dump({"paper": False, "legs": [{"token": "PE26000", "side": "SELL", "qty": 260, "active": True}]}, f)
+st, sm = live_day(tue6, "NIFTY", 26000, 50, 65)
+am = st["sessions"]["AM"]
+check(am["status"] == "SKIPPED" and "Adaptive Strangle" in am["note"], "ATM held by the live Strangle -> session skipped")
+check(all(v == 0 for v in sm.pos.values()), "hedges sold back, flat")
 
 print("\nALL PASSED" if not check.failed else "\nSOME TESTS FAILED")
 sys.exit(1 if check.failed else 0)

@@ -257,6 +257,50 @@ def plan_day(today, contracts_loader=load_contracts):
     return index, nearest.isoformat(), dte, [r for r in rows if r["expiry"] == exps[0]], "trade"
 
 
+# ------------------------------------------------------------------ other bots on the same AngelOne account
+OTHERS_DIR = env("SNS_OTHERS_DIR", REPO)     # where the other bots keep run_lock_*.json and state/
+def _read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def others_expected(today, exch):
+    """{token: net qty} the OTHER bots on this AngelOne account say they hold now (live legs only), from
+    their state files: run_lock_<date>_live.json (Adaptive Strangle, NFO) and state/lemonn_ao_v3|v4_<date>.json
+    (Lemonn v3/v4 on AngelOne, when live). AngelOne's net position minus this is Sunshine & Sunset's share."""
+    out = {}
+
+    def add(tok, side, qty):
+        out[str(tok)] = out.get(str(tok), 0) + (-int(qty or 0) if str(side).upper() == "SELL" else int(qty or 0))
+
+    if exch == "NFO":
+        st = _read_json(os.path.join(OTHERS_DIR, f"run_lock_{today}_live.json"))
+        if st and not st.get("paper", False):
+            for d in st.get("legs") or []:
+                if d.get("active"):
+                    add(d.get("token"), d.get("side"), d.get("qty"))
+    for name in ("lemonn_ao_v3", "lemonn_ao_v4"):
+        st = _read_json(os.path.join(OTHERS_DIR, "state", f"{name}_{today:%Y%m%d}.json"))
+        if not st or st.get("paper", True) or st.get("exch", "NFO") != exch:
+            continue
+        for d in st.get("legs") or []:
+            if d.get("active"):
+                add(d.get("token"), d.get("side"), d.get("qty"))
+    return {k: v for k, v in out.items() if v}
+
+
+def strangle_tokens(today):
+    """Tokens of the live Adaptive Strangle's open legs. Its exit flattens a symbol to zero, so this bot
+    never trades a strike it holds."""
+    st = _read_json(os.path.join(OTHERS_DIR, f"run_lock_{today}_live.json"))
+    if not st or st.get("paper", False):
+        return set()
+    return {str(d.get("token")) for d in st.get("legs") or [] if d.get("active")}
+
+
 # ------------------------------------------------------------------ AngelOne (data + margin only)
 class Broker:
     def __init__(self):
@@ -436,8 +480,9 @@ class Broker:
         if book is None:
             return False
         ok = True
+        mine = getattr(self, "my_orders", set())
         for o in book:
-            if o.get("tradingsymbol") == symbol and self.status_of(o) not in TERMINAL:
+            if o.get("tradingsymbol") == symbol and str(o.get("orderid")) in mine and self.status_of(o) not in TERMINAL:
                 ok = self.cancel_confirm(o.get("orderid")) is not None and ok
         return ok
 
@@ -458,6 +503,7 @@ class Broker:
     def trade(self, exch, symbol, token, side, qty, attempts=5):
         """Send marketable LIMIT orders until `qty` is filled. Returns (avg_price, filled_qty, problem)."""
         filled, value, problem = 0, 0.0, ""
+        self.my_orders = getattr(self, "my_orders", set())
         for attempt in range(attempts):
             rem = qty - filled
             if rem <= 0:
@@ -473,6 +519,7 @@ class Broker:
                 problem = "order not accepted"
                 sleep(1)
                 continue
+            self.my_orders.add(str(oid))
             log(f"LIVE {side} {rem} {symbol} LIMIT {px} -> order {oid}")
             info = self.wait_terminal(oid, ORDER_WAIT_SECS)
             if self.status_of(info) not in TERMINAL:
@@ -493,35 +540,34 @@ class Broker:
                     break
         return (round(value / filled, 2) if filled else None), filled, problem
 
-    def flatten(self, exch, symbol, token, held_qty, held_side):
-        """Close the bot's own position in `symbol` (held_qty, held_side). Every order is sized from the
-        smaller of what the bot still holds and what AngelOne's position book shows, so nothing doubles.
-        Returns (ok, avg_exit_price, problem)."""
+    def flatten(self, exch, symbol, token, held_qty, held_side, own_open=None):
+        """Close exactly the bot's OWN quantity in `symbol` (held_qty, held_side), never "flatten the symbol
+        to zero": another bot on the account may hold the same strike. Order sizes come from the bot's own
+        fills (order book), and only this bot's pending orders on the symbol are cancelled first.
+        own_open(): optional callback giving this bot's share of AngelOne's net position (None if unreadable),
+        used to stop early if the position is already gone. Returns (ok, avg_exit_price, problem)."""
         close_side = "SELL" if held_side == "BUY" else "BUY"
         closed, value, problem = 0, 0.0, ""
         for attempt in range(6):
-            if not self.cancel_pending(symbol):
-                problem = "an earlier order could not be cancelled"
-                sleep(2)
-                continue
-            n = self.net_qty(exch, symbol)
-            if n is None:
-                problem = "AngelOne positions unreadable"
-                sleep(2)
-                continue
-            broker_open = n if held_side == "BUY" else -n          # >0 while the bot's position is still there
-            rem = min(held_qty - closed, max(broker_open, 0))
+            rem = held_qty - closed
             if rem <= 0:
-                return True, (round(value / closed, 2) if closed else None), ""
+                break
+            if own_open is not None:
+                mine = own_open()
+                if mine is not None and mine <= 0:
+                    log(f"{symbol}: this bot's share is already flat at AngelOne; no order sent")
+                    break
+                if mine is not None:
+                    rem = min(rem, mine)
             px, f, problem = self.trade(exch, symbol, token, close_side, rem, attempts=1 + attempt // 2)
             if f:
                 closed += f
                 value += f * px
-                sleep(1.5)                                          # let the position book catch up
-        n = self.net_qty(exch, symbol)
-        if n is not None and (n if held_side == "BUY" else -n) <= 0:
-            return True, (round(value / closed, 2) if closed else None), ""
-        return False, (round(value / closed, 2) if closed else None), problem or "position still open"
+                sleep(1.5)
+            elif problem.startswith("order") and "could not be cancelled" in problem:
+                sleep(3)
+        ok = closed >= held_qty or (own_open is not None and (own_open() or 0) <= 0)
+        return ok, (round(value / closed, 2) if closed else None), ("" if ok else problem or "position still open")
 
 
 # ------------------------------------------------------------------ money
@@ -781,8 +827,9 @@ class Day:
         ks = self.strikes()
         i = ks.index(atm)
         side = ks[i + 1:i + 1 + HEDGE_SCAN_STRIKES] if opt == "CE" else list(reversed(ks[max(0, i - HEDGE_SCAN_STRIKES):i]))
+        busy = strangle_tokens(self.today) if not PAPER else set()
         cands = [self.contract(k, opt) for k in side]
-        cands = [c for c in cands if c]
+        cands = [c for c in cands if c and c["token"] not in busy]
         if not cands:
             return None, "no OTM contracts"
         q = {}
@@ -805,6 +852,15 @@ class Day:
                 "qty": self.st["qty"], "entry": None, "entry_at": None, "exit": None, "exit_at": None, "reason": None,
                 "last": None, "sl": None}
 
+    def own_net(self, leg):
+        """This bot's share of AngelOne's net position in the leg's symbol, signed in the leg's direction
+        (AngelOne net minus what the other bots' state files say they hold). None if unreadable."""
+        n = self.broker.net_qty(self.st["exch"], leg["symbol"])
+        if n is None:
+            return None
+        n -= others_expected(self.today, self.st["exch"]).get(str(leg["token"]), 0)
+        return n if leg["side"] == "BUY" else -n
+
     def open_leg(self, leg):
         """Paper: fill at the quote. Live: orders until the full qty is filled and AngelOne shows the
         position. Returns True when the leg is fully open (entry set)."""
@@ -816,8 +872,8 @@ class Day:
         leg["pending"] = True
         self.save()
         px, f, problem = self.broker.trade(self.st["exch"], leg["symbol"], leg["token"], leg["side"], leg["qty"])
-        n = self.broker.net_qty(self.st["exch"], leg["symbol"]) if f else 0
-        shown = n is not None and (n if leg["side"] == "BUY" else -n) >= leg["qty"]
+        mine = self.own_net(leg) if f else 0
+        shown = mine is not None and mine >= leg["qty"]
         if f >= leg["qty"] and shown:
             leg.update(entry=px, last=px, entry_at=now_ist().strftime("%H:%M:%S"), pending=False)
             self.save()
@@ -838,7 +894,8 @@ class Day:
         if PAPER:
             px = px or self.fill(leg["token"], side, fallback=leg.get("last") or leg["entry"])
         else:
-            ok, avg, problem = self.broker.flatten(self.st["exch"], leg["symbol"], leg["token"], leg["qty"], leg["side"])
+            ok, avg, problem = self.broker.flatten(self.st["exch"], leg["symbol"], leg["token"], leg["qty"], leg["side"],
+                                                   own_open=lambda: self.own_net(leg))
             if not ok:
                 log(f"EXIT FAILED {leg['symbol']}: {problem}")
                 tg(f"🚨 {TAG}: could not close {leg['symbol']} ({problem}). The bot keeps trying; "
@@ -900,10 +957,10 @@ class Day:
             return False
         if PAPER:
             return True
-        for r in ("HCE", "HPE"):                  # live: AngelOne must still show both hedges
-            n = self.broker.net_qty(self.st["exch"], L[r]["symbol"])
-            if n is None or n < L[r]["qty"]:
-                log(f"hedge {L[r]['symbol']} not confirmed in AngelOne positions (net {n})")
+        for r in ("HCE", "HPE"):                  # live: AngelOne must still show both hedges (this bot's share)
+            mine = self.own_net(L[r])
+            if mine is None or mine < L[r]["qty"]:
+                log(f"hedge {L[r]['symbol']} not confirmed in AngelOne positions (this bot's share {mine})")
                 return False
         return True
 
@@ -937,6 +994,10 @@ class Day:
         if not (ce and pe):
             self.unwind(s, "ATM contract missing")
             return self.skip(name, s, f"ATM {atm:g} contracts missing")
+        busy = strangle_tokens(self.today) if not PAPER else set()
+        if ce["token"] in busy or pe["token"] in busy:
+            self.unwind(s, "strike held by the Adaptive Strangle")
+            return self.skip(name, s, f"ATM {atm:g} is held by the live Adaptive Strangle: not traded")
         for role, c in (("SCE", ce), ("SPE", pe)):
             leg = self.new_leg(c, "SELL")
             s["legs"][role] = leg
@@ -1161,8 +1222,7 @@ class Day:
         for name, s in self.st["sessions"].items():
             for role, leg in list(s.get("legs", {}).items()):
                 if leg.get("pending") and leg.get("entry") is None:
-                    n = self.broker.net_qty(self.st["exch"], leg["symbol"])
-                    held = (n if leg["side"] == "BUY" else -n) if n is not None else None
+                    held = self.own_net(leg)
                     if held and held > 0:
                         px = self.broker.ltp({self.st["exch"]: [leg["token"]]}).get(leg["token"])
                         leg.update(entry=px, last=px, qty=held, pending=False, partial=held < self.st["qty"],
@@ -1180,11 +1240,14 @@ class Day:
         bad = []
         for s in self.st["sessions"].values():
             for leg in s.get("legs", {}).values():
-                n = self.broker.net_qty(self.st["exch"], leg["symbol"])
-                if n is None or n != 0:
-                    bad.append(f"{leg['symbol']} (net {n})")
+                if leg.get("entry") is None:
+                    continue
+                mine = self.own_net(leg)
+                if mine is None or mine != 0:
+                    bad.append(f"{leg['symbol']} (this bot's share {mine})")
         if bad:
-            tg(f"🚨 {TAG}: NOT FLAT at the end of the day: {', '.join(sorted(set(bad)))}. CLOSE MANUALLY IN ANGELONE.")
+            tg(f"🚨 {TAG}: NOT FLAT at the end of the day: {', '.join(sorted(set(bad)))} (after taking out what the "
+               "other bots hold). CHECK ANGELONE AND CLOSE MANUALLY if it is this bot's.")
         return not bad
 
     def end_day(self):
