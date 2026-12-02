@@ -4,13 +4,14 @@ One password-protected page for every bot in this repo, served by the trading VM
 
 | Tab | Reads |
 |---|---|
-| Overview | running P&L of all four bots |
+| Overview | running P&L of every bot, the trading-day timeline, and every NSE holiday and key event day (`etf_dukan/nse_holidays.txt`, `market_events.txt`) |
 | ETF ki Dukan | tracker sheet (`EKD_GSHEET_ID`): Capital, Holdings, Sold, Bot Log |
 | Lemonn v4 straddle | V2 sheet (`GSHEET_ID_V2`): `Lemonn_v4_Daily` |
 | Lemonn v3 dual session | V2 sheet: `Lemonn_Dual_v3`, `Lemonn_Log` |
 | Adaptive strangle | V2 sheet: `Sheet1` |
 | Hilega-Milega alerts | V2 sheet: `HM_Trades`, `HM_Signals`, `HM_Weekly` (written by the weekly GitHub workflow; every signal, no cap) |
 | Backtests | V2 sheet: `Strategy Rules`, `Strategy Backtests 5L`, `Strategy Monthly 5L` (every option-selling strategy on one basis: 5 lots, ₹12L), then `Tradetron Backtests`, `Tradetron v4 Monthly`, `ETF Backtest` |
+| Backtest comparison | the same `Strategy ...` tabs, side by side: return per year bars, a ranking table (incl. return ÷ drawdown, winning months), every strategy's running total on one chart, P&L by year, and the ETF backtest on its own basis |
 
 Each strategy tab opens with a **Playbook** panel: key facts, the day's timeline, and cards for what it trades,
 entry, averaging/rolls, target, exit, stop loss, filters and sizing. The Overview has a table of every strategy's

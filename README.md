@@ -1,11 +1,189 @@
 # nifty-algo-bot
 
-Trading bots for NIFTY / SENSEX options on AngelOne (the old Dhan copies of Lemonn v3/v4 are kept but not scheduled) and the ETF ki Dukan delivery strategy (AngelOne).
-They run on one Google Cloud VM that is started and stopped by a **GCP instance schedule**
-(Compute Engine → Instance schedules). Every boot pulls `main`, so merged code goes live on the next start.
+Automated trading for one person's AngelOne account: intraday NIFTY / SENSEX option-selling bots, one positional
+NIFTY credit spread, the **ETF ki Dukan** delivery strategy and the **Hilega-Milega** swing strategy. Everything runs
+on one Google Cloud VM, on **AngelOne SmartAPI only** (the old Dhan copies are retired), and reports to Telegram,
+a Google Sheet and a password-protected dashboard.
 
 > This repository is **public**. Never commit credentials. All secrets live in GitHub Secrets and reach
 > the VM through GCP instance metadata (see below). The root `.gitignore` blocks the usual runtime files.
+
+**New here? Read in this order:** [How the system works](#how-the-system-works) →
+[The strategies](#the-strategies) → [A trading day](#what-runs-mon-to-fri-ist) → [Testing](#testing) →
+[How a deploy works](#how-a-deploy-works).
+
+## How the system works
+
+```
+ GitHub (main)                         Google Cloud VM  (on 08:15 - 16:00 IST, Mon-Fri, GCP instance schedule)
+ ─────────────                         ───────────────────────────────────────────────────────────────────────
+ merge PR ──► next boot: startup.sh ──► git reset --hard origin/main ─► /etc/trade-config/config.env (secrets
+                                        from VM metadata) ─► crontab (startup.sh + setup_vm_extras.sh
+                                        + etf_dukan/setup_etf_dukan.sh) ─► dashboard service (port 8080)
+
+ cron (IST) ──► 09:00 market_calendar_sync.py     holidays + key event days → sheet tab "Market Calendar"
+               09:05 ao_session.py login          ONE AngelOne session, reused by every bot (state/ao_session.json)
+               09:08 ... 15:08 option bots        each: holiday / key-event check → filters → orders → stops → exit
+               10:15 ... 15:15 hourly_pnl.py      one Telegram with every strategy's P&L (paper and live)
+               14:45 ETF ki Dukan                 3:00 pm sell, 3:10 pm buys (delivery)
+               09:25 / 15:30 Hilega-Milega paper  weekly-signal swing book (AngelOne prices, no orders)
+               15:45 daily_summary.py             one Telegram with the day of every bot + tomorrow's warnings
+               15:45 ao_session.py logout
+
+ every bot ──► Telegram (notify.py: routine silent, problems ring)   ──► Google Sheet V2 (one tab per bot)
+           ──► state/*.json (crash-safe; restarts resume)            ──► dashboard reads the sheet + repo files
+ GitHub Actions ──► Bot settings (paper/live, lots) · Deploy to VM · ETF check / list sync · Hilega-Milega weekly alerts
+```
+
+Key ideas, in one place:
+
+* **Everything is on AngelOne.** One SmartAPI session is made at 09:05 by `ao_session.py` and shared by every bot,
+  so no bot logs another out. Bots only close the quantity they opened (several bots share one account).
+* **Paper first.** Every bot except the Adaptive Strangle starts in paper mode (real prices, simulated fills,
+  same Telegram and sheet rows). Live and lots are switched only with the **Bot settings** workflow and a typed `LIVE`.
+* **No trade on NSE holidays and key event days.** `etf_dukan/nse_holidays.txt` lists NSE holidays (nothing trades);
+  `market_events.txt` lists key event days (RBI rate decision, Union Budget, election results, US Fed decision): the
+  intraday option bots do not trade, each sends one Telegram note, and the 15:45 summary warns the evening before.
+  ETF ki Dukan and Hilega-Milega are positional and carry on. `SKIP_EVENT_DAYS=0` in config.env turns the event skip off.
+  Both lists are shown on the dashboard Overview and copied to the sheet tab **Market Calendar** every morning.
+  Add new dates to the two files (one line each) as soon as they are announced.
+* **Messages you get on Telegram:** every order (with the **margin needed** from AngelOne's margin calculator and the
+  funds free), every stop / exit, an **hourly P&L** of all open trades (10:15-15:15), and the **15:45 daily summary**.
+* **Crash-safe.** Each bot saves its state after every change and a watchdog cron line restarts it; on restart it
+  reconciles with AngelOne's positions and resumes (or squares off orphaned legs).
+* **Exits before AngelOne's 15:10 auto square-off,** 3 minutes apart: Adaptive 15:00, Lemonn v3 15:03, Lemonn v4 15:06,
+  Sunshine & Sunset 15:08.
+
+## The strategies
+
+All option backtests are on one basis: **5 lots, ₹12 lakh, Tradetron 1-minute option data, net of taxes, 0.05%
+slippage and ₹20/order + GST.** "% / yr" = average month × 12 on ₹12 lakh. Full reports, monthly P&L and a
+side-by-side ranking are on the dashboard (**Backtests** and **Backtest comparison** tabs). Past results are not a
+promise of future returns.
+
+| Strategy | Instrument | Holding | Status | File | Backtest (window) | % / yr | Worst DD | Losing months |
+|---|---|---|---|---|---|---|---|---|
+| Adaptive Strangle (V4.4) | NIFTY next-week options | Intraday | **LIVE, 4 lots** | `adaptive_strangle_v2.py` | ₹3.91L (Oct 23 - Oct 26) | 10.6% | −₹28k | 11 / 37 |
+| Lemonn v4 sideways straddle | NIFTY weekly, 0-3 days to expiry | Intraday | Paper | `lemonn_nifty_sideways_v4_angelone.py` | ₹10.99L (Oct 21 - Oct 26) | 18.0% | −₹1.36L | 17 / 61 |
+| Lemonn v3 dual-session | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu | Intraday, 2 sessions | Paper | `lemonn_dual_session_v3_angelone.py` | ₹9.04L (Aug 23 - Oct 26) | 23.2% | −₹53k | 6 / 39 |
+| Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Paper | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
+| MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Paper (being added in `macd_ha/`) | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
+| ETF ki Dukan | 47 ETFs + 30 NIFTY 50 stocks, delivery | Positional | Paper (₹40L plan) | `etf_dukan/etf_dukan_bot.py` | ₹40L → ₹80.9L incl. withdrawals (Jan 21 - Nov 26) | 16.1% | −11.7% | — |
+| Hilega-Milega weekly swing | F&O stocks, delivery | Positional (~3 months) | Alerts + paper (₹40L) | `hilega_milega/hm_alerts.py`, `hm_paper.py` | weekly rule, 15 slots (2016 - 2026) | 14.9% CAGR | −26.7% | — |
+
+The ETF and Hilega-Milega numbers come from their own Python backtests (daily closes, delivery charges) and are not
+comparable rupee for rupee with the option strategies. Hilega-Milega's paper book takes every signal at ₹50k per buy,
+so it will differ from the 15-slot backtest.
+
+### Adaptive Strangle (live)
+
+* **What:** short strangle on NIFTY's **next-week** expiry. Each strike is (ATM CE + ATM PE premium) × 1.25 points
+  away from ATM.
+* **When:** every weekday, entry 09:50 (5 min grace), exit **15:00**.
+* **Filters (no trade):** opening gap > 0.6%; 09:15-09:50 range > 140 pts; weekend, NSE holiday, key event day; late
+  start, missing contract or margin shortfall (logged as SKIPPED).
+* **Risk:** hard stop when the total loss reaches 40% of the premium collected. **Roll:** if spot comes within 40 pts of a
+  short strike, that leg is bought back and re-sold 100 pts further out (once per side).
+* **Telegram:** deployed (with margin needed), rolls (with margin), P&L every 90 min, exit. **Sheet:** `Sheet1` of V2.
+* **Tests:** `test_adaptive_exit.py`. Read-only diagnostics: `test_reliability.py`.
+
+### Lemonn v4 sideways straddle (paper)
+
+* **What:** sell the NIFTY ATM CE + ATM PE (nearest weekly expiry) when the market looks sideways.
+* **When:** only 0 to 3 NSE trading days before the weekly expiry (with the Tuesday expiry: Thu, Fri, Mon, Tue). Entry
+  10:00-10:05, time exit **15:06**.
+* **Filters:** opening gap ≤ 0.5%; 09:15-09:59 range ≤ 140 pts; at least 2 of 4 sideways signs (India VIX ≤ previous
+  close +3%, NIFTY future within 0.25% of VWAP, ATM straddle decaying, ADX low); not a holiday or key event day.
+* **Risk:** combined stop when CE + PE is 40% above the entry premium (checked every ~2 s) + backup exchange stop per leg.
+  Margin check before entry (live: skip if funds < margin × 1.10).
+* **Sheet:** `Lemonn_v4_Daily`. **Tests:** `test_lemonn_angelone.py` (simulated full days).
+
+### Lemonn v3 dual-session (paper)
+
+* **What:** NIFTY on Mon/Tue/Fri, SENSEX on Wed/Thu, nearest weekly expiry.
+  Morning 09:50-10:00: premium-matched OTM2 short strangle. Afternoon (NIFTY 14:16-14:30, SENSEX 13:35-13:45):
+  synthetic-future ATM short straddle.
+* **Exits:** morning 14:15 (NIFTY) / 13:30 (SENSEX); afternoon **15:03**.
+* **Filters:** whole day skipped if the index opens > 0.5% from the previous close, or on a holiday / key event day;
+  morning skipped if the 09:15-09:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX); afternoon skipped if both
+  morning legs were stopped or the morning lost ≥ ₹12,000.
+* **Risk:** 50% stop on each short leg (resting SL-limit order at the exchange); once one leg is stopped the other's stop
+  moves to entry +10%; daily hard stop −₹45,000.
+* **Sheet:** `AO_Dual_v3`, `Lemonn_Log`. **Tests:** `test_lemonn_angelone.py`.
+
+### Sunshine & Sunset (paper)
+
+* **What:** Lemonn's hedged ATM straddle, user's "expiry day + day before" version: NIFTY Mon/Tue, SENSEX Wed/Thu, only
+  when the weekly expiry is today or the next trading day.
+* **When:** hedges (≤ ₹5 OTM) 09:21 then ATM straddle 09:22, morning exit 10:16 (NIFTY) / 10:30 (SENSEX); afternoon hedges
+  + straddle 14:27 (NIFTY) / 13:35 (SENSEX), exit **15:08**.
+* **Risk:** 50% stop per short leg (only that leg closes); SENSEX day trailing stop (lock ₹750/lot at ₹2,000/lot profit,
+  +₹10 per further ₹20). Hedges are confirmed filled before the straddle is sold.
+* **Skips:** Fridays, holidays, key event days (one Telegram note). Details: `sunshine_sunset/README.md`.
+* **Sheet:** `SnS_Paper_Trades`, `SnS_Paper_Daily`. **Tests:** `sunshine_sunset/test_sns_paper.py`, `test_sns_live.py`.
+
+### MACD Heikin-Ashi 2h credit spread v2 (paper, being added)
+
+* **What:** NIFTY current-month credit spread, always in a position after the first signal. 2-hour Heikin-Ashi candles,
+  MACD (12,26,9): MACD crosses above signal → put credit spread; below → call credit spread. v2 waits for a candle to close
+  beyond the crossover candle's high / low (whipsaw filter) and targets ₹80-120 credit.
+* **Exit:** reverse on the confirmed opposite signal; roll to next month at 15:15 when ≤ 7 days to expiry. No stop loss
+  (the spread is hedged). On holidays and key event days: no new entry or reversal; an open spread is held.
+* Built in `macd_ha/` (AngelOne, cron every 5 min, `# MACD-HA`); its hourly P&L is read from `state/macd_v2_<date>.json`.
+
+### ETF ki Dukan (paper, ₹40 lakh plan)
+
+* **What:** buy the weakest ETFs / NIFTY 50 stocks by RSI(14), sell into strength. Universe 47 ETFs (incl. GOLDBEES,
+  SILVERBEES) + 30 NIFTY 50 stocks; refreshed every 1 Apr / 1 Oct by liquidity.
+* **Rules:** fixed ₹40k buys (new and averaging), max 30 positions, top 8 ETFs + top 2 stocks by lowest RSI; target ETF +5%
+  / stock +8% (sell 80%, keep 20% as core; core sold whole at 3x); average ETF −4% / stock −8%; 1 sell and 1 averaging
+  buy a day; no re-buy of a sold counter for 7 days. Sell ~15:00, buys ~15:10, delivery (CNC).
+* **Backtest:** ₹40L → ₹80.9L including ₹15k/month withdrawals after 6 months, 16.1% a year, max drawdown −11.7%.
+* Details, setup and the go-live checklist: `etf_dukan/README.md`. **Tests:** `etf_dukan/test_universe_refresh.py`,
+  read-only VM check `etf_dukan/check_setup.py`.
+
+### Hilega-Milega weekly swing (alerts + paper)
+
+* **What:** weekly RSI(9) with its WMA21 ("red") and EMA3 ("green") on the point-in-time F&O stock list. Buy when the weekly
+  RSI first closes above 50 and above both lines; sell when the weekly RSI closes below 50. No target.
+* **Alerts:** GitHub Actions every Friday 16:45 IST (`hilega-milega-weekly.yml`), every signal to Telegram + sheet tabs
+  `HM_Trades`, `HM_Signals`, `HM_Weekly`.
+* **Paper book:** `hilega_milega/hm_paper.py` on the VM (09:25 / 15:30), ₹40L, ₹50k per buy at AngelOne's open price.
+* **Backtest (15 slots, 2016-2026):** 14.9% CAGR, max drawdown −26.7% (NIFTY 11.3%, −38.4%).
+  **Tests:** `hilega_milega/test_hm_alerts.py`, `test_hm_paper.py`.
+
+### Retired
+
+`dhan_improved_with_filters.py` and `lemonn_nifty_sideways_v4_dhan.py` are the old Dhan copies of Lemonn v3 / v4. Since
+2 Dec 2026 every strategy runs on AngelOne: they are no longer in `startup.sh`'s crontab or the Bot settings workflow
+(`setup_vm_extras.sh` still comments them out on older VMs). The files stay for reference; `DHAN_BOTS_ENABLED=1`
+brings them back.
+
+## Testing
+
+`run_all_tests.py` is one run for every strategy. Use it after market hours (the live part refuses to start between
+09:00 and 15:45 IST so it cannot disturb the bots):
+
+```
+cd ~/trading-bot
+python3 run_all_tests.py                  # sanity + regression: offline, no orders, a few minutes
+python3 run_all_tests.py --uat --telegram # + live READ-ONLY checks on the VM, result to Telegram
+python3 run_all_tests.py --sanity         # seconds: compile, scripts, JSON, calendar files, crontab
+python3 run_all_tests.py --only sunshine  # one area
+python3 run_all_tests.py --list           # what is checked
+```
+
+* **Sanity:** every `.py` compiles, every `.sh` parses, JSON loads, holiday / event files parse (warns when the next
+  key event or next year's holidays are missing), the Bot settings script runs, and on the VM the crontab has every bot
+  and no retired Dhan line.
+* **Regression:** every strategy's offline suite on a simulated market and broker (no login, orders, Telegram or
+  Google): Adaptive, Lemonn v3/v4, shared session, key event days, hourly P&L, Sunshine & Sunset paper + live path,
+  Hilega-Milega alerts + paper, ETF universe refresh, MACD v2 (when present), and the dashboard in demo mode.
+* **UAT (`--uat`):** on the VM, read-only: AngelOne login via the shared session, NIFTY and India VIX prices, funds, the
+  margin calculator for a 1-lot NIFTY straddle, the V2 Google Sheet, the dashboard, ETF ki Dukan's setup check and every
+  report script in print-only mode. **No order is placed.**
+
+Exit code 0 means everything passed; a report is saved to `logs/test_report_<date>_<time>.txt`.
 
 ## What runs (Mon to Fri, IST)
 
@@ -18,16 +196,16 @@ They run on one Google Cloud VM that is started and stopped by a **GCP instance 
 | 09:00 → exit 15:08, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne | Paper unless `SNS_PAPER_MODE=0` (Bot settings workflow) | `sunshine_sunset/logs/paper.log` |
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
 | 14:45 (sells 15:00, buys 15:10) | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
-| 15:45 | Daily summary of all bots to Telegram (reads the bots' files only) | `daily_summary.py` | none | n/a | `daily_summary.log` |
+| 10:15, 11:15 ... 15:15 | Hourly P&L of every option strategy with a trade today, paper and live, in one Telegram message | `hourly_pnl.py` | AngelOne prices | n/a | `hourly_pnl.log` |
+| 09:00 | NSE holidays + key event days to the V2 sheet tab "Market Calendar" | `market_calendar_sync.py` | none | n/a | `market_calendar.log` |
+| 15:45 | Daily summary of all bots to Telegram (reads the bots' files only), plus a warning when tomorrow is a holiday or key event day | `daily_summary.py` | none | n/a | `daily_summary.log` |
 | 09:00 daily, logrotate hourly | Disk housekeeping | `cleanup_logs.sh`, `bot_logrotate.conf` | none | n/a | `cleanup.log` |
 
 **Option exits (2 Dec 2026):** AngelOne squares off intraday positions at 15:10, so the option bots exit one after
 another before it: Adaptive Strangle 15:00, Lemonn v3 afternoon 15:03, Lemonn v4 15:06, Sunshine & Sunset 15:08. From
 15:09 the Lemonn bots check AngelOne before buying back, so a leg AngelOne already squared off is booked, not bought again.
 
-**Dhan bots off (2 Dec 2026):** everything runs on AngelOne. `startup.sh` still writes the Dhan bots' cron lines
-(`lemonn_nifty_sideways_v4_dhan.py`, `dhan_improved_with_filters.py`); `setup_vm_extras.sh` comments them out on every
-boot (`# DHAN-OFF`). Their files stay in the repo; set `DHAN_BOTS_ENABLED=1` in config.env to run them again.
+**Everything on AngelOne (2 Dec 2026):** `startup.sh` no longer schedules the Dhan bots; see [Retired](#retired).
 
 Paper/live and size for every bot above are set with the **Bot settings (paper/live, lots)** workflow
 (Actions → Bot settings → Run workflow): pick a strategy (or all), paper / live / keep, lots (option bots,
@@ -96,14 +274,20 @@ startup.sh                  VM boot script: packages, clone/pull main, /etc/trad
 requirements.txt            Python packages for the root bots
 cleanup_logs.sh             Daily 09:00: old log folders, run locks, old state files, ETF caches, disk alert
 bot_logrotate.conf          Logrotate, checked hourly (weekly or 5 MB, keep 8 compressed)
-setup_vm_extras.sh          Run on boot by etf_dukan/setup_etf_dukan.sh: 15:45 summary cron line, journald cap
+setup_vm_extras.sh          Run on boot by etf_dukan/setup_etf_dukan.sh: cron lines for the AngelOne session, Lemonn, SNS, HM,
+                            hourly P&L, market calendar, 15:45 summary; journald cap
 ao_session.py               One AngelOne session for every AngelOne bot (login 09:05, logout 15:45)
 notify.py                   Shared Telegram sender (silent routine messages, no repeats)
-daily_summary.py            15:45 Telegram summary of every bot
+daily_summary.py            15:45 Telegram summary of every bot (+ tomorrow's holiday / key event warning)
+hourly_pnl.py               10:15-15:15 hourly Telegram: P&L of every option strategy, paper and live
+market_events.txt           Key market event days (RBI, Budget, election results, Fed): option bots skip them
+market_events.py            Reads market_events.txt and etf_dukan/nse_holidays.txt (event_on(day), calendar())
+market_calendar_sync.py     09:00: both lists to the V2 sheet tab "Market Calendar"
+run_all_tests.py            One after-hours run: sanity + regression (+ --uat live read-only checks)
 
 adaptive_strangle_v2.py     AngelOne adaptive strangle (file name kept: cron uses it; code is V4.4)
-dhan_improved_with_filters.py  Dhan Lemonn dual-session v3 (not in the crontab since 2 Dec 2026)
-lemonn_nifty_sideways_v4_dhan.py  Dhan Lemonn v4 sideways straddle (not in the crontab since 2 Dec 2026)
+dhan_improved_with_filters.py  RETIRED Dhan copy of Lemonn v3 (not scheduled since 2 Dec 2026)
+lemonn_nifty_sideways_v4_dhan.py  RETIRED Dhan copy of Lemonn v4 (not scheduled since 2 Dec 2026)
 lemonn_nifty_sideways_v4_angelone.py  AngelOne copy of the Lemonn v4 straddle (`... check` = read-only feed check)
 lemonn_dual_session_v3_angelone.py    AngelOne copy of the Lemonn v3 dual-session (`... check` = read-only feed check)
 angelone_broker.py          AngelOne helper for the two Lemonn AngelOne bots (login, data, orders, shared-account rules)
@@ -113,6 +297,8 @@ test_reliability.py              Read-only diagnostics for the AngelOne strangle
 test_lemonn_dhan_connectivity.py Pre-flight checks for the Dhan v3 bot (--order-test places and cancels test orders)
 test_lemonn_v4_connectivity.py   Read-only checks for the Dhan v4 bot
 test_ao_session.py               Offline tests of the shared AngelOne session (fake AngelOne)
+test_market_events.py            Offline tests of the key event day skip (file, Lemonn, Sunshine & Sunset)
+test_hourly_pnl.py               Offline tests of the hourly P&L message
 test_lemonn_angelone.py          Offline tests of the Lemonn AngelOne bots (fake AngelOne, simulated day)
 
 etf_dukan/                  ETF ki Dukan bot, its own README, setup script and setup check

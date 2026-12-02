@@ -196,7 +196,8 @@ def sanity(r):
             code = 1
         if code:
             return "SKIP", "no crontab here (not the VM)"
-        missing = [t for t in CRON_TAGS if t not in out]
+        tags = CRON_TAGS + (["# MACD-HA"] if os.path.exists(os.path.join(HERE, "macd_ha", "macd_ha_bot.py")) else [])
+        missing = [t for t in tags if t not in out]
         active = [l for l in out.splitlines() if l.strip() and not l.lstrip().startswith("#")]
         retired = [x for x in RETIRED if any(x in l for l in active)]
         if retired:
