@@ -11,6 +11,7 @@
 #   1d. Crontab lines: Lemonn v4 sideways straddle and Lemonn v3 dual-session on AngelOne (paper unless the
 #       Bot settings workflow says live): start 09:08 / 09:12 IST Mon-Fri plus a watchdog every 10 min with flock,
 #       so a crashed bot is restarted and resumes its open trade from state/ (tags "# AO-LEMONN-V4", "# AO-LEMONN-V3")
+#   1i. Crontab line: Adaptive Strangle start at 09:35 IST Mon-Fri (entry 09:45), replacing startup.sh's 09:39 line
 #   1h. Crontab line: MACD Heikin-Ashi monthly credit spread (paper unless the Bot settings workflow says live), every
 #       5 min 09:00-15:55 IST Mon-Fri with flock (tag "# MACD-HA"); each run is one short check, positions are NRML
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
@@ -63,8 +64,20 @@ MHA_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/macd_ha.lock /usr/bin/python
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MACD-HA" ; \
   echo "*/5 9-15 * * 1-5 ${MHA_CMD} # MACD-HA" ) | crontab -u "${USER_NAME}" -
 
+echo "1i. Adaptive Strangle start 09:35 IST Mon-Fri (entry 09:45; tag # ADAPTIVE-START)..."
+# 2 Dec 2026 (user): entry moved from 09:50 to 09:45, so the bot now starts at 09:35 instead of 09:39.
+# startup.sh (VM metadata copy) still writes a 09:39 line; it is replaced here on every boot, so no
+# metadata deploy is needed. Any non-watchdog adaptive_strangle_v2.py line is swapped for this one.
+AD_START_CMD="set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/python3 adaptive_strangle_v2.py >> ${TARGET_DIR}/algo_trade_v2.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null \
+    | awk '/^[[:space:]]*#/ { if (index($0, "Angel One Strategy (9:39 AM IST)")) next; print; next }
+           index($0, "adaptive_strangle_v2.py") && !index($0, "--watchdog") { next }
+           { print }' ; \
+  echo "35 9 * * 1-5 ${AD_START_CMD} # ADAPTIVE-START" ) | crontab -u "${USER_NAME}" -
+
 echo "1g. Adaptive Strangle watchdog (every 10 min 09:40-15:00 IST, Mon-Fri, tag # ADAPTIVE-WATCHDOG)..."
-# Silent unless the bot's process died with legs open (then it squares them off) or the VM booted after 09:39.
+# Silent unless the bot's process died with legs open (then it squares them off) or the VM booted after the
+# 09:35 start and before the 09:50 entry cut-off (09:45 entry + 5 min grace).
 AD_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/adaptive_strangle.lock /usr/bin/python3 adaptive_strangle_v2.py --watchdog >> ${TARGET_DIR}/algo_trade_v2.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# ADAPTIVE-WATCHDOG" ; \
   echo "40-59/10 9 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ; \

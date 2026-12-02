@@ -79,8 +79,8 @@ so it will differ from the 15-slot backtest.
 
 * **What:** short strangle on NIFTY's **next-week** expiry. Each strike is (ATM CE + ATM PE premium) × 1.25 points
   away from ATM.
-* **When:** every weekday, entry 09:50 (5 min grace), exit **15:00**.
-* **Filters (no trade):** opening gap > 0.6%; 09:15-09:50 range > 140 pts; weekend, NSE holiday, key event day; late
+* **When:** every weekday, bot starts 09:35, entry **09:45** (5 min grace), exit **15:00**.
+* **Filters (no trade):** opening gap > 0.6%; 09:15-09:45 range > 140 pts; weekend, NSE holiday, key event day; late
   start, missing contract or margin shortfall (logged as SKIPPED).
 * **Risk:** hard stop when the total loss reaches 40% of the premium collected. **Backup stop at AngelOne (live):** a
   resting STOPLOSS_LIMIT BUY on each short leg at combined premium × 1.4 × 1.15 (never below 2× the leg's entry), far
@@ -207,7 +207,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 09:05 login, 15:45 logout | One AngelOne session shared by every AngelOne bot | `ao_session.py` | AngelOne | n/a | `ao_session.log` |
 | 09:08 → exit 15:06 + watchdog every 10 min | NIFTY sideways ATM straddle (Lemonn v4) | `lemonn_nifty_sideways_v4_angelone.py` | AngelOne | Paper unless `AO_V4_PAPER_MODE=0` | `lemonn_ao_v4.log` |
 | 09:12 → afternoon exit 15:03 + watchdog every 10 min | NIFTY + SENSEX dual-session strangle (Lemonn v3) | `lemonn_dual_session_v3_angelone.py` | AngelOne | Paper unless `AO_V3_PAPER_MODE=0` | `lemonn_ao_v3.log` |
-| 09:39 → exit 15:00 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
+| 09:35 start, 09:45 entry → exit 15:00 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
 | 09:00 → exit 15:08, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne | Paper unless `SNS_PAPER_MODE=0` (Bot settings workflow) | `sunshine_sunset/logs/paper.log` |
 | every 5 min 09:15-15:40 (cron, flock); roll 15:15 | MACD Heikin-Ashi monthly NIFTY credit spread, positional (NRML) | `macd_ha/macd_ha_bot.py` | AngelOne | Paper unless `MHA_PAPER_MODE=0` (Bot settings workflow) | `macd_ha/logs/bot.log` |
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
