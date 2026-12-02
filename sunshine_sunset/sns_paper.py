@@ -9,8 +9,8 @@ Strategy (Lemonn "Sunshine & Sunset", user's version of 30 Nov 2026, "expiry day
   * Two sessions a day. Each one: buy the hedges first (one OTM call + one OTM put, the strike nearest
     to ATM whose premium is Rs 5 or less), CONFIRM both hedges are filled, and only then, one minute
     later, sell the ATM call and ATM put. If a hedge cannot be filled, the straddle is NOT sold.
-        NIFTY   morning hedges 09:21, sell 09:22, exit 10:16   afternoon hedges 14:26, sell 14:27, exit 15:14
-        SENSEX  morning hedges 09:21, sell 09:22, exit 10:30   afternoon hedges 13:34, sell 13:35, exit 15:14
+        NIFTY   morning hedges 09:21, sell 09:22, exit 10:16   afternoon hedges 14:26, sell 14:27, exit 15:08
+        SENSEX  morning hedges 09:21, sell 09:22, exit 10:30   afternoon hedges 13:34, sell 13:35, exit 15:08
   * Stop loss 50% on each short leg separately (premium 1.5x its sell price): only that leg is closed.
     No re-entry. Hedges stay on until the session exit time.
   * SENSEX only: one trailing stop for the whole day, per lot: once the day's profit (all legs, hedges
@@ -116,9 +116,9 @@ SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
 
 INDICES = {
     "NIFTY": {"exch": "NFO", "spot_exch": "NSE", "spot_token": "99926000", "weekdays": (0, 1), "step": 50,
-              "sessions": [("AM", "09:21", "09:22", "10:16"), ("PM", "14:26", "14:27", "15:14")], "trail": None},
+              "sessions": [("AM", "09:21", "09:22", "10:16"), ("PM", "14:26", "14:27", "15:08")], "trail": None},
     "SENSEX": {"exch": "BFO", "spot_exch": "BSE", "spot_token": "99919000", "weekdays": (2, 3), "step": 100,
-               "sessions": [("AM", "09:21", "09:22", "10:30"), ("PM", "13:34", "13:35", "15:14")],
+               "sessions": [("AM", "09:21", "09:22", "10:30"), ("PM", "13:34", "13:35", "15:08")],
                "trail": {"start": 2000.0, "lock": 750.0, "step": 20.0, "add": 10.0}},     # Rs per lot
 }
 ROLES = ("HCE", "HPE", "SCE", "SPE")          # hedge call / hedge put / short call / short put
@@ -308,6 +308,10 @@ class Broker:
         self.relogins = 0
 
     def login(self):
+        import ao_session                      # one AngelOne session shared by every bot (ao_session.py)
+        if ao_session.SHARED:
+            self.smart = ao_session.connect("sunshine & sunset", log=log, timeout=10)
+            return
         missing = [k for k, v in {"API_KEY": API_KEY, "CLIENT_CODE": CLIENT_CODE, "PIN": PIN,
                                   "TOTP_SECRET": TOTP_SECRET}.items() if not v]
         if missing:
@@ -341,7 +345,10 @@ class Broker:
                 and self.relogins < MAX_RELOGINS:
             self.relogins += 1
             log(f"AngelOne token rejected ({txt[:80]}); logging in again ({self.relogins}/{MAX_RELOGINS})")
-            self.login()
+            if hasattr(self.smart, "reauth"):      # shared session: take the renewed one, or log in once
+                self.smart.reauth()
+            else:
+                self.login()
             try:
                 res = getattr(self.smart, fn)(*args)
             except Exception as e:

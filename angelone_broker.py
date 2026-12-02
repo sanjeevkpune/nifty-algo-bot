@@ -8,8 +8,8 @@ TOTP, same scrip master, same marketable-LIMIT exits that are re-priced after a 
 
 Several bots share ONE AngelOne account (Adaptive Strangle live, Sunshine & Sunset, ETF ki Dukan,
 these two). Rules this module keeps so they do not trip over each other:
-  * Login, never logout. A logout ends the session of every bot on the account. A rejected token
-    ("Invalid Token", AG8001-AG8003) is answered by one fresh login (at most MAX_RELOGINS a day).
+  * One shared session (ao_session.py logs in at 09:05 and out at 15:45), never a logout here. A rejected
+    token ("Invalid Token", AG8001-AG8003) is answered by the renewed shared session or one fresh login.
   * Every API call goes through one throttle (MIN_CALL_GAP seconds apart within this process) and
     the order book is read at most once per ORDER_BOOK_MAX_AGE seconds, so the live bot keeps most
     of the account's request allowance. An "exceeding access rate" answer is retried once.
@@ -21,7 +21,7 @@ these two). Rules this module keeps so they do not trip over each other:
     shared by both bots through state/ao_master_<date>.json (file lock), to keep VM memory low.
 
 No secrets are stored here: credentials come from /etc/trade-config/config.env (API_KEY, CLIENT_CODE,
-PIN, TOTP_SECRET). LEMONN_AO_API_KEY can name a separate SmartAPI app key for these two bots.
+PIN, TOTP_SECRET). LEMONN_AO_API_KEY (separate app key) is used only with AO_SHARED_SESSION=0.
 """
 import datetime
 import json
@@ -222,6 +222,12 @@ class AngelBroker:
 
     # ---- session
     def login(self):
+        """The AngelOne session shared by every AngelOne bot (ao_session.py: login 09:05, logout 15:45).
+        With AO_SHARED_SESSION=0 this bot logs in on its own (LEMONN_AO_API_KEY if set), as before."""
+        import ao_session
+        if ao_session.SHARED:
+            self.smart = ao_session.connect("lemonn", log=self.log, timeout=15)
+            return
         missing = [k for k, v in {"API_KEY": self.api_key, "CLIENT_CODE": self.client, "PIN": self.pin,
                                   "TOTP_SECRET": self.totp}.items() if not v]
         if missing:
@@ -289,6 +295,8 @@ class AngelBroker:
         self.relogins += 1
         self.log(f"⚠️ AngelOne token rejected; logging in again ({self.relogins}/{MAX_RELOGINS})")
         try:
+            if hasattr(self.smart, "reauth"):          # shared session: take the renewed one, or log in once
+                return bool(self.smart.reauth())
             self.login()
             return True
         except Exception as e:

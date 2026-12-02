@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""
+ao_session.py  --  ONE AngelOne login a day, shared by every AngelOne bot on the VM.
+
+Why: up to six bots use the same AngelOne account (Adaptive Strangle live, Lemonn v3 / v4, Sunshine &
+Sunset, ETF ki Dukan, Hilega-Milega paper). Each used to log in on its own, and a logout (or a new
+login) could end another bot's session. Now:
+  * 09:10 IST  `python3 ao_session.py login`   logs in once and saves the session to
+               state/ao_session.json (owner-only file, never in git). Retries every 30 s until 09:30;
+               Telegram rings if it still fails, and the bots then log in on their own (see below).
+  * every bot  `ao_session.connect(name)`        reuses that session. A bot started before 09:10 (Lemonn v4
+               starts 09:08) waits for it until AO_SESSION_WAIT_UNTIL (09:14). If there is still no session
+               then, the first bot logs in itself and saves it for the others (file lock, so only one login).
+  * mid-day    a call answered "Invalid Token" / AG8001-AG8003: the bot takes the session another bot has
+               already renewed, or logs in once and saves it (file lock). At most AO_SESSION_MAX_RENEWS a day
+               per bot. A rejected placeOrder (the library hides the reason) is checked with one cheap call
+               and retried once only if the token really was bad, so an order is never sent twice.
+  * 15:45 IST  `python3 ao_session.py logout`  waits until no AngelOne bot is still running (their cron
+               locks, the Adaptive Strangle's run lock), at most until 15:58, then logs out and deletes the file.
+  * No bot logs out by itself any more: terminateSession through a shared session does nothing.
+
+The session belongs to the app key it was made with, so every bot uses API_KEY (the optional
+LEMONN_AO_API_KEY / EKD_API_KEY / SNS_API_KEY are used only with AO_SHARED_SESSION=0).
+
+Settings (config.env, all optional): AO_SHARED_SESSION=1 (0 = every bot logs in on its own, as before),
+AO_SESSION_FILE, AO_SESSION_WAIT_UNTIL=09:14, AO_SESSION_LOGIN_UNTIL=09:30, AO_SESSION_LOGOUT_LATEST=15:58,
+AO_SESSION_MAX_RENEWS=4.
+
+Usage:  python3 ao_session.py login | logout | status
+"""
+import contextlib
+import datetime as dt
+import hashlib
+import json
+import os
+import sys
+import time
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def _load_env(path):
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip())
+    except OSError:
+        pass
+
+
+_load_env("/etc/trade-config/config.env")
+
+
+def _env(name, default=None):
+    v = os.environ.get(name)
+    return default if v is None or v.strip() == "" else v.strip()
+
+
+SHARED = _env("AO_SHARED_SESSION", "1") != "0"
+SESSION_FILE = _env("AO_SESSION_FILE", os.path.join(HERE, "state", "ao_session.json"))
+WAIT_UNTIL = _env("AO_SESSION_WAIT_UNTIL", "09:14")
+LOGIN_UNTIL = _env("AO_SESSION_LOGIN_UNTIL", "09:30")
+LOGOUT_LATEST = _env("AO_SESSION_LOGOUT_LATEST", "15:58")
+MAX_RENEWS = int(_env("AO_SESSION_MAX_RENEWS", "4"))
+TOKEN_ERRORS = ("invalid token", "ag8001", "ag8002", "ag8003", "token expired", "tokenexception")
+ORDER_CALLS = ("placeOrder", "modifyOrder", "cancelOrder")
+# Cron locks of the AngelOne bots (setup_vm_extras.sh / setup_etf_dukan.sh); the logout waits while one is held.
+BOT_LOCKS = ["/tmp/lemonn_ao_v4.lock", "/tmp/lemonn_ao_v3.lock", "/tmp/sns_paper.lock", "/tmp/etf_dukan.lock",
+             "/tmp/hm_paper.lock", "/tmp/adaptive_strangle.lock"]
+
+
+def now_ist():
+    return dt.datetime.now(IST)
+
+
+def _at(hhmm, day=None):
+    h, m = map(int, hhmm.split(":"))
+    return dt.datetime.combine(day or now_ist().date(), dt.time(h, m), tzinfo=IST)
+
+
+def _creds():
+    return _env("API_KEY"), _env("CLIENT_CODE"), _env("PIN"), _env("TOTP_SECRET")
+
+
+def _key_id(api_key):
+    return hashlib.sha256((api_key or "").encode()).hexdigest()[:12]
+
+
+def is_token_error(x) -> bool:
+    """True for an answer or exception that says the session token is no longer valid."""
+    if x is None or isinstance(x, (str, bytes)):
+        return False
+    if isinstance(x, dict) and x.get("status"):
+        return False
+    txt = str(x)[:400].lower()
+    return any(s in txt for s in TOKEN_ERRORS)
+
+
+def _tg(text, loud=None):
+    print(f"{now_ist():%H:%M:%S} {text}", flush=True)
+    try:
+        sys.path.insert(0, HERE)
+        import notify
+        notify.send("🔑 AngelOne session\n", text, loud=loud, retry=False)
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------------ session file
+@contextlib.contextmanager
+def _lock():
+    os.makedirs(os.path.dirname(SESSION_FILE), exist_ok=True)
+    fh = open(SESSION_FILE + ".lock", "w")
+    try:
+        try:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        except Exception:
+            pass
+        yield
+    finally:
+        fh.close()
+
+
+def read_session():
+    """Today's saved session for the current API_KEY, or None."""
+    try:
+        with open(SESSION_FILE) as f:
+            s = json.load(f)
+    except Exception:
+        return None
+    if s.get("date") != now_ist().date().isoformat() or s.get("key") != _key_id(_creds()[0]) or not s.get("jwt"):
+        return None
+    return s
+
+
+def _save(smart, who):
+    os.makedirs(os.path.dirname(SESSION_FILE), exist_ok=True)
+    data = {"date": now_ist().date().isoformat(), "saved_at": now_ist().strftime("%H:%M:%S"), "by": who,
+            "key": _key_id(_creds()[0]), "jwt": smart.access_token, "refresh": getattr(smart, "refresh_token", None),
+            "feed": getattr(smart, "feed_token", None), "user": getattr(smart, "userId", None)}
+    tmp = SESSION_FILE + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, SESSION_FILE)
+    return data
+
+
+def _delete():
+    for p in (SESSION_FILE, SESSION_FILE + ".tmp"):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def _new_smart(timeout):
+    from SmartApi import SmartConnect
+    try:
+        return SmartConnect(api_key=_creds()[0], timeout=timeout)
+    except TypeError:   # older SmartApi without a timeout argument
+        return SmartConnect(api_key=_creds()[0])
+
+
+def _attach(sess, timeout):
+    smart = _new_smart(timeout)
+    smart.setAccessToken(sess["jwt"])
+    if sess.get("refresh"):
+        smart.setRefreshToken(sess["refresh"])
+    if sess.get("feed"):
+        smart.setFeedToken(sess["feed"])
+    if sess.get("user"):
+        smart.setUserId(sess["user"])
+    return smart
+
+
+def _login(timeout, log, tries=3):
+    api_key, client, pin, totp = _creds()
+    missing = [k for k, v in {"API_KEY": api_key, "CLIENT_CODE": client, "PIN": pin, "TOTP_SECRET": totp}.items() if not v]
+    if missing:
+        raise RuntimeError("Missing AngelOne settings in /etc/trade-config/config.env: " + ", ".join(missing))
+    import pyotp
+    smart = _new_smart(timeout)
+    for attempt in range(1, tries + 1):
+        try:
+            res = smart.generateSession(client, pin, pyotp.TOTP(totp).now())
+            if res and res.get("status"):
+                return smart
+            log(f"AngelOne login attempt {attempt} rejected: {str(res)[:200]}")
+        except Exception as e:
+            log(f"AngelOne login attempt {attempt} error: {e}")
+        if attempt < tries:   # a TOTP code is valid for 30 s: the next try waits for a fresh one
+            time.sleep(max(3.0, 30.5 - (time.time() % 30)) if attempt > 1 else 3.0)
+    raise RuntimeError(f"AngelOne login failed after {tries} attempts")
+
+
+def _get_or_login(who, timeout, log, stale_jwt=None):
+    """Under the file lock: today's saved session (if it is not the one just rejected), else a new login."""
+    with _lock():
+        s = read_session()
+        if s and s["jwt"] != stale_jwt:
+            return _attach(s, timeout), False
+        smart = _login(timeout, log)
+        _save(smart, who)
+        return smart, True
+
+
+# ------------------------------------------------------------------ what the bots use
+class SharedSmart:
+    """Wraps a SmartConnect. Every call goes to the real object; a rejected token is answered by taking
+    the renewed shared session (or one new login) and one retry. terminateSession does nothing."""
+
+    def __init__(self, smart, who="bot", log=print, shared=True, timeout=15):
+        object.__setattr__(self, "_smart", smart)
+        object.__setattr__(self, "_who", who)
+        object.__setattr__(self, "_log", log)
+        object.__setattr__(self, "_shared", shared)
+        object.__setattr__(self, "_timeout", timeout)
+        object.__setattr__(self, "renews", 0)
+
+    def __setattr__(self, name, value):      # e.g. bot.smart.timeout = 7 reaches the real object
+        if name == "timeout":
+            object.__setattr__(self, "_timeout", value)
+        setattr(self._smart, name, value)
+
+    def __getattr__(self, name):
+        attr = getattr(self._smart, name)
+        if not callable(attr):
+            return attr
+        if name == "terminateSession":
+            if self._shared:
+                return lambda *a, **k: {"status": True, "message": "shared session: logout is done by ao_session.py at 15:45"}
+            return attr
+        if name in ("generateSession", "setAccessToken", "setRefreshToken", "setFeedToken", "setUserId"):
+            return attr
+
+        def call(*a, **k):
+            try:
+                res = getattr(self._smart, name)(*a, **k)
+            except Exception as e:
+                if not is_token_error(e) or not self.reauth():
+                    raise
+                return getattr(self._smart, name)(*a, **k)
+            if is_token_error(res):
+                if self.reauth():
+                    return getattr(self._smart, name)(*a, **k)
+                return res
+            if name in ORDER_CALLS and (not res or (isinstance(res, dict) and not res.get("status"))):
+                # The library hides why an order call failed. Retry only if the token itself is bad
+                # (then the first call cannot have reached the exchange).
+                try:
+                    probe = self._smart.rmsLimit()
+                except Exception as e:
+                    probe = e
+                if is_token_error(probe) and self.reauth():
+                    return getattr(self._smart, name)(*a, **k)
+            return res
+        return call
+
+    def reauth(self) -> bool:
+        """Swap in a valid session: the one another bot already renewed, or one new login."""
+        if self.renews >= MAX_RENEWS:
+            self._log(f"⚠️ AngelOne token rejected again; {MAX_RENEWS} renewals already used today.")
+            return False
+        object.__setattr__(self, "renews", self.renews + 1)
+        try:
+            if self._shared:
+                smart, fresh = _get_or_login(self._who, self._timeout, self._log, stale_jwt=self._smart.access_token)
+            else:
+                smart, fresh = _login(self._timeout, self._log), True
+        except Exception as e:
+            self._log(f"⚠️ AngelOne re-login failed: {e}")
+            return False
+        object.__setattr__(self, "_smart", smart)
+        self._log(f"⚠️ AngelOne token was rejected; {'logged in again' if fresh else 'took the renewed shared session'} "
+                  f"({self.renews}/{MAX_RENEWS}).")
+        return True
+
+
+def connect(who, log=print, timeout=15, wait=True):
+    """The SmartConnect a bot should use (wrapped in SharedSmart). Shared mode: reuse today's session,
+    waiting for the 09:10 login until AO_SESSION_WAIT_UNTIL; after that the first bot logs in and saves it."""
+    if not SHARED:
+        return SharedSmart(_login(timeout, log), who, log, shared=False, timeout=timeout)
+    deadline = _at(WAIT_UNTIL)
+    told = False
+    while True:
+        s = read_session()
+        if s:
+            log(f"✅ Using the shared AngelOne session (logged in {s.get('saved_at')} by {s.get('by')}); "
+                "this bot never logs out.")
+            return SharedSmart(_attach(s, timeout), who, log, timeout=timeout)
+        if not wait or now_ist() >= deadline:
+            break
+        if not told:
+            log(f"Waiting for the shared AngelOne session (09:10 login) until {WAIT_UNTIL}...")
+            told = True
+        time.sleep(5)
+    smart, fresh = _get_or_login(who, timeout, log)
+    log("✅ No shared session yet: logged in and saved it for the other bots." if fresh else
+        "✅ Using the shared AngelOne session.")
+    return SharedSmart(smart, who, log, timeout=timeout)
+
+
+# ------------------------------------------------------------------ cron jobs
+def cmd_login(force=False):
+    if not SHARED:
+        print("AO_SHARED_SESSION=0: nothing to do (every bot logs in on its own).")
+        return 0
+    if not force and read_session():
+        print("Today's shared session already exists.")
+        return 0
+    until = _at(LOGIN_UNTIL)
+    fails, err = 0, ""
+    while True:
+        try:
+            with _lock():
+                if force or not read_session():
+                    _save(_login(15, print, tries=1), "ao_session login")
+            _tg(f"✅ Logged in at {now_ist():%H:%M:%S}; every AngelOne bot uses this one session today.", loud=False)
+            return 0
+        except Exception as e:
+            fails, err = fails + 1, str(e)
+            print(f"{now_ist():%H:%M:%S} login failed ({fails}): {e}", flush=True)
+            if fails == 2:
+                _tg(f"⚠️ AngelOne login failed twice ({err[:150]}). Retrying every 30 s until {LOGIN_UNTIL}; "
+                    f"from {WAIT_UNTIL} each bot logs in by itself, so no trade is missed for this.")
+        if now_ist() >= until:
+            _tg(f"🚨 AngelOne shared login still failing at {LOGIN_UNTIL}: {err[:150]}. The bots log in on their "
+                "own; check the AngelOne PIN / TOTP secret if they fail too.")
+            return 1
+        time.sleep(max(1.0, 30.5 - (time.time() % 30)))   # next 30-s TOTP window
+
+
+def _lock_held(path):
+    if not os.path.exists(path):
+        return False
+    try:
+        import fcntl
+        with open(path) as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fh, fcntl.LOCK_UN)
+                return False
+            except OSError:
+                return True
+    except OSError:
+        return False
+
+
+def _adaptive_running():
+    try:
+        with open(os.path.join(HERE, f"run_lock_{now_ist().date()}_live.json")) as f:
+            st = json.load(f)
+        if st.get("status") != "active":
+            return False
+        os.kill(int(st.get("pid")), 0)
+        return True
+    except Exception:
+        return False
+
+
+def busy_bots():
+    out = [os.path.basename(p) for p in BOT_LOCKS if _lock_held(p)]
+    if _adaptive_running():
+        out.append("adaptive strangle")
+    return out
+
+
+def cmd_logout():
+    latest = _at(LOGOUT_LATEST)
+    busy = busy_bots()
+    while busy and now_ist() < latest:
+        print(f"{now_ist():%H:%M:%S} waiting: still running {', '.join(busy)}", flush=True)
+        time.sleep(20)
+        busy = busy_bots()
+    s = read_session()
+    if not s:
+        print("No shared session today: nothing to log out.")
+        _delete()
+        return 0
+    if busy:
+        _tg(f"⚠️ Still running at {LOGOUT_LATEST}: {', '.join(busy)}. Logging out anyway (the VM stops at 16:00).")
+    try:
+        res = _attach(s, 15).terminateSession(_creds()[1])
+        ok = bool(res and res.get("status"))
+    except Exception as e:
+        ok, res = False, e
+    _delete()
+    if ok:
+        _tg(f"👋 Logged out of AngelOne at {now_ist():%H:%M}.", loud=False)
+    else:
+        print(f"Logout answer: {str(res)[:200]} (the session ends by itself at night)", flush=True)
+    return 0
+
+
+def cmd_status():
+    s = read_session()
+    print(json.dumps({k: v for k, v in (s or {}).items() if k not in ("jwt", "refresh", "feed")} or "no session today",
+                     indent=1))
+    print("busy:", busy_bots() or "none")
+    return 0
+
+
+if __name__ == "__main__":
+    arg = (sys.argv[1:] or ["status"])[0]
+    sys.exit({"login": lambda: cmd_login("--force" in sys.argv), "logout": cmd_logout,
+              "status": cmd_status}.get(arg, cmd_status)())

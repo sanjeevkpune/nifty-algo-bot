@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """
-adaptive_strangle_v4.py  --  Nifty intraday short strangle bot (Zero-Touch Edition)
+adaptive_strangle_v2.py (V4.4)  --  Nifty intraday short strangle bot (Zero-Touch Edition)
+
+2 Dec 2026: time exit 15:00 (AngelOne squares off intraday at 15:10); uses the shared AngelOne session
+(ao_session.py) and never logs out.
 
 V4.2 Upgrades
 ---------------
@@ -92,7 +95,7 @@ NUM_LOTS = env_int("NUM_LOTS", 4)
 FALLBACK_LOT_SIZE = env_int("FALLBACK_LOT_SIZE", 65)
 ENTRY_HOUR, ENTRY_MIN = 9, 50
 ENTRY_GRACE_MIN = env_int("ENTRY_GRACE_MIN", 5)
-EXIT_HOUR, EXIT_MIN = 15, 10
+EXIT_HOUR, EXIT_MIN = 15, 0      # AngelOne squares off intraday at 15:10; option bots exit 15:00, 15:03, 15:06, Sunshine & Sunset 15:08
 
 DELTA_WIDTH_MULTIPLIER = env_float("DELTA_WIDTH_MULTIPLIER", 1.25)
 MAX_OPENING_RANGE_PTS = env_float("MAX_OPENING_RANGE_PTS", 140.0)
@@ -242,21 +245,12 @@ class Bot:
         self.stop_requested = False
 
     def login(self):
-        try:
-            self.smart = SmartConnect(api_key=API_KEY, timeout=API_TIMEOUT_SECS)
-        except TypeError:   # older SmartApi without a timeout argument
-            self.smart = SmartConnect(api_key=API_KEY)
-        for attempt in range(1, 4):
-            try:
-                res = self.smart.generateSession(CLIENT_CODE, PIN, pyotp.TOTP(TOTP_SECRET).now())
-                if res and res.get("status"):
-                    print("➜ SmartAPI session authenticated.")
-                    return
-                print(f"Session attempt {attempt} rejected: {res}")
-            except Exception as e:
-                print(f"Session error attempt {attempt}: {e}")
-            time.sleep(3)
-        raise RuntimeError("Angel One authentication failed after 3 attempts.")
+        """AngelOne session: the one shared by every AngelOne bot on the VM (ao_session.py logs in at
+        09:05 and out at 15:45). A rejected token is renewed once and the call retried; this bot never
+        logs out. AO_SHARED_SESSION=0 = its own login, as before."""
+        import ao_session
+        self.smart = ao_session.connect("adaptive strangle", log=print, timeout=API_TIMEOUT_SECS)
+        print("➜ SmartAPI session ready.")
 
     def load_master(self):
         url = "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
@@ -1091,7 +1085,7 @@ class Bot:
                 exit_reason, force_market = "Stop signal received - exiting all positions", True
                 break
             if now >= exit_time:
-                exit_reason = "Time Exit (3:10 PM)"
+                exit_reason = "Time Exit (3:00 PM)"
                 break
 
             active_legs = self.active()
@@ -1165,10 +1159,7 @@ class Bot:
                         round(spot, 2), round(gap_pct, 2), round(orb, 2), initial_ce_sym, initial_pe_sym,
                         round(initial_premium, 2), last_sym("SHORT_CE", "N/A"), last_sym("SHORT_PE", "N/A"),
                         self.qty, rolled, exit_reason, round(gross, 2), round(charges, 2), round(net, 2)])
-        try:
-            self.smart.terminateSession(CLIENT_CODE)
-        except Exception:
-            pass
+        # No logout: the session is shared with the other AngelOne bots (ao_session.py logs out at 15:45).
 
 def _install_signal_handlers(bot):
     def _handler(signum, frame):
@@ -1189,7 +1180,34 @@ def _install_signal_handlers(bot):
         except Exception:
             pass
 
+def watchdog_should_run() -> bool:
+    """Cron watchdog (every 10 min, flock): run the bot only when it is needed, silently otherwise.
+      * today's run lock is 'active' but its process is gone -> run: handle_existing_lock() squares off
+        the orphaned legs (the strangle is not resumed: its rolls and stop are not rebuilt mid-day);
+      * no run lock yet within the entry grace window (e.g. the VM booted after 09:39) -> run normally;
+      * anything else (running, finished, skipped, not yet 09:40) -> do nothing, send nothing."""
+    today = now_ist().date()
+    lock = f"run_lock_{today}_{'paper' if PAPER_MODE else 'live'}.json"
+    if not os.path.exists(lock):
+        start = at_ist(today, 9, 40)
+        return start <= now_ist() <= at_ist(today, ENTRY_HOUR, ENTRY_MIN) + datetime.timedelta(minutes=ENTRY_GRACE_MIN)
+    try:
+        with open(lock) as f:
+            st = json.load(f)
+    except Exception:
+        return False
+    if st.get("status") != "active":
+        return False
+    try:
+        os.kill(int(st.get("pid")), 0)
+        return False            # still running
+    except Exception:
+        return True
+
+
 if __name__ == "__main__":
+    if "--watchdog" in sys.argv and not watchdog_should_run():
+        sys.exit(0)
     bot = Bot()
     _install_signal_handlers(bot)
     try:

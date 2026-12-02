@@ -17,7 +17,7 @@ The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (which stays as it is). Sa
           3. ATM straddle premium at 10:00 below the same strike's premium at 09:20
           4. 5-minute ADX(14) of NIFTY below 20
   * Sell the ATM CE + PE (strike = spot rounded to 50).
-  * Combined stop: exit both legs when CE + PE premium rises 40% above the combined entry. Hard exit 15:20.
+  * Combined stop: exit both legs when CE + PE premium rises 40% above the combined entry. Hard exit 15:06 (AngelOne squares off intraday at 15:10).
 
 AngelOne specifics (connection and orders as in the live adaptive_strangle_v2.py, via angelone_broker.py):
   * SmartConnect + TOTP login, never a logout (other bots share the account), one re-login on a
@@ -99,7 +99,7 @@ VWAP_BAND = 0.0025
 ADX_PERIOD, ADX_MAX = 14, 20.0
 COMBINED_SL = 1.40
 REF_TIME, REF_LAST = (9, 20), (9, 30)
-ENTRY, ENTRY_LAST, EXIT = (10, 0), (10, 5), (15, 20)
+ENTRY, ENTRY_LAST, EXIT = (10, 0), (10, 5), (15, 6)   # AngelOne squares off at 15:10
 
 HOLIDAY_FILE = os.path.join(HERE, "etf_dukan", "nse_holidays.txt")
 
@@ -111,6 +111,8 @@ USE_EXCHANGE_SL = os.environ.get("USE_EXCHANGE_SL", "1").strip().lower() in ("1"
 MARGIN_HEADROOM = float(os.environ.get("AO_MARGIN_HEADROOM", "1.10"))   # live: funds must cover margin x 1.10
 POLL_SECS = float(os.environ.get("AO_POLL_SECS", "3.0"))
 SL_CHECK_SECS = float(os.environ.get("AO_SL_CHECK_SECS", "4.0"))        # order book read for exchange stops
+FEED_ALERT_SECS = int(os.environ.get("AO_FEED_ALERT_SECS", "60"))       # Telegram if no prices this long
+EXIT_RETRY_UNTIL = (15, 9)                                              # AngelOne squares off intraday at 15:10
 
 BOT_TAG = "🟣 ANGEL v4 · Sideways Straddle (NIFTY)"
 
@@ -475,7 +477,7 @@ class LemonnV4AngelBot:
         self.save_state()
         tg(f"🟢 SOLD NIFTY {k} straddle ({self.expiry}) x{qty}\n"
            f"CE ₹{opened[0].entry_px:.2f} + PE ₹{opened[1].entry_px:.2f} = ₹{e:.2f}\n"
-           f"Combined stop ₹{e * COMBINED_SL:.2f} (+40%), exit 15:20"
+           f"Combined stop ₹{e * COMBINED_SL:.2f} (+40%), exit {EXIT[0]}:{EXIT[1]:02d}"
            + (f"\nMargin ₹{self.info['margin_needed']:,} of ₹{self.info['funds_free']:,} free"
               if self.info.get("margin_needed") and self.info.get("funds_free") is not None else "")
            + (f"\nBackup exchange stops at {BACKUP_SL_MULT}x each leg" if any(l.sl_order_id for l in opened) else ""))
@@ -491,11 +493,17 @@ class LemonnV4AngelBot:
         entry = sum(l.entry_px for l in shorts)
         stop = entry * COMBINED_SL
         last_sl_check = 0.0
+        last_ok, alerted = time.time(), False
         while now_ist() < exit_at and not self.halted:
             active = [l for l in self.legs if l.active]
             if not active:
                 break
             ltp = self.broker.ltp(EXCH, [l.token for l in active])
+            if ltp:
+                last_ok, alerted = time.time(), False
+            elif not alerted and time.time() - last_ok >= FEED_ALERT_SECS:
+                tg(f"⚠️ No AngelOne prices for {FEED_ALERT_SECS}s: the stops are not being checked. Still retrying.")
+                alerted = True
             # Backup exchange stop filled? -> close the rest
             if not PAPER_MODE and any(l.sl_order_id for l in active) and time.time() - last_sl_check >= SL_CHECK_SECS:
                 last_sl_check = time.time()
@@ -531,8 +539,21 @@ class LemonnV4AngelBot:
             time.sleep(POLL_SECS)
         if any(l.active for l in self.legs):
             ltp = self.broker.ltp(EXCH, [l.token for l in self.legs if l.active])
-            self.close_all(ltp, "TIME_EXIT_1520")
+            self.close_all(ltp, "TIME_EXIT")
+        self.retry_open_exits("TIME_EXIT")
         self.verify_flat()
+
+    def retry_open_exits(self, reason: str):
+        """A leg whose exit failed is retried every 10 s until 15:09 (AngelOne squares off at 15:10), so the day
+        is never marked done with a leg the bot gave up on."""
+        last = at_ist(self.today, *EXIT_RETRY_UNTIL)
+        while any(l.active for l in self.legs) and now_ist() < last:
+            time.sleep(10)
+            ltp = self.broker.ltp(EXCH, [l.token for l in self.legs if l.active])
+            self.close_all(ltp, reason + "_RETRY")
+        if any(l.active for l in self.legs):
+            tg(f"🚨 Still open after retrying until {last:%H:%M}: "
+               + ", ".join(l.symbol for l in self.legs if l.active) + ". CHECK ANGELONE MANUALLY.")
 
     # ---------------- orders
     def execute_order(self, symbol: str, token: str, side: str, qty: int, ref_px: float) -> Optional[Tuple[float, int]]:
@@ -583,6 +604,12 @@ class LemonnV4AngelBot:
             if done_qty >= qty:
                 self._book_exit(leg, done_val / done_qty, "SL_HIT_EXCHANGE")
                 return True
+        if self._squared_off_by_angelone(leg):
+            px = self.broker.ltp(EXCH, [leg.token]).get(str(leg.token)) or ref_px or leg.entry_px
+            tg(f"⚠️ {leg.symbol}: AngelOne's 3:10 pm square-off already closed this bot's quantity; "
+               f"no order sent, booked at LTP ₹{px:.2f} (check AngelOne's fill).")
+            self._book_exit(leg, round((done_val + px * (qty - done_qty)) / qty, 2), "SQUARED_OFF_BY_ANGELONE")
+            return True
         side = "BUY" if leg.side == "SELL" else "SELL"
         fill = self.execute_order(leg.symbol, leg.token, side, qty - done_qty, ref_px)
         if fill:
@@ -597,6 +624,18 @@ class LemonnV4AngelBot:
             return False
         self._book_exit(leg, round(done_val / done_qty, 2), reason)
         return True
+
+    def _squared_off_by_angelone(self, leg: Leg) -> bool:
+        """Live, from 15:09 only (AngelOne squares off intraday at 15:10): True if AngelOne's net position,
+        after the other bots' holdings, shows this bot's share of the leg already closed, so a buy-back would
+        open a new position. Before 15:09 it is never assumed (other bots' state files can lag a moment)."""
+        if PAPER_MODE or now_ist() < at_ist(self.today, 15, 9):
+            return False
+        net = self.broker.positions(EXCH)
+        if net is None:
+            return False
+        others = ab.others_expected(self.today, EXCH, ME, STATE_DIR)
+        return net.get(str(leg.token), 0) - others.get(str(leg.token), 0) == 0
 
     def _book_exit(self, leg: Leg, px: float, reason: str):
         leg.exit_px, leg.active, leg.exit_reason = px, False, reason

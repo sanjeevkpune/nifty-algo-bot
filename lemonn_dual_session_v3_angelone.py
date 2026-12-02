@@ -16,7 +16,7 @@ is). Same rules (Tradetron "Lemonn Dual Session NIFTY+SENSEX Final", template 99
     Time exit 14:15 (NIFTY) / 13:30 (SENSEX).
   * AFTERNOON 14:16-14:30 (NIFTY) / 13:35-13:45 (SENSEX): skipped if both morning legs were stopped
     or the morning realised P&L is <= -12,000. Synthetic-future ATM short straddle, same stops.
-    Time exit 15:28.
+    Time exit 15:03 (AngelOne squares off intraday at 15:10).
 
 AngelOne specifics (connection and orders as in the live adaptive_strangle_v2.py, via angelone_broker.py):
   * SmartConnect + TOTP login, never a logout (other bots share the account).
@@ -102,7 +102,7 @@ SPOT_EXCH, SPOT_TOKEN = ab.SPOT[INDEX]
 STRIKE_STEP = P["step"]
 MAX_ORB_PTS = P["orb"]
 M_ENTRY, M_ENTRY_LAST, M_EXIT = (9, 50), (10, 0), P["m_exit"]
-A_ENTRY, A_ENTRY_LAST, A_EXIT = P["a_entry"], P["a_last"], (15, 28)
+A_ENTRY, A_ENTRY_LAST, A_EXIT = P["a_entry"], P["a_last"], (15, 3)   # AngelOne squares off at 15:10
 
 HEDGE_ENABLED = os.environ.get("HEDGE_ENABLED", "0").strip().lower() in ("1", "true", "yes")
 HEDGE_WIDTH_PTS = int(os.environ.get(f"HEDGE_WIDTH_PTS_{INDEX}", str(P["hedge"])))
@@ -112,6 +112,7 @@ USE_EXCHANGE_SL = os.environ.get("USE_EXCHANGE_SL", "1").strip().lower() in ("1"
 MARGIN_HEADROOM = float(os.environ.get("AO_MARGIN_HEADROOM", "1.10"))
 POLL_SECS = float(os.environ.get("AO_POLL_SECS", "3.0"))
 SL_CHECK_SECS = float(os.environ.get("AO_SL_CHECK_SECS", "4.0"))
+FEED_ALERT_SECS = int(os.environ.get("AO_FEED_ALERT_SECS", "60"))       # Telegram if no prices this long
 HOLIDAY_FILE = os.path.join(HERE, "etf_dukan", "nse_holidays.txt")
 
 BOT_TAG = f"🔷 ANGEL v3 · Dual-Session ({INDEX})"
@@ -406,6 +407,12 @@ class LemonnDualAngelBot:
             if done_qty >= qty:
                 self._book_exit(leg, done_val / done_qty, "SL_HIT_EXCHANGE" if reason == "TIME_EXIT" else reason)
                 return True
+        if self._squared_off_by_angelone(leg):
+            px = self.broker.ltp(EXCH, [leg.token]).get(str(leg.token)) or ref_px or leg.entry_px
+            tg(f"⚠️ {leg.symbol}: AngelOne's 3:10 pm square-off already closed this bot's quantity; "
+               f"no order sent, booked at LTP ₹{px:.2f} (check AngelOne's fill).")
+            self._book_exit(leg, round((done_val + px * (qty - done_qty)) / qty, 2), "SQUARED_OFF_BY_ANGELONE")
+            return True
         side = "BUY" if leg.side == "SELL" else "SELL"
         fill = self.execute_order(leg.symbol, leg.token, side, qty - done_qty, ref_px)
         if fill:
@@ -420,6 +427,18 @@ class LemonnDualAngelBot:
             return False
         self._book_exit(leg, round(done_val / done_qty, 2), reason)
         return True
+
+    def _squared_off_by_angelone(self, leg: Leg) -> bool:
+        """Live, from 15:09 only (AngelOne squares off intraday at 15:10): True if AngelOne's net position,
+        after the other bots' holdings, shows this bot's share of the leg already closed, so a buy-back would
+        open a new position. Before 15:09 it is never assumed (other bots' state files can lag a moment)."""
+        if PAPER_MODE or now_ist() < at_ist(self.today, 15, 9):
+            return False
+        net = self.broker.positions(EXCH)
+        if net is None:
+            return False
+        others = ab.others_expected(self.today, EXCH, ME, STATE_DIR)
+        return net.get(str(leg.token), 0) - others.get(str(leg.token), 0) == 0
 
     def _book_exit(self, leg: Leg, px: float, reason: str):
         leg.exit_px, leg.active, leg.exit_reason = px, False, reason
@@ -527,12 +546,18 @@ class LemonnDualAngelBot:
     def monitor_until(self, exit_time: datetime.datetime):
         gap_through: Dict[str, int] = {}
         last_sl_check = 0.0
+        last_ok, alerted = time.time(), False
         while now_ist() < exit_time and not self.halted:
             self.flush_sheet()
             active = [l for l in self.legs if l.active]
             if not any(l.side == "SELL" for l in active):
                 break
             ltp = self.broker.ltp(EXCH, [l.token for l in active])
+            if ltp:
+                last_ok, alerted = time.time(), False
+            elif not alerted and time.time() - last_ok >= FEED_ALERT_SECS:
+                tg(f"⚠️ No AngelOne prices for {FEED_ALERT_SECS}s: the stops are not being checked. Still retrying.")
+                alerted = True
 
             if ltp and self.mtm(ltp) <= DAILY_HARD_STOP:
                 tg(f"🚨 HARD STOP: day MTM ₹{self.mtm(ltp):,.0f} <= ₹{DAILY_HARD_STOP:,.0f}. Closing everything.")
@@ -593,6 +618,15 @@ class LemonnDualAngelBot:
             if rem:
                 ltp = self.broker.ltp(EXCH, [l.token for l in rem])
                 self.close_all(ltp, "TIME_EXIT")
+        # an exit that failed is retried every 10 s for 5 minutes (never past 15:09: AngelOne squares off at 15:10)
+        last = min(exit_time + datetime.timedelta(minutes=5), at_ist(self.today, 15, 9))
+        while any(l.active for l in self.legs) and now_ist() < last:
+            time.sleep(10)
+            ltp = self.broker.ltp(EXCH, [l.token for l in self.legs if l.active])
+            self.close_all(ltp, "EXIT_RETRY")
+        if any(l.active for l in self.legs):
+            tg("🚨 Still open after retrying: " + ", ".join(l.symbol for l in self.legs if l.active)
+               + ". CHECK ANGELONE MANUALLY.")
         self.flush_sheet(force=True)
         self.verify_flat()
 

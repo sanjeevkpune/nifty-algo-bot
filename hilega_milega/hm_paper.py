@@ -127,6 +127,10 @@ class Broker:
         self.tokens = {}
 
     def login(self):
+        import ao_session                      # one AngelOne session shared by every bot (ao_session.py)
+        if ao_session.SHARED:
+            self.smart = ao_session.connect("hilega-milega paper", log=log)
+            return
         missing = [k for k, v in {"API_KEY": API_KEY, "CLIENT_CODE": CLIENT_CODE, "PIN": PIN,
                                   "TOTP_SECRET": TOTP_SECRET}.items() if not v]
         if missing:
