@@ -48,6 +48,8 @@ class LiveLedgerTest(unittest.TestCase):
         L.OUTBOX = os.path.join(self.tmp, "outbox.jsonl")
         L.SENT = os.path.join(self.tmp, "sent.json")
         os.environ["GSHEET_ID_V2"] = "sheet"
+        os.environ.pop("LIVE_LEDGER_OFF", None)          # the test runner sets it; these tests use a fake gspread
+        os.environ.pop("LIVE_LEDGER_SHEET_ID", None)
         SHEET["tabs"].clear()
         FAIL["on"] = False
 
@@ -80,6 +82,45 @@ class LiveLedgerTest(unittest.TestCase):
         L.CONFIG_FILE = os.path.join(self.tmp, "none.env")
         L.record("MACD HA credit spread", "x", 75, 100, 10, ref="m-1")
         self.assertTrue(os.path.exists(L.OUTBOX))
+
+    def test_empty_env_does_not_fall_back_to_config_file(self):
+        """Tests blank GSHEET_ID_V2; the real id in /etc/trade-config/config.env must NOT be used then."""
+        cfg = os.path.join(self.tmp, "config.env")
+        with open(cfg, "w") as f:
+            f.write("GSHEET_ID_V2=REAL-SHEET\n")
+        L.CONFIG_FILE = cfg
+        os.environ["GSHEET_ID_V2"] = ""
+        self.assertIsNone(L._sheet_id())
+        os.environ.pop("GSHEET_ID_V2")
+        self.assertEqual(L._sheet_id(), "REAL-SHEET")     # a missing key still uses the file (the bots need this)
+
+    def test_off_switch_records_nothing(self):
+        os.environ["LIVE_LEDGER_OFF"] = "1"
+        try:
+            L.record("Lemonn v4 straddle", "x", 325, 100, 10, ref="off-1")
+            self.assertFalse(os.path.exists(L.OUTBOX))
+            self.assertNotIn(L.TAB, SHEET["tabs"])
+        finally:
+            os.environ.pop("LIVE_LEDGER_OFF")
+
+    def test_purge_drops_only_paper_bots_rows(self):
+        os.environ.update(PAPER_MODE="False", AO_V4_PAPER_MODE="1", SNS_PAPER_MODE="1")
+        try:
+            FAIL["on"] = True                                         # keep everything queued
+            L.record("Adaptive Strangle", "x", 260, 100, 10, ref="adaptive-2026-12-03-A-B")
+            L.record("Lemonn v4 straddle", "x", 325, 100, 10, ref="ao_v4-2026-12-01")
+            L.record("Sunshine & Sunset", "x", 325, 100, 10, ref="sns-2026-12-15-NIFTY-AM")
+            L.record("Someone new", "x", 1, 1, 0, ref="new-1")
+            with open(L.SENT, "w") as f:
+                json.dump(["adaptive-old", "ao_v3-2026-12-01-x", "sns-2026-12-01-NIFTY-PM"], f)
+            os.environ["AO_V3_PAPER_MODE"] = "1"
+            self.assertEqual(L.purge_paper_rows(), (2, 2))
+            left = [json.loads(l)["ref"] for l in open(L.OUTBOX)]
+            self.assertEqual(left, ["adaptive-2026-12-03-A-B", "new-1"])
+            self.assertEqual(json.load(open(L.SENT)), ["adaptive-old"])
+        finally:
+            for k in ("PAPER_MODE", "AO_V4_PAPER_MODE", "SNS_PAPER_MODE", "AO_V3_PAPER_MODE"):
+                os.environ.pop(k, None)
 
     def test_option_charges(self):
         ch = L.option_charges("SELL", 325, 100.0, 50.0)

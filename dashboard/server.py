@@ -16,6 +16,7 @@ import hmac
 import json
 import os
 import re
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -180,9 +181,24 @@ def strategy_snapshot():
         return {k: [] for k in STRAT_KEYS}
 
 
+def _sheets_client():
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    try:
+        import gsheet_client  # ../gsheet_client.py: waits and retries on Google's "429 quota exceeded"
+        return gsheet_client.service_account(SA_FILE)
+    except ImportError:
+        import gspread  # installed on the VM by startup.sh
+        return gspread.service_account(filename=SA_FILE)
+
+
 def fetch_raw():
-    import gspread  # installed on the VM by startup.sh
-    gc = gspread.service_account(filename=SA_FILE)
+    """3 Google reads per sheet (open, tab list, one batch of ranges), whatever is missing.
+    Ranges on a tab that does not exist yet (a bot that has not written its first row) are shown as empty
+    and left out of the batch. Before, one missing tab made the whole batch fail and every range was read
+    again one by one with a fresh open: about 40 reads a minute, which used up the shared service account's
+    60-reads-a-minute Google quota and broke the bots' and tests' own sheet reads."""
+    gc = _sheets_client()
     out, errors = {}, {}
     for sid_key, sid in (("etf", ETF_SHEET), ("v2", V2_SHEET)):
         names = [n for n, (k, _) in RANGES.items() if k == sid_key]
@@ -192,18 +208,19 @@ def fetch_raw():
             continue
         try:
             sh = gc.open_by_key(sid)
-            res = sh.values_batch_get([RANGES[n][1] for n in names])
-            for n, vr in zip(names, res.get("valueRanges", [])):
-                out[n] = vr.get("values", [])
-        except Exception as e:  # one missing tab fails the whole batch: retry one by one
+            have = {w.title for w in sh.worksheets()}
+            tab = lambda rng: rng.rsplit("!", 1)[0].strip("'").replace("''", "'")
+            for n in [n for n in names if tab(RANGES[n][1]) not in have]:
+                out[n] = []
+            names = [n for n in names if n not in out]
+            if names:
+                res = sh.values_batch_get([RANGES[n][1] for n in names])
+                for n, vr in zip(names, res.get("valueRanges", [])):
+                    out[n] = vr.get("values", [])
+        except Exception as e:
             for n in names:
-                try:
-                    out[n] = gc.open_by_key(sid).values_get(RANGES[n][1]).get("values", [])
-                except Exception as e2:
-                    if "Unable to parse range" in str(e2):   # tab not created yet (bot has not run): show as empty
-                        out[n] = []
-                    else:
-                        errors[n] = str(e2)[:200]
+                out.pop(n, None)
+                errors[n] = str(e)[:200]
     return out, errors
 
 

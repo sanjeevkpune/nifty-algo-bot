@@ -31,8 +31,13 @@ import time
 TMP = tempfile.mkdtemp(prefix="ao_test_")
 os.environ["LEMONN_STATE_DIR"] = TMP
 os.environ["LEMONN_FORCE_INDEX"] = "NIFTY"
-for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GSHEET_ID_V2"):
-    os.environ.pop(k, None)
+# Blank, not pop: the bots load /etc/trade-config/config.env with setdefault, so a popped key comes back with
+# the REAL value on the VM (that is how a 2 Dec test run wrote fake trades to the real sheet and Live P&L tab).
+for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GSHEET_ID_V2", "LIVE_LEDGER_SHEET_ID"):
+    os.environ[k] = ""
+os.environ["SERVICE_ACCOUNT_FILE"] = os.path.join(TMP, "no_service_account.json")
+os.environ["LIVE_LEDGER_OFF"] = "1"
+os.environ["LIVE_LEDGER_STATE_DIR"] = TMP
 os.environ["AO_MIN_CALL_GAP"] = "0"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

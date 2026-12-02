@@ -9,7 +9,7 @@ import tempfile
 import types
 
 TMP = tempfile.mkdtemp()
-os.environ.update(SNS_STATE_DIR=TMP, GSHEET_ID_V2="", SNS_GSHEET_ID="", SNS_LOTS="5", SNS_POLL_SECS="3")
+os.environ.update(SNS_STATE_DIR=TMP, GSHEET_ID_V2="", LIVE_LEDGER_OFF="1", LIVE_LEDGER_SHEET_ID="", TELEGRAM_BOT_TOKEN="", TELEGRAM_CHAT_ID="", SNS_GSHEET_ID="", SNS_LOTS="5", SNS_POLL_SECS="3")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sns_paper as P  # noqa: E402
 
