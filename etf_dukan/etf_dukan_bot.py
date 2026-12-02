@@ -353,6 +353,10 @@ class Broker:
         raise RuntimeError("AngelOne authentication failed after 3 attempts.")
 
     def logout(self):
+        # Several bots share this AngelOne account (the live Adaptive Strangle among them). A logout could end
+        # their sessions too, so it is skipped unless AO_ALLOW_LOGOUT=1; the session expires by itself at night.
+        if os.environ.get("AO_ALLOW_LOGOUT", "0").strip() != "1":
+            return
         try:
             if self.smart:
                 self.smart.terminateSession(CLIENT_CODE)

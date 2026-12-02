@@ -7,13 +7,14 @@ never disturb a bot:
   Adaptive strangle (AngelOne)  trade_log_local.csv (today's last row) + run_lock_<date>_<mode>.json
   Lemonn v3 dual-session (Dhan) state/lemonn_dual_<yyyymmdd>.json
   Lemonn v4 sideways (Dhan)     state/lemonn_v4_<yyyymmdd>.json
+  Lemonn v3 / v4 on AngelOne    state/lemonn_ao_v3_<yyyymmdd>.json, state/lemonn_ao_v4_<yyyymmdd>.json
   ETF ki Dukan (AngelOne)       etf_dukan/logs/<mode>_bot_log.csv + etf_dukan/locks/run_<date>_<mode>.json
   Hilega-Milega paper (AngelOne prices) hilega_milega/state/paper_state.json
   Sunshine & Sunset paper (AngelOne)    sunshine_sunset/state/sns_<yyyymmdd>.json
 plus the VM's disk use.
 
 Totals are REALISED P&L only, live and paper kept apart (never mixed with unrealised gains).
-The Dhan bots report P&L before charges; the adaptive strangle and the ETF bot report it after charges.
+The Dhan and Lemonn AngelOne bots report P&L before charges; the adaptive strangle and the ETF bot report it after charges.
 
 Usage:  python3 daily_summary.py              send today's summary
         python3 daily_summary.py --print      print only, no Telegram
@@ -333,6 +334,10 @@ def main():
            paper=os.environ.get("DHAN_PAPER_MODE", "1").strip() != "0")
     s.dhan("🔶 Lemonn v4 Sideways", f"lemonn_v4_{day:%Y%m%d}.json",
            paper=not env_on("DHAN_V4_LIVE"))
+    s.dhan("🔷 Lemonn v3 Dual-Session (AngelOne)", f"lemonn_ao_v3_{day:%Y%m%d}.json",
+           paper=os.environ.get("AO_V3_PAPER_MODE", "1").strip() != "0")
+    s.dhan("🟣 Lemonn v4 Sideways (AngelOne)", f"lemonn_ao_v4_{day:%Y%m%d}.json",
+           paper=os.environ.get("AO_V4_PAPER_MODE", "1").strip() != "0")
     s.etf()
     s.hm_paper()
     s.sns_paper()

@@ -25,14 +25,17 @@ BOTS = {
     "Lemonn v4 Sideways Straddle (Dhan)": ("Lemonn v4 Sideways", "DHAN_V4_LIVE", "1", "0", "DHAN_V4_NUM_LOTS"),
     "ETF ki Dukan (AngelOne)": ("ETF ki Dukan", "EKD_PAPER_MODE", "0", "1", "EKD_BUY_AMOUNT"),
     "Sunshine & Sunset (AngelOne)": ("Sunshine & Sunset", "SNS_PAPER_MODE", "0", "1", "SNS_LOTS"),
+    "Lemonn v3 Dual-Session (AngelOne)": ("Lemonn v3 Dual-Session (AngelOne)", "AO_V3_PAPER_MODE", "0", "1", "AO_V3_NUM_LOTS"),
+    "Lemonn v4 Sideways Straddle (AngelOne)": ("Lemonn v4 Sideways (AngelOne)", "AO_V4_PAPER_MODE", "0", "1", "AO_V4_NUM_LOTS"),
 }
 ETF = "ETF ki Dukan (AngelOne)"
 # What startup.sh / setup_etf_dukan.sh use when the workflow has never set a value.
 DEFAULTS = {"PAPER_MODE": "0", "NUM_LOTS": "4", "DHAN_PAPER_MODE": "1", "DHAN_NUM_LOTS": "5",
             "DHAN_V4_LIVE": "0", "DHAN_V4_NUM_LOTS": "5", "EKD_PAPER_MODE": "1",
-            "EKD_BUY_AMOUNT": "40000", "EKD_AVG_AMOUNT": "40000", "SNS_PAPER_MODE": "1", "SNS_LOTS": "5"}
+            "EKD_BUY_AMOUNT": "40000", "EKD_AVG_AMOUNT": "40000", "SNS_PAPER_MODE": "1", "SNS_LOTS": "5",
+            "AO_V3_PAPER_MODE": "1", "AO_V3_NUM_LOTS": "5", "AO_V4_PAPER_MODE": "1", "AO_V4_NUM_LOTS": "5"}
 OPTION_KEYS = ["PAPER_MODE", "NUM_LOTS", "DHAN_PAPER_MODE", "DHAN_NUM_LOTS", "DHAN_V4_LIVE", "DHAN_V4_NUM_LOTS",
-               "SNS_PAPER_MODE", "SNS_LOTS"]
+               "SNS_PAPER_MODE", "SNS_LOTS", "AO_V3_PAPER_MODE", "AO_V3_NUM_LOTS", "AO_V4_PAPER_MODE", "AO_V4_NUM_LOTS"]
 ETF_KEYS = ["EKD_PAPER_MODE", "EKD_BUY_AMOUNT", "EKD_AVG_AMOUNT"]
 MAX_LOTS = 20                     # NIFTY freeze limit is 1800 qty (27 lots of 65), SENSEX 1000 (50 lots of 20)
 ETF_MIN, ETF_MAX = 5_000, 200_000

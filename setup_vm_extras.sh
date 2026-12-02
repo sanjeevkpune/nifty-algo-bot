@@ -8,6 +8,9 @@
 #   1b. Crontab lines: Hilega-Milega paper trading 09:25 and 15:30 IST Mon-Fri (tagged "# HM-PAPER")
 #   1c. Crontab line: Sunshine & Sunset paper bot, every 5 min 09:00-15:55 IST Mon-Thu with flock (tagged "# SNS-PAPER");
 #       one process runs the day, a crashed one is restarted and resumes from its state file
+#   1d. Crontab lines: Lemonn v4 sideways straddle and Lemonn v3 dual-session on AngelOne (paper unless the
+#       Bot settings workflow says live): start 09:08 / 09:12 IST Mon-Fri plus a watchdog every 10 min with flock,
+#       so a crashed bot is restarted and resumes its open trade from state/ (tags "# AO-LEMONN-V4", "# AO-LEMONN-V3")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 set -u
@@ -32,6 +35,16 @@ mkdir -p "${TARGET_DIR}/sunshine_sunset/logs" && chown "${USER_NAME}" "${TARGET_
 SNS_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/sns_paper.lock /usr/bin/python3 sunshine_sunset/sns_paper.py >> ${TARGET_DIR}/sunshine_sunset/logs/paper.log 2>&1"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# SNS-PAPER" ; \
   echo "*/5 9-15 * * 1-4 ${SNS_CMD} # SNS-PAPER" ) | crontab -u "${USER_NAME}" -
+
+echo "1d. Lemonn v4 / v3 on AngelOne cron lines (09:08 / 09:12 IST + watchdog every 10 min, Mon-Fri)..."
+AO_ENV="set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR}"
+AO_V4_CMD="/bin/bash -c '${AO_ENV} && /usr/bin/flock -n /tmp/lemonn_ao_v4.lock /usr/bin/python3 lemonn_nifty_sideways_v4_angelone.py >> ${TARGET_DIR}/lemonn_ao_v4.log 2>&1'"
+AO_V3_CMD="/bin/bash -c '${AO_ENV} && /usr/bin/flock -n /tmp/lemonn_ao_v3.lock /usr/bin/python3 lemonn_dual_session_v3_angelone.py >> ${TARGET_DIR}/lemonn_ao_v3.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v -e "# AO-LEMONN-V4" -e "# AO-LEMONN-V3" ; \
+  echo "08 9 * * 1-5 ${AO_V4_CMD} # AO-LEMONN-V4" ; \
+  echo "5-55/10 9-15 * * 1-5 ${AO_V4_CMD} # AO-LEMONN-V4" ; \
+  echo "12 9 * * 1-5 ${AO_V3_CMD} # AO-LEMONN-V3" ; \
+  echo "7-57/10 9-15 * * 1-5 ${AO_V3_CMD} # AO-LEMONN-V3" ) | crontab -u "${USER_NAME}" -
 
 echo "2. journald size limit..."
 mkdir -p /etc/systemd/journald.conf.d
