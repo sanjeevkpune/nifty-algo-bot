@@ -198,5 +198,24 @@ flat = b.verify_flat()
 check("5 full time-exit goes flat and verified", flat and f.net == {CE: 0, PE: 0} and not b.active() and no_live_orders(f),
       f"realized={b.realized:.0f} net={f.net}")
 
+# 6. watchdog: silent while the bot runs or after it finished; runs when the process died with legs open
+import datetime as _dt, json as _json, tempfile as _tf
+_cwd = os.getcwd(); os.chdir(_tf.mkdtemp())
+_day = _dt.date(2026, 12, 3)
+_clock = [bot_mod.at_ist(_day, 11, 0)]
+bot_mod.now_ist = lambda: _clock[0]
+_lock = f"run_lock_{_day}_live.json"
+check("6a watchdog: no lock at 11:00 -> nothing", not bot_mod.watchdog_should_run())
+_clock[0] = bot_mod.at_ist(_day, 9, 45)
+check("6b watchdog: no lock at 09:45 (VM booted late) -> start the bot", bot_mod.watchdog_should_run())
+_clock[0] = bot_mod.at_ist(_day, 11, 0)
+_json.dump({"status": "active", "pid": os.getpid()}, open(_lock, "w"))
+check("6c watchdog: bot alive -> nothing", not bot_mod.watchdog_should_run())
+_json.dump({"status": "active", "pid": 999999}, open(_lock, "w"))
+check("6d watchdog: process gone with legs open -> run (orphan square-off)", bot_mod.watchdog_should_run())
+_json.dump({"status": "flat", "pid": 999999}, open(_lock, "w"))
+check("6e watchdog: day finished -> nothing", not bot_mod.watchdog_should_run())
+os.chdir(_cwd)
+
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

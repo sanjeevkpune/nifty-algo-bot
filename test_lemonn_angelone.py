@@ -10,7 +10,7 @@ simulated clock, so a whole trading day runs in about a second.
 
 Scenarios:
   1. v4 paper: filters pass, straddle sold at 10:00, combined 40% stop closes both legs.
-  2. v4 live: real order path; backup stops placed; time exit 15:20 cancels them and buys back only the
+  2. v4 live: real order path; backup stops placed; time exit 15:06 cancels them and buys back only the
      bot's own quantity while ANOTHER live bot (v3 on AngelOne) is short the same strike; the other
      bot's position is left untouched and the bot's share is verified flat.
   3. v3 live NIFTY: morning CE exchange stop fills, survivor stop modified to cost + 10%, afternoon
@@ -261,7 +261,7 @@ def t2_v4_live_time_exit_with_other_bot():
     check("v4 live: two backup stops placed at 2.5x", len(sl) == 2 and
           all(abs(float(o["triggerprice"]) - l["entry_px"] * 2.5) < 0.2 for o, l in zip(sl, st["legs"])))
     check("v4 live: backup stops cancelled at exit", all(o["status"] == "cancelled" for o in sl))
-    check("v4 live: time exit 15:20", all(l["exit_reason"] == "TIME_EXIT_1520" for l in st["legs"]))
+    check("v4 live: time exit 15:06", all(l["exit_reason"] == "TIME_EXIT" for l in st["legs"]))
     check("v4 live: other bot's 24000 CE short untouched", fake.net.get("24000CE") == -325, fake.net)
     check("v4 live: own PE flat", fake.net.get("24000PE") == 0, fake.net)
     check("v4 live: no 'not flat' alarm", not any("not flat" in m for m in msgs), [m for m in msgs if "flat" in m])
@@ -391,13 +391,61 @@ def t8_relogin():
 
 
 TG4, TG3 = v4.tg, v3.tg
+
+
+def t9_squared_off_by_angelone():
+    """AngelOne's 15:10 square-off already closed the leg: from 15:09 the bot books it instead of buying again."""
+    clock = Clock(at(15, 9, 30))
+    fake = FakeSmart(clock, make_prices(lambda t: 24000))
+    br = setup(v4, clock, fake, paper=False)
+    v4.tg = lambda m: None
+    bot = v4.LemonnV4AngelBot(broker=br)
+    leg = v4.Leg("STRADDLE", "CE", 24000, "NIFTY01DEC2624000CE", "24000CE", "SELL", 325, 100.0)
+    bot.legs = [leg]
+    fake.net["24000CE"] = 0                                    # AngelOne squared it off
+    ok = bot.close_leg(leg, 90.0, "TIME_EXIT")
+    check("square-off: leg booked, no buy order sent", ok and not leg.active and fake.orders == []
+          and leg.exit_reason == "SQUARED_OFF_BY_ANGELONE", (ok, fake.orders, leg.exit_reason))
+    # before 15:09 a flat-looking position is never assumed (another bot's file may lag): the bot buys back
+    clock.t = at(15, 5)
+    leg2 = v4.Leg("STRADDLE", "PE", 24000, "NIFTY01DEC2624000PE", "24000PE", "SELL", 325, 100.0)
+    bot.legs = [leg2]
+    fake.net["24000PE"] = -325
+    bot.close_leg(leg2, 90.0, "TIME_EXIT")
+    check("before 15:09 the normal buy-back is sent", any(o["transactiontype"] == "BUY" for o in fake.orders)
+          and fake.net.get("24000PE") == 0, fake.net)
+    v4.tg = TG4
 for v in (v4, v3):
     v.tg = lambda m, _v=v: None
 TG4, TG3 = v4.tg, v3.tg
 
+
+def t9_squared_off_by_angelone():
+    """AngelOne's 15:10 square-off already closed the leg: from 15:09 the bot books it instead of buying again."""
+    clock = Clock(at(15, 9, 30))
+    fake = FakeSmart(clock, make_prices(lambda t: 24000))
+    br = setup(v4, clock, fake, paper=False)
+    v4.tg = lambda m: None
+    bot = v4.LemonnV4AngelBot(broker=br)
+    leg = v4.Leg("STRADDLE", "CE", 24000, "NIFTY01DEC2624000CE", "24000CE", "SELL", 325, 100.0)
+    bot.legs = [leg]
+    fake.net["24000CE"] = 0                                    # AngelOne squared it off
+    ok = bot.close_leg(leg, 90.0, "TIME_EXIT")
+    check("square-off: leg booked, no buy order sent", ok and not leg.active and fake.orders == []
+          and leg.exit_reason == "SQUARED_OFF_BY_ANGELONE", (ok, fake.orders, leg.exit_reason))
+    # before 15:09 a flat-looking position is never assumed (another bot's file may lag): the bot buys back
+    clock.t = at(15, 5)
+    leg2 = v4.Leg("STRADDLE", "PE", 24000, "NIFTY01DEC2624000PE", "24000PE", "SELL", 325, 100.0)
+    bot.legs = [leg2]
+    fake.net["24000PE"] = -325
+    bot.close_leg(leg2, 90.0, "TIME_EXIT")
+    check("before 15:09 the normal buy-back is sent", any(o["transactiontype"] == "BUY" for o in fake.orders)
+          and fake.net.get("24000PE") == 0, fake.net)
+    v4.tg = TG4
+
 if __name__ == "__main__":
     for t in (t1_v4_paper_combined_stop, t2_v4_live_time_exit_with_other_bot, t3_v3_live_stop_and_survivor,
-              t4_trade_partial, t5_margin_skip, t6_adaptive_clash, t7_restart_reconcile, t8_relogin):
+              t4_trade_partial, t5_margin_skip, t6_adaptive_clash, t7_restart_reconcile, t8_relogin, t9_squared_off_by_angelone):
         try:
             t()
         except Exception as e:

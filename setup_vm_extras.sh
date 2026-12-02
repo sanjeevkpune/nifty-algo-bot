@@ -46,6 +46,29 @@ AO_V3_CMD="/bin/bash -c '${AO_ENV} && /usr/bin/flock -n /tmp/lemonn_ao_v3.lock /
   echo "12 9 * * 1-5 ${AO_V3_CMD} # AO-LEMONN-V3" ; \
   echo "7-57/10 9-15 * * 1-5 ${AO_V3_CMD} # AO-LEMONN-V3" ) | crontab -u "${USER_NAME}" -
 
+echo "1e. Shared AngelOne session: login 09:05, logout 15:45 IST Mon-Fri (tag # AO-SESSION)..."
+mkdir -p "${TARGET_DIR}/state" && chown "${USER_NAME}" "${TARGET_DIR}/state" 2>/dev/null || true
+AO_SESS_CMD="cd ${TARGET_DIR} && /usr/bin/python3 ao_session.py"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# AO-SESSION" ; \
+  echo "05 9 * * 1-5 ${AO_SESS_CMD} login >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ; \
+  echo "45 15 * * 1-5 ${AO_SESS_CMD} logout >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ) | crontab -u "${USER_NAME}" -
+
+echo "1g. Adaptive Strangle watchdog (every 10 min 09:40-15:00 IST, Mon-Fri, tag # ADAPTIVE-WATCHDOG)..."
+# Silent unless the bot's process died with legs open (then it squares them off) or the VM booted after 09:39.
+AD_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/adaptive_strangle.lock /usr/bin/python3 adaptive_strangle_v2.py --watchdog >> ${TARGET_DIR}/algo_trade_v2.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# ADAPTIVE-WATCHDOG" ; \
+  echo "40-59/10 9 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ; \
+  echo "*/10 10-14 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ) | crontab -u "${USER_NAME}" -
+
+echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) taken out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
+# startup.sh still writes their lines; they are commented out here on every boot. The files stay in the repo.
+# To run them again set DHAN_BOTS_ENABLED=1 in config.env and re-run this script.
+if [ "$(grep -E '^DHAN_BOTS_ENABLED=' /etc/trade-config/config.env 2>/dev/null | tail -1 | cut -d= -f2)" != "1" ]; then
+    crontab -u "${USER_NAME}" -l 2>/dev/null \
+        | sed -E '/^[^#].*(lemonn_nifty_sideways_v4_dhan\.py|dhan_improved_with_filters\.py)/s/^/# DHAN-OFF /' \
+        | crontab -u "${USER_NAME}" -
+fi
+
 echo "2. journald size limit..."
 mkdir -p /etc/systemd/journald.conf.d
 cat <<'EOF' > /etc/systemd/journald.conf.d/90-trading-bot.conf

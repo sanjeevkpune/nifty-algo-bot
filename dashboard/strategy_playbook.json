@@ -7,9 +7,19 @@
       "sys"
     ],
     [
+      "09:05",
+      "AngelOne login: one session shared by every AngelOne bot",
+      "sys"
+    ],
+    [
       "09:08",
       "Lemonn v4 wakes and starts watching the open",
       "v4"
+    ],
+    [
+      "09:12",
+      "Lemonn v3 wakes",
+      "v3"
     ],
     [
       "09:15",
@@ -25,11 +35,6 @@
       "09:25",
       "Hilega-Milega paper: fills at the open on the first day after a signal week",
       "hmp"
-    ],
-    [
-      "09:30",
-      "Lemonn v3 wakes",
-      "v3"
     ],
     [
       "09:39",
@@ -67,24 +72,24 @@
       "etf"
     ],
     [
-      "15:10",
-      "Adaptive strangle time exit",
+      "15:00",
+      "Adaptive strangle time exit (AngelOne squares off at 15:10)",
       "adaptive"
     ],
     [
-      "15:14",
-      "Sunshine & Sunset day exit",
-      "sns"
+      "15:03",
+      "Lemonn v3 afternoon exit",
+      "v3"
     ],
     [
-      "15:20",
+      "15:06",
       "Lemonn v4 time exit",
       "v4"
     ],
     [
-      "15:28",
-      "Lemonn v3 afternoon exit",
-      "v3"
+      "15:08",
+      "Sunshine & Sunset day exit",
+      "sns"
     ],
     [
       "15:30",
@@ -93,7 +98,7 @@
     ],
     [
       "15:45",
-      "Daily Telegram summary",
+      "AngelOne logout (after the last bot finishes) · daily Telegram summary",
       "sys"
     ],
     [
@@ -230,7 +235,7 @@
     "facts": [
       [
         "Broker",
-        "Dhan"
+        "AngelOne"
       ],
       [
         "Index",
@@ -250,7 +255,7 @@
       ],
       [
         "Bot",
-        "lemonn_nifty_sideways_v4_dhan.py"
+        "lemonn_nifty_sideways_v4_angelone.py"
       ]
     ],
     "timelines": [
@@ -270,7 +275,7 @@
             "Sell ATM CE + PE (till 10:05)"
           ],
           [
-            "15:20",
+            "15:06",
             "Time exit"
           ]
         ]
@@ -314,7 +319,7 @@
         "kind": "exit",
         "title": "Exit",
         "items": [
-          "Both legs at 15:20, or earlier on a stop."
+          "Both legs at 15:06, or earlier on a stop."
         ]
       },
       {
@@ -341,7 +346,7 @@
     "facts": [
       [
         "Broker",
-        "Dhan"
+        "AngelOne"
       ],
       [
         "Index",
@@ -357,7 +362,7 @@
       ],
       [
         "Bot",
-        "dhan_improved_with_filters.py"
+        "lemonn_dual_session_v3_angelone.py"
       ]
     ],
     "timelines": [
@@ -365,7 +370,7 @@
         "label": "NIFTY days (Mon, Tue, Fri)",
         "steps": [
           [
-            "09:30",
+            "09:12",
             "Bot wakes"
           ],
           [
@@ -381,7 +386,7 @@
             "Afternoon ATM straddle (till 14:30)"
           ],
           [
-            "15:28",
+            "15:03",
             "Afternoon exit"
           ]
         ]
@@ -390,7 +395,7 @@
         "label": "SENSEX days (Wed, Thu)",
         "steps": [
           [
-            "09:30",
+            "09:12",
             "Bot wakes"
           ],
           [
@@ -406,7 +411,7 @@
             "Afternoon ATM straddle (till 13:45)"
           ],
           [
-            "15:28",
+            "15:03",
             "Afternoon exit"
           ]
         ]
@@ -450,7 +455,7 @@
         "title": "Exit",
         "items": [
           "Morning: 14:15 (NIFTY) / 13:30 (SENSEX).",
-          "Afternoon: 15:28."
+          "Afternoon: 15:03."
         ]
       },
       {
@@ -515,7 +520,7 @@
             "Rolls a tested side once"
           ],
           [
-            "15:10",
+            "15:00",
             "Time exit"
           ]
         ]
@@ -563,7 +568,7 @@
         "kind": "exit",
         "title": "Exit",
         "items": [
-          "All legs at 15:10, with re-priced LIMIT orders and confirmed cancels."
+          "All legs at 15:00, with re-priced LIMIT orders and confirmed cancels."
         ]
       },
       {
@@ -828,7 +833,7 @@
             "Sell ATM straddle"
           ],
           [
-            "15:14",
+            "15:08",
             "Day exit"
           ]
         ]
@@ -857,7 +862,7 @@
             "Sell ATM straddle"
           ],
           [
-            "15:14",
+            "15:08",
             "Day exit"
           ]
         ]
@@ -900,7 +905,7 @@
         "title": "Exit",
         "items": [
           "Morning: 10:16 (NIFTY) / 10:30 (SENSEX).",
-          "Afternoon and day: 15:14."
+          "Afternoon and day: 15:08."
         ]
       },
       {
@@ -940,28 +945,28 @@
       "id": "v4",
       "days": "NIFTY expiry week: 0-3 trading days to expiry (Thu, Fri, Mon, Tue)",
       "entry": "10:00-10:05 am",
-      "exit": "3:20 pm, or the 40% combined stop",
+      "exit": "3:06 pm, or the 40% combined stop",
       "holding": "Intraday"
     },
     {
       "id": "v3",
       "days": "NIFTY Mon, Tue, Fri · SENSEX Wed, Thu",
       "entry": "AM 9:50-10:00 · PM NIFTY 2:16-2:30, SENSEX 1:35-1:45",
-      "exit": "AM NIFTY 2:15 / SENSEX 1:30 · PM 3:28",
+      "exit": "AM NIFTY 2:15 / SENSEX 1:30 · PM 3:03",
       "holding": "Intraday, 2 sessions"
     },
     {
       "id": "adaptive",
       "days": "Mon-Fri, when gap and range filters pass",
       "entry": "9:50 am (5 min grace)",
-      "exit": "3:10 pm, or the 40%-of-premium stop",
+      "exit": "3:00 pm, or the 40%-of-premium stop",
       "holding": "Intraday"
     },
     {
       "id": "sns",
       "days": "NIFTY Mon/Tue, SENSEX Wed/Thu, only expiry day + day before",
       "entry": "AM 9:22 (hedges 9:21) · PM NIFTY 2:27, SENSEX 1:35",
-      "exit": "AM NIFTY 10:16 / SENSEX 10:30 · PM 3:14",
+      "exit": "AM NIFTY 10:16 / SENSEX 10:30 · PM 3:08",
       "holding": "Intraday, 2 sessions"
     },
     {

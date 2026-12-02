@@ -1,3 +1,6 @@
 # One NSE trading holiday per line, YYYY-MM-DD (from the NSE holiday circular).
 # Optional: the bot also checks that NIFTYBEES has traded today before doing anything,
 # so a holiday missing here is still caught.
+# 2026 (remaining). Add the 2027 list when NSE publishes its holiday circular (usually mid-December).
+# Sunshine & Sunset and Hilega-Milega paper use only this file; the other bots also check pandas_market_calendars.
+2026-12-25

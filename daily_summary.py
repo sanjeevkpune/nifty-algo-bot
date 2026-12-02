@@ -330,10 +330,11 @@ def main():
 
     s = Summary(day)
     s.adaptive()
-    s.dhan("🔷 Lemonn v3 Dual-Session", f"lemonn_dual_{day:%Y%m%d}.json",
-           paper=os.environ.get("DHAN_PAPER_MODE", "1").strip() != "0")
-    s.dhan("🔶 Lemonn v4 Sideways", f"lemonn_v4_{day:%Y%m%d}.json",
-           paper=not env_on("DHAN_V4_LIVE"))
+    if env_on("DHAN_BOTS_ENABLED"):      # Dhan bots are out of the crontab since 2 Dec 2026 (setup_vm_extras.sh)
+        s.dhan("🔷 Lemonn v3 Dual-Session", f"lemonn_dual_{day:%Y%m%d}.json",
+               paper=os.environ.get("DHAN_PAPER_MODE", "1").strip() != "0")
+        s.dhan("🔶 Lemonn v4 Sideways", f"lemonn_v4_{day:%Y%m%d}.json",
+               paper=not env_on("DHAN_V4_LIVE"))
     s.dhan("🔷 Lemonn v3 Dual-Session (AngelOne)", f"lemonn_ao_v3_{day:%Y%m%d}.json",
            paper=os.environ.get("AO_V3_PAPER_MODE", "1").strip() != "0")
     s.dhan("🟣 Lemonn v4 Sideways (AngelOne)", f"lemonn_ao_v4_{day:%Y%m%d}.json",

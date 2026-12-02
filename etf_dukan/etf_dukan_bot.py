@@ -334,6 +334,14 @@ class Broker:
 
     # --- session ---
     def login(self):
+        try:                                   # one AngelOne session shared by every bot (../ao_session.py)
+            sys.path.insert(0, os.path.dirname(HERE))
+            import ao_session
+        except ImportError:
+            ao_session = None
+        if ao_session and ao_session.SHARED and make_smart.__module__ == __name__:   # tests swap in a fake
+            self.smart = ao_session.connect("etf ki dukan", log=print, timeout=API_TIMEOUT_SECS)
+            return
         missing = [k for k, v in {"API_KEY": API_KEY, "CLIENT_CODE": CLIENT_CODE, "PIN": PIN,
                                   "TOTP_SECRET": TOTP_SECRET}.items() if not v]
         if missing:

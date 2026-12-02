@@ -29,6 +29,7 @@ find "$PROJECT_DIR" -maxdepth 1 -name "run_lock_*.json" -type f -mtime +"$LOCK_D
 # 3. Dhan bots' per-day state files and leftovers from interrupted saves (dhan_token.json is kept)
 if [ -d "$PROJECT_DIR/state" ]; then
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "lemonn_*_2*.json" -mtime +"$STATE_DAYS" -delete
+    find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "ao_master_*.json*" -mtime +3 -delete   # Lemonn AngelOne scrip-master copies
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "*.tmp" -mtime +1 -delete
 fi
 

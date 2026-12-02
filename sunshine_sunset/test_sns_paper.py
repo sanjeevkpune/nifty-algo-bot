@@ -113,8 +113,8 @@ check(am["status"] == "CLOSED" and pm["status"] == "CLOSED", "both sessions trad
 check(am["hedged_at"] <= am["entered_at"] and am["hedged_at"].startswith("09:21") and am["entered_at"].startswith("09:22"),
       f"AM hedges confirmed {am['hedged_at']} before straddle sold {am['entered_at']}")
 check(pm["hedged_at"].startswith("14:26") and pm["entered_at"].startswith("14:27"), "PM hedges 14:26, sell 14:27")
-check(am["legs"]["SCE"]["exit_at"].startswith("10:16") and pm["legs"]["SPE"]["exit_at"].startswith("15:14"),
-      "NIFTY exits 10:16 and 15:14")
+check(am["legs"]["SCE"]["exit_at"].startswith("10:16") and pm["legs"]["SPE"]["exit_at"].startswith("15:08"),
+      "NIFTY exits 10:16 and 15:08")
 check(all(l["reason"] == "TIME EXIT" for l in am["legs"].values()), "quiet day: all legs closed at exit time")
 h = am["legs"]["HCE"]
 check(h["entry"] <= 5.06 and h["strike"] > am["atm"], f"CE hedge OTM at <= Rs5 ({h['symbol']} @ {h['entry']})")
