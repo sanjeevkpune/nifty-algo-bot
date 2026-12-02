@@ -15,6 +15,8 @@
 #       5 min 09:00-15:55 IST Mon-Fri with flock (tag "# MACD-HA"); each run is one short check, positions are NRML
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
+#   4. boot_gate.sh put in front of every bot's cron line, then /run/trading-bot-ready written: after a VM restart
+#      no bot starts until config.env and the paper/live settings are fully written (or 15 min after boot)
 set -u
 
 USER_NAME="${1:-kumar_sanjeev_pune}"
@@ -99,6 +101,18 @@ systemctl restart systemd-journald 2>/dev/null || true
 
 echo "3. apt cache..."
 apt-get clean 2>/dev/null || true
+
+echo "4. Boot gate in front of every bot's cron line, then 'boot setup finished' flag..."
+# After a VM restart cron runs at once, while startup.sh is still rewriting config.env and applying the
+# paper/live settings. boot_gate.sh holds each bot back until the flag below exists (max 15 min after boot).
+# Lines that already have the gate, comments and the log housekeeping lines are left as they are.
+GATE="/bin/sh ${TARGET_DIR}/boot_gate.sh &&"
+crontab -u "${USER_NAME}" -l 2>/dev/null | awk -v gate="${GATE}" '
+    /^[[:space:]]*#/ || /^[A-Z_]+=/ || NF < 6 || index($0, "boot_gate.sh") || !index($0, "python3") { print; next }
+    { n = 0; pos = 0
+      for (i = 1; i <= 5; i++) { match(substr($0, pos + 1), /^[[:space:]]*[^[:space:]]+/); pos += RLENGTH }
+      print substr($0, 1, pos) " " gate substr($0, pos + 1) }' | crontab -u "${USER_NAME}" -
+touch /run/trading-bot-ready 2>/dev/null || true
 
 df -h / | tail -1 | awk '{print "Disk: " $3 " used of " $2 " (" $5 ")"}'
 echo "VM extras done."

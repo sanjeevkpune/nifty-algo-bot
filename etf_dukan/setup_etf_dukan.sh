@@ -114,9 +114,14 @@ fi
 sudo -u "${USER_NAME}" -H bash -c "cd '${BOT_DIR}' && /usr/bin/python3 etf_dukan_bot.py init --if-missing --capital '${CAPITAL}' --start '${START}'" \
     || echo "Warning: init failed."
 
-echo "5. Crontab line (2:45 pm IST, Mon-Fri; VM clock is Asia/Kolkata)..."
+echo "5. Crontab lines (2:45 pm IST + watchdog every 5 min 2:50-3:15 pm, Mon-Fri; VM clock is Asia/Kolkata)..."
+# The watchdog is silent unless the VM was off at 2:45 (it starts the day) or a restart / crash cut today's
+# run short (it resumes it, at most twice; a finished or skipped day is never run again).
 CRON_LINE="45 14 * * 1-5 cd ${BOT_DIR} && /usr/bin/flock -n /tmp/etf_dukan.lock /usr/bin/python3 etf_dukan_bot.py run >> ${BOT_DIR}/logs/cron.log 2>&1 # EKD-ETF-DUKAN"
-( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# EKD-ETF-DUKAN" ; echo "${CRON_LINE}" ) | crontab -u "${USER_NAME}" -
+WD_LINE="50-55/5 14 * * 1-5 cd ${BOT_DIR} && /usr/bin/flock -n /tmp/etf_dukan.lock /usr/bin/python3 etf_dukan_bot.py run --watchdog >> ${BOT_DIR}/logs/cron.log 2>&1 # EKD-ETF-DUKAN"
+WD_LINE2="0-15/5 15 * * 1-5 cd ${BOT_DIR} && /usr/bin/flock -n /tmp/etf_dukan.lock /usr/bin/python3 etf_dukan_bot.py run --watchdog >> ${BOT_DIR}/logs/cron.log 2>&1 # EKD-ETF-DUKAN"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# EKD-ETF-DUKAN" ; echo "${CRON_LINE}" ; echo "${WD_LINE}" ; echo "${WD_LINE2}" ) \
+    | crontab -u "${USER_NAME}" -
 
 echo "ETF ki Dukan bot ready (mode ${MODE_NAME}, sheet ${SHEET})."
 

@@ -360,6 +360,9 @@ def _adaptive_running():
             st = json.load(f)
         if st.get("status") != "active":
             return False
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            if st.get("boot") and st.get("boot") != f.read().strip():
+                return False                    # written before a VM restart: that process is gone
         os.kill(int(st.get("pid")), 0)
         return True
     except Exception:
