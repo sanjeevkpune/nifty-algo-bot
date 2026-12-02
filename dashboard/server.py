@@ -131,8 +131,8 @@ RANGES = {  # name: (sheet, range)
     "hm_weekly": ("v2", "HM_Weekly!A1:P1000"),
     "hmp_trades": ("v2", "HM_Paper_Trades!A1:V3000"),
     "hmp_daily": ("v2", "HM_Paper_Daily!A1:O3000"),
-    "sns_trades": ("v2", "SnS_Paper_Trades!A1:AO3000"),
-    "sns_daily": ("v2", "SnS_Paper_Daily!A1:P2000"),
+    "sns_trades": ("v2", "SnS_Paper_Trades!A1:AP3000"),
+    "sns_daily": ("v2", "SnS_Paper_Daily!A1:Q2000"),
     "strat_rules": ("v2", "'Strategy Rules'!A1:N60"),
     "strat_bt": ("v2", "'Strategy Backtests 5L'!A1:AA60"),
     "strat_monthly": ("v2", "'Strategy Monthly 5L'!A1:Z240"),
@@ -349,7 +349,8 @@ def build(raw, errors):
                        "max_margin": max(margins) if margins else None,
                        "open_now": next((f"{r.get('index')} {r.get('session')}" for r in st_ if r.get("status") == "OPEN"), "Flat")}}
     strategies.append(dict(id="sns", name="Sunshine & Sunset", broker="AngelOne prices", basis="net of charges",
-                           **summ(sns_days, "Paper", sns_days[-1]["date"] if sns_days else
+                           **summ(sns_days, "Live" if str((sorted(sd_, key=lambda r: str(r.get("date")))[-1] if sd_ else {}).get("mode") or "").upper() == "LIVE" else "Paper",
+                                  sns_days[-1]["date"] if sns_days else
                                   (str(sd_[-1].get("date")) if sd_ else ""))))
 
     return {

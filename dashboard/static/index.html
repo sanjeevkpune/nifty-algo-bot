@@ -368,7 +368,7 @@ const STRAT = {
   adaptive: {name: 'Adaptive strangle', c: '#06b6d4', icon: 'bolt'},
   hm: {name: 'Hilega-Milega weekly F&O alerts', c: '#10b981', icon: 'spread'},
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
-  sns: {name: 'Sunshine & Sunset, paper', c: '#f97316', icon: 'sun'},
+  sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
   backtests: {name: 'Backtests', c: '#64748b', icon: 'lab'},
   sys: {name: 'Desk', c: '#94a3b8'},
 };
@@ -745,7 +745,7 @@ function render() {
     table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
   }
   if (vis('sns')) {
-    const sn = d.sns || {summary: {}, days: [], trades: [], daily: []}, ss = sn.summary || {}; banner('sns', 'Paper', ['AngelOne prices']); playbook('sns');
+    const sn = d.sns || {summary: {}, days: [], trades: [], daily: []}, ss = sn.summary || {}; banner('sns', S.sns ? S.sns.mode : 'Paper', ['AngelOne', 'mode and lots: Bot settings workflow']); playbook('sns');
     cards('sns-cards', [['Running P&L, net of charges', S.sns ? S.sns.pnl : null, 'rs', 1], ['Days traded / winning', S.sns ? S.sns.trade_days + ' / ' + S.sns.wins : null],
       ['Sessions entered', ss.sessions, 'n'], ['Stop losses hit', ss.sl_hits, 'n'], ['Average margin, 5 lots', ss.avg_margin, 'rs'], ['Highest margin', ss.max_margin, 'rs'],
       ['Position now', ss.open_now]]);
@@ -755,10 +755,10 @@ function render() {
       ['hedges_confirmed_at', 'Hedges filled'], ['short_ce', 'Short CE'], ['ce_sell', 'Sell', 'p'], ['ce_exit', 'Exit', 'p'], ['ce_exit_reason', 'CE exit'],
       ['short_pe', 'Short PE'], ['pe_sell', 'Sell', 'p'], ['pe_exit', 'Exit', 'p'], ['pe_exit_reason', 'PE exit'], ['premium_collected', 'Premium ₹', 'r'],
       ['net_p_l', 'Net P&L ₹', 'r'], ['margin_required_with_hedges', 'Margin 5 lots ₹', 'r'], ['margin_without_hedges', 'Without hedges ₹', 'r'],
-      ['margin_source', 'Margin from'], ['note', 'Note']], 'No entries yet.');
+      ['margin_source', 'Margin from'], ['note', 'Note'], ['mode', 'Mode']], 'No entries yet.');
     table('sns-daily', sn.daily, [['date', 'Date'], ['day', 'Day'], ['index', 'Index'], ['dte', 'DTE', 'n'], ['status', 'Status'], ['am_net', 'AM net ₹', 'r'],
       ['pm_net', 'PM net ₹', 'r'], ['charges', 'Charges ₹', 'r'], ['day_net', 'Day net ₹', 'r'], ['trailing_sl', 'Trailing SL'],
-      ['max_margin_with_hedges', 'Max margin ₹', 'r'], ['note', 'Note']], 'No days yet.');
+      ['max_margin_with_hedges', 'Max margin ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
   }
   if (vis('backtests')) {
     const bt = d.backtests; banner('backtests', null, ['5 lots · ₹12 lakh']);

@@ -784,11 +784,11 @@
     "facts": [
       [
         "Prices",
-        "AngelOne (paper)"
+        "AngelOne: paper unless set live in Bot settings"
       ],
       [
         "Size",
-        "5 lots"
+        "5 lots (Bot settings workflow)"
       ],
       [
         "Days",
@@ -876,7 +876,7 @@
         "kind": "entry",
         "title": "Entry",
         "items": [
-          "Buy both hedges first; sell the ATM straddle only after both hedges are filled (else the session is skipped).",
+          "Buy both hedges first; sell the ATM straddle only after both hedges are filled (live: order COMPLETE and shown in AngelOne positions), else the session is skipped.",
           "Two sessions a day: morning 9:22, afternoon 14:27 (NIFTY) / 13:35 (SENSEX)."
         ]
       },

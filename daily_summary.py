@@ -258,10 +258,11 @@ class Summary:
                 parts.append(f"{n} {s.get('status')} {inr(g - c)}")
             else:
                 parts.append(f"{n} {s.get('status')}")
-        txt = f"{head} [PAPER] {st.get('index')} ({st.get('dte')} DTE): " + ", ".join(parts)
+        mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
+        txt = f"{head} [{mode}] {st.get('index')} ({st.get('dte')} DTE, {st.get('lots')} lots): " + ", ".join(parts)
         if (st.get("trail") or {}).get("hit"):
             txt += " · trailing stop hit"
-        self.add(txt, net, "PAPER")
+        self.add(txt, net, mode)
         if not st.get("done"):
             self.issues.append("Sunshine & Sunset day not finished at 3:45 pm. Check sunshine_sunset/logs/paper.log.")
 

@@ -4,7 +4,7 @@ name: Bot settings (paper/live, lots)
 #
 #   strategy      one bot, or all of them
 #   mode          keep as is / paper / live
-#   lots          option bots only (1-20). Empty = keep. With "All strategies" it sets all three option bots.
+#   lots          option bots only (1-20). Empty = keep. With "All strategies" it sets all four option bots.
 #   etf amount    ETF ki Dukan only: rupees per buy (new and averaging buys). Empty = keep.
 #   confirm       type LIVE when a bot goes live, or a live bot's size goes up. Otherwise nothing is changed.
 #   Run with everything on "keep" / empty to just see the current settings.
@@ -29,6 +29,7 @@ on:
           - Lemonn v3 Dual-Session (Dhan)
           - Lemonn v4 Sideways Straddle (Dhan)
           - ETF ki Dukan (AngelOne)
+          - Sunshine & Sunset (AngelOne)
       mode:
         description: 'Paper or live'
         required: true
@@ -126,7 +127,7 @@ jobs:
                 sudo chown -R ${VM_USER}:${VM_USER} ${DIR}
                 sudo bash ${DIR}/etf_dukan/setup_etf_dukan.sh ${VM_USER} ${DIR}
                 echo '--- now in config.env:'
-                grep -E '^(PAPER_MODE|NUM_LOTS|DHAN_PAPER_MODE|DHAN_NUM_LOTS|DHAN_V4_LIVE|DHAN_V4_NUM_LOTS)=' /etc/trade-config/config.env
+                grep -E '^(PAPER_MODE|NUM_LOTS|DHAN_PAPER_MODE|DHAN_NUM_LOTS|DHAN_V4_LIVE|DHAN_V4_NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS)=' /etc/trade-config/config.env
                 echo '--- now in etf_dukan.env:'
                 sudo grep -E '^EKD_(PAPER_MODE|BUY_AMOUNT|AVG_AMOUNT)=' /etc/trade-config/etf_dukan.env"; then
             echo "when=Applied on the VM now; each bot uses it from its next start." >> "$GITHUB_OUTPUT"
