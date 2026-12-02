@@ -123,9 +123,8 @@ def run_cmd(args, timeout, cwd=HERE, env=None, offline=True):
     e = dict(os.environ)
     if offline:
         e.update(OFFLINE_ENV)
-    else:
-        for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):      # report scripts print only, never message
-            e[k] = ""
+    # UAT (offline=False) keeps the real settings: those checks are read-only and run with --print /
+    # --no-telegram, and the ETF setup check must SEE the Telegram token to confirm it is configured.
     e.update(env or {})
     p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=e)
     return p.returncode, (p.stdout or "") + (p.stderr or "")

@@ -201,6 +201,22 @@ class OfflineSandbox(unittest.TestCase):
         self.assertEqual(env["LIVE_LEDGER_OFF"], "1")
         self.assertFalse(os.path.exists(env["SERVICE_ACCOUNT_FILE"]))
 
+    def test_uat_keeps_real_telegram_settings(self):
+        """The read-only UAT checks (ETF setup check) must see the real Telegram settings."""
+        rt = load("run_all_tests.py", "rat_t2")
+        seen = {}
+        orig = rt.subprocess.run
+        rt.subprocess.run = lambda args, **kw: seen.update(kw["env"]) or types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        os.environ["TELEGRAM_BOT_TOKEN"] = "real-token"
+        try:
+            rt.run_cmd(["true"], 5, offline=False)
+            self.assertEqual(seen["TELEGRAM_BOT_TOKEN"], "real-token")
+            rt.run_cmd(["true"], 5)
+            self.assertEqual(seen["TELEGRAM_BOT_TOKEN"], "")
+        finally:
+            rt.subprocess.run = orig
+            os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+
     def test_config_file_cannot_refill_blank_keys(self):
         env = dict(GSHEET_ID_V2="")
         for line in ["GSHEET_ID_V2=REAL"]:                # what every bot's config loader does
