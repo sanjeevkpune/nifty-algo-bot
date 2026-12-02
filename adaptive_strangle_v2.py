@@ -21,7 +21,7 @@ import traceback
 import signal
 import csv
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Dict, List
 from zoneinfo import ZoneInfo
 
@@ -43,6 +43,40 @@ import requests
 import gspread
 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
 from SmartApi import SmartConnect
+
+
+def boot_id() -> str:
+    """This boot's id (changes on every VM restart); '' where the system has none (e.g. a laptop)."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+LOCK_SCRIPT_MARK = "adaptive_strangle"        # the running bot's command line contains this
+
+
+def lock_owner_alive(st: dict) -> bool:
+    """Is the process that wrote this run lock still running? After a VM restart the old pid number can
+    belong to an unrelated new process, so a lock from another boot is always dead, and the pid must also
+    still be this script (its command line), not something that happened to get the same number."""
+    pid = st.get("pid")
+    if not pid:
+        return False
+    if st.get("boot") and boot_id() and st.get("boot") != boot_id():
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except Exception:
+        return False
+    try:
+        with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
+            return LOCK_SCRIPT_MARK.encode() in f.read()
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return True                     # no /proc (not Linux): trust the pid check
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -154,6 +188,14 @@ EXIT_MIN_BUFFER_PTS = env_float("EXIT_MIN_BUFFER_PTS", 1.0)
 CANCEL_CONFIRM_SECS = env_int("CANCEL_CONFIRM_SECS", 8)
 MAX_ORDER_QTY = env_int("MAX_ORDER_QTY", 1755)     # one order stays under NSE's Nifty freeze qty (1800)
 TICK = 0.05
+# Backup stop at AngelOne (live only): a resting STOPLOSS_LIMIT BUY on every short leg, so the legs stay protected
+# while the bot or the VM is down (restart, crash). It sits far beyond the bot's own hard SL, so while the bot is
+# running the bot's SL always acts first: trigger = combined entry premium x (1 + MAX_PREMIUM_LOSS_PCT) x
+# BACKUP_SL_BUFFER, and never below 2x the leg's own entry. Every exit / roll cancels it first (as before, the bot
+# cancels all pending orders on its symbols before it sends an exit), and it is placed again after a roll.
+BACKUP_SL = env_bool("ADAPTIVE_BACKUP_SL", True)
+BACKUP_SL_BUFFER = env_float("ADAPTIVE_BACKUP_SL_BUFFER", 1.15)
+BACKUP_SL_LIMIT_PCT = env_float("ADAPTIVE_BACKUP_SL_LIMIT_PCT", 20.0)    # limit price this % above the trigger
 
 NIFTY_SPOT_TOKEN = "99926000"
 TERMINAL_STATES = {"complete", "rejected", "cancelled", "canceled"}
@@ -226,6 +268,7 @@ class Leg:
     entry_px: float
     active: bool = True
     exit_px: float = 0.0
+    sl_order_ids: List[str] = field(default_factory=list)   # backup stop(s) at AngelOne (live only)
 
 # ==========================================
 # 3. BOT
@@ -244,6 +287,7 @@ class Bot:
         self.last_q: Dict[str, float] = {}
         self.lock_path = ""
         self.stop_requested = False
+        self.initial_premium = 0.0
 
     def login(self):
         """AngelOne session: the one shared by every AngelOne bot on the VM (ao_session.py logs in at
@@ -529,6 +573,82 @@ class Bot:
         self.save_state()
         return leg
 
+    # ---------- backup stop at AngelOne (see BACKUP_SL)
+    def backup_sl_trigger(self, leg: Leg) -> float:
+        base = self.initial_premium or leg.entry_px
+        trig = max(base * (1 + MAX_PREMIUM_LOSS_PCT) * BACKUP_SL_BUFFER, leg.entry_px * 2)
+        return round(math.ceil(round(trig / TICK, 6)) * TICK, 2)
+
+    def _place_stop(self, leg: Leg, qty: int, trigger: float, limit: float) -> str:
+        params = {
+            "variety": "STOPLOSS", "tradingsymbol": leg.symbol, "symboltoken": str(leg.token),
+            "transactiontype": "BUY", "exchange": "NFO", "ordertype": "STOPLOSS_LIMIT",
+            "producttype": "INTRADAY", "duration": "DAY", "price": f"{limit:.2f}", "triggerprice": f"{trigger:.2f}",
+            "squareoff": "0", "stoploss": "0", "quantity": int(qty),
+        }
+        res = self.smart.placeOrder(params)
+        if isinstance(res, str) and res.strip():
+            return res.strip()
+        if isinstance(res, dict) and res.get("status") and res.get("data"):
+            d = res["data"]
+            return d if isinstance(d, str) else str(d.get("orderid"))
+        raise OrderError(f"backup stop not accepted for {leg.symbol}: {res!r}")
+
+    def ensure_backup_stops(self):
+        """Live: every active short leg has a resting backup stop at AngelOne. Called after entry and after
+        each roll (an exit / roll cancels all pending orders on the bot's symbols, the other leg's stop too)."""
+        if PAPER_MODE or not BACKUP_SL:
+            return
+        pend = self.open_orders()
+        if pend is None:
+            tg("⚠️ Could not read the order book to check the backup stops at AngelOne.")
+            return
+        live_ids = {str(o.get("orderid")) for o in pend}
+        for leg in self.active():
+            if leg.side != "SELL":
+                continue
+            if leg.sl_order_ids and all(i in live_ids for i in leg.sl_order_ids):
+                continue
+            leg.sl_order_ids = [i for i in leg.sl_order_ids if i in live_ids]
+            if leg.sl_order_ids:     # a part is gone (filled or cancelled): leave it to the bot's own checks
+                continue
+            trig = self.backup_sl_trigger(leg)
+            q = self._quote(leg.token)
+            upper = q.get("upper") or 0
+            limit = trig * (1 + BACKUP_SL_LIMIT_PCT / 100.0)
+            if upper:
+                if upper <= trig:
+                    print(f"Backup stop for {leg.symbol} not placed: trigger {trig:.2f} is above the upper circuit {upper:.2f}")
+                    continue
+                limit = min(limit, upper)
+            limit = round(math.floor(round(limit / TICK, 6)) * TICK, 2)
+            ids, left = [], leg.qty
+            try:
+                while left > 0:
+                    part = min(left, MAX_ORDER_QTY)
+                    ids.append(self._place_stop(leg, part, trig, limit))
+                    left -= part
+            except Exception as e:
+                tg(f"⚠️ Backup stop for {leg.symbol} could not be placed at AngelOne ({e}). The bot's own stop still "
+                   "works while it runs; the leg is unprotected only if the bot or VM goes down.")
+            leg.sl_order_ids = ids
+            if ids:
+                print(f"Backup stop at AngelOne: BUY {leg.qty} {leg.symbol} trigger {trig:.2f} limit {limit:.2f} ({', '.join(ids)})")
+        self.save_state()
+
+    def backup_stop_fill(self, leg: Leg) -> float:
+        """Average price if this leg's backup stop filled at AngelOne, else 0."""
+        if PAPER_MODE or not leg.sl_order_ids:
+            return 0.0
+        q = v = 0.0
+        for oid in leg.sl_order_ids:
+            o = self._order_info(oid)
+            n = float((o or {}).get("filledshares") or 0)
+            if n:
+                q += n
+                v += n * float((o or {}).get("averageprice") or 0)
+        return round(v / q, 2) if q and v else 0.0
+
     @staticmethod
     def _is_terminal(status: str) -> bool:
         return status in TERMINAL_STATES
@@ -727,7 +847,11 @@ class Bot:
                 actual = net.get(leg.symbol, 0)
                 if actual == 0:
                     leg.active, status = False, "already_flat"
-                    px = ref_ltp or leg.entry_px
+                    sl_px = self.backup_stop_fill(leg)
+                    if sl_px:
+                        status = "backup_stop"
+                        tg(f"🛑 {leg.symbol} was closed by its backup stop at AngelOne @ ₹{sl_px:.2f}.")
+                    px = sl_px or ref_ltp or leg.entry_px
                     leg.exit_px = px
                     pnl = ((leg.entry_px - px) if leg.side == "SELL" else (px - leg.entry_px)) * leg.qty
                     self.realized += pnl
@@ -857,7 +981,7 @@ class Bot:
             return
         try:
             with open(self.lock_path, "w") as f:
-                json.dump({"status": "active" if self.active() else "flat", "pid": os.getpid(),
+                json.dump({"status": "active" if self.active() else "flat", "pid": os.getpid(), "boot": boot_id(),
                            "paper": PAPER_MODE, "expiry": str(self.expiry), "realized": self.realized,
                            "qty": self.qty, "rolls": self.rolls,
                            "legs": [l.__dict__ for l in self.legs]}, f, indent=1)
@@ -916,13 +1040,15 @@ class Bot:
         leg_pnl, close_status = self.close_leg(short, self.last_q.get(short.token))
         self.rolls[opt_type] += 1
         
-        if close_status == "already_flat":
+        if close_status in ("already_flat", "backup_stop"):
+            self.ensure_backup_stops()
             self.rolls[opt_type] = MAX_ROLLS_PER_SIDE
             tg(f"⚠️ {opt_type} roll cancelled: {old_sym} was already closed at the broker. No new leg opened.")
             return
             
         new_ltp = self.get_ltp_retry("NFO", contract["token"])
         new_leg = self.open_leg("SHORT_" + opt_type, opt_type, new_strike, contract, "SELL", new_ltp)
+        self.ensure_backup_stops()          # the new leg, and the other leg's stop the roll's cancel removed
         tg(f"🔄 {opt_type} {old_sym} rolled to {new_leg.symbol} @ ₹{new_leg.entry_px:.2f}\nBooked leg P&L: ₹{leg_pnl:,.2f}\n{self.margin_line()}")
 
     def handle_existing_lock(self):
@@ -940,13 +1066,7 @@ class Bot:
             tg(f"⚠️ Bot already ran or skipped today ({st.get('status')}). Not re-entering.")
             return
         pid = st.get("pid")
-        alive = False
-        try:
-            if pid:
-                os.kill(int(pid), 0)
-                alive = True
-        except Exception:
-            alive = False
+        alive = lock_owner_alive(st)
         if alive:
             tg(f"⚠️ Bot is already running (pid {pid}). Not starting a second copy.")
             return
@@ -1091,6 +1211,8 @@ class Bot:
         short_pe = self.open_leg("SHORT_PE", "PE", pe_strike, pe_c, "SELL", ltps.get(pe_c["token"]))
 
         initial_premium = short_ce.entry_px + short_pe.entry_px
+        self.initial_premium = initial_premium
+        self.ensure_backup_stops()
         max_loss = initial_premium * MAX_PREMIUM_LOSS_PCT * self.qty
         initial_ce_sym, initial_pe_sym = short_ce.symbol, short_pe.symbol
         
@@ -1234,11 +1356,7 @@ def watchdog_should_run() -> bool:
         return False
     if st.get("status") != "active":
         return False
-    try:
-        os.kill(int(st.get("pid")), 0)
-        return False            # still running
-    except Exception:
-        return True
+    return not lock_owner_alive(st)     # still running -> nothing to do
 
 
 if __name__ == "__main__":

@@ -166,6 +166,39 @@ PLAN_TIME = env("EKD_PLAN_TIME", "14:50")
 SELL_TIME = env("EKD_SELL_TIME", "15:00")
 BUY_TIME = env("EKD_BUY_TIME", "15:10")
 LATEST_START = env("EKD_LATEST_START", "15:15")   # started later than this: skip the day
+
+
+def boot_id() -> str:
+    """This boot's id (changes on every VM restart); '' where the system has none."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+LOCK_SCRIPT_MARK = "etf_dukan_bot"        # the running bot's command line contains this
+
+
+def lock_owner_alive(st: dict) -> bool:
+    """Is the process that wrote today's lock still running? After a VM restart its old pid number can belong
+    to an unrelated process: a lock from another boot is dead, and the pid must still be this script."""
+    pid = st.get("pid")
+    if not pid:
+        return False
+    if st.get("boot") and boot_id() and st.get("boot") != boot_id():
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except Exception:
+        return False
+    try:
+        with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
+            return LOCK_SCRIPT_MARK.encode() in f.read()
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return True
 SELL_CUTOFF = env("EKD_SELL_CUTOFF", "15:09")     # no new sell order after this
 BUY_CUTOFF = env("EKD_BUY_CUTOFF", "15:24")       # no new buy order after this (market closes 15:30)
 
@@ -968,7 +1001,7 @@ class Bot:
                 cur = json.load(f)
         except Exception:
             pass
-        cur.update(kw, pid=os.getpid(), updated=now_ist().isoformat())
+        cur.update(kw, pid=os.getpid(), boot=boot_id(), updated=now_ist().isoformat())
         with open(self.lock_path, "w") as f:
             json.dump(cur, f, indent=1)
 
@@ -987,13 +1020,7 @@ class Bot:
         except Exception:
             pass
         pid = st.get("pid")
-        alive = False
-        if pid and int(pid) != os.getpid():
-            try:
-                os.kill(int(pid), 0)
-                alive = True
-            except Exception:
-                alive = False
+        alive = bool(pid) and int(pid) != os.getpid() and lock_owner_alive(st)
         if alive:
             tg(f"⚠️ Bot is already running today (pid {pid}). Not starting a second copy.")
             return False
@@ -1728,6 +1755,35 @@ def cmd_status():
         print(f"PENDING (crash?): {list(st['pending'])} -> run `recover`")
 
 
+
+WATCHDOG_MAX_RESUMES = 2
+
+
+def watchdog_decision() -> Optional[bool]:
+    """`run --watchdog` (cron every 5 min 14:50-15:15): None = nothing to do (silent);
+    False = start the day normally (no lock yet: the VM was off at 14:45); True = resume a run whose
+    process is gone (VM restart / crash) that had not finished. A finished or skipped day is never re-run."""
+    today = now_ist().date()
+    path = os.path.join(LOCK_DIR, f"run_{today}_{MODE}.json")
+    if not os.path.exists(path):
+        return False if now_ist() <= at_ist(today, LATEST_START) else None
+    try:
+        with open(path) as f:
+            st = json.load(f)
+    except Exception:
+        return None
+    if st.get("status") in ("done", "skipped") or lock_owner_alive(st):
+        return None
+    if int(st.get("watchdog_resumes", 0)) >= WATCHDOG_MAX_RESUMES:
+        return None
+    st["watchdog_resumes"] = int(st.get("watchdog_resumes", 0)) + 1
+    try:
+        with open(path, "w") as f:
+            json.dump(st, f, indent=1)
+    except Exception:
+        return None
+    return True
+
 def main():
     ap = argparse.ArgumentParser(description="ETF ki Dukan AngelOne bot")
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -1740,6 +1796,8 @@ def main():
     rs.add_argument("--if-missing", action="store_true")
     r = sp.add_parser("run")
     r.add_argument("--resume", action="store_true")
+    r.add_argument("--watchdog", action="store_true",
+                   help="cron after 14:45: start the day if the VM was off at 14:45, or finish a run a restart cut short")
     sp.add_parser("plan")
     sp.add_parser("status")
     sp.add_parser("reconcile")
@@ -1823,11 +1881,19 @@ def main():
         print("sheet outbox empty" if SheetLogger().flush(load_state()) else "some rows still queued")
         return
 
+    resume = a.resume if a.cmd == "run" else False
+    if a.cmd == "run" and a.watchdog:
+        resume = watchdog_decision()
+        if resume is None:
+            return
     bot = Bot()
     _install_signal_handlers(bot)
     if a.cmd == "run":
         try:
-            bot.run(resume=a.resume)
+            if a.watchdog and resume:
+                tg("♻️ ETF bot: today's run was cut short (VM restart or crash). Resuming it now; orders already "
+                   "sent are recovered and the day's sell/buy limits still apply.")
+            bot.run(resume=resume)
         except Exception as e:
             print(f"CRITICAL FAILURE:\n{traceback.format_exc()}")
             tg(f"🚨 ETF BOT CRASH 🚨\n{e}\nNo positions are at risk (delivery only). Pending orders are recovered on the next run "

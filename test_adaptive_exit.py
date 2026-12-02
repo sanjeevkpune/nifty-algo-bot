@@ -12,6 +12,9 @@ Scenarios
   3. Cancel is slow ("cancel pending" for a few polls): the bot must never stack a second order.
   4. Limit rejected (price band): one MARKET attempt follows and fills.
   5. Full run of the time exit (close_leg for CE + PE, then verify_flat) on a stuck-market broker.
+  6. Watchdog decisions, incl. a run lock left from before a VM restart (pid numbers are reused).
+  7. Backup stop at AngelOne: placed per short leg, re-placed after a roll, cancelled before every exit,
+     and a stop that filled while the bot was down is booked at its fill price.
 """
 import os
 import sys
@@ -63,10 +66,13 @@ class FakeAngel:
         oid = str(len(self.orders) + 1)
         o = {"orderid": oid, "tradingsymbol": p["tradingsymbol"], "transactiontype": p["transactiontype"],
              "ordertype": p["ordertype"], "price": float(p["price"]), "quantity": int(p["quantity"]),
-             "filledshares": 0, "averageprice": 0.0, "orderstatus": "open", "variety": "NORMAL", "text": "",
-             "_cancel_at": None}
+             "filledshares": 0, "averageprice": 0.0, "orderstatus": "open", "variety": p.get("variety", "NORMAL"),
+             "triggerprice": float(p.get("triggerprice") or 0), "text": "", "_cancel_at": None}
         self.orders.append(o)
         self.placed.append((p["ordertype"], p["transactiontype"], int(p["quantity"]), float(p["price"])))
+        if p["ordertype"] == "STOPLOSS_LIMIT":       # rests until the market reaches the trigger
+            o["orderstatus"] = "trigger pending"
+            return oid
         live = [x for x in self.orders if x["orderstatus"] in ("open", "cancel pending")
                 and x["tradingsymbol"] == o["tradingsymbol"]]
         self.max_live = max(self.max_live, len(live))
@@ -107,7 +113,7 @@ class FakeAngel:
 
     def cancelOrder(self, oid, variety):
         for o in self.orders:
-            if o["orderid"] == oid and o["orderstatus"] == "open":
+            if o["orderid"] == oid and o["orderstatus"] in ("open", "trigger pending"):
                 o["orderstatus"] = "cancel pending"
                 o["_cancel_at"] = self.cancel_lag_polls
         return {"status": True, "data": {"orderid": oid}}
@@ -120,6 +126,13 @@ class FakeAngel:
                 else:
                     o["_cancel_at"] -= 1
         return {"status": True, "data": [dict(o) for o in self.orders]}
+
+    def fire_stops(self):
+        """The market jumps through every resting stop (e.g. while the VM is down)."""
+        for o in self.orders:
+            if o["orderstatus"] == "trigger pending":
+                o["orderstatus"] = "open"
+                self._fill(o, o["quantity"], o["triggerprice"] + 1)
 
     def position(self):
         return {"status": True, "data": [
@@ -209,13 +222,61 @@ check("6a watchdog: no lock at 11:00 -> nothing", not bot_mod.watchdog_should_ru
 _clock[0] = bot_mod.at_ist(_day, 9, 45)
 check("6b watchdog: no lock at 09:45 (VM booted late) -> start the bot", bot_mod.watchdog_should_run())
 _clock[0] = bot_mod.at_ist(_day, 11, 0)
+bot_mod.LOCK_SCRIPT_MARK = "test_adaptive_exit"           # here the "bot" process is this test
 _json.dump({"status": "active", "pid": os.getpid()}, open(_lock, "w"))
 check("6c watchdog: bot alive -> nothing", not bot_mod.watchdog_should_run())
 _json.dump({"status": "active", "pid": 999999}, open(_lock, "w"))
 check("6d watchdog: process gone with legs open -> run (orphan square-off)", bot_mod.watchdog_should_run())
 _json.dump({"status": "flat", "pid": 999999}, open(_lock, "w"))
 check("6e watchdog: day finished -> nothing", not bot_mod.watchdog_should_run())
+# after a VM restart the old pid number can belong to another process
+_json.dump({"status": "active", "pid": os.getpid(), "boot": "an-earlier-boot"}, open(_lock, "w"))
+check("6f watchdog: lock from before a VM restart -> run (pid reuse ignored)",
+      not bot_mod.boot_id() or bot_mod.watchdog_should_run())
+bot_mod.LOCK_SCRIPT_MARK = "adaptive_strangle_v2.py"     # this test process is not the bot
+_json.dump({"status": "active", "pid": os.getpid(), "boot": bot_mod.boot_id()}, open(_lock, "w"))
+check("6g watchdog: pid alive but it is another program -> run", bot_mod.watchdog_should_run())
+bot_mod.LOCK_SCRIPT_MARK = "test_adaptive_exit"
+check("6h watchdog: same boot, same program -> nothing", not bot_mod.watchdog_should_run())
 os.chdir(_cwd)
+
+# 7. backup stop at AngelOne
+def legs_for(f):
+    return [bot_mod.Leg("SHORT_CE", "CE", 26550, CE, f.tokens[CE], "SELL", 260, 60.0),
+            bot_mod.Leg("SHORT_PE", "PE", 25150, PE, f.tokens[PE], "SELL", 260, 65.0)]
+f = FakeAngel({CE: -260, PE: -260}, market_fills=False)
+b = make_bot(f); b.legs = legs_for(f); b.initial_premium = 125.0
+b.ensure_backup_stops()
+stops = [o for o in f.orders if o["ordertype"] == "STOPLOSS_LIMIT"]
+trig = 125.0 * (1 + bot_mod.MAX_PREMIUM_LOSS_PCT) * bot_mod.BACKUP_SL_BUFFER
+check("7a backup stops placed: one STOPLOSS BUY per leg, beyond the bot's own hard SL",
+      len(stops) == 2 and all(o["variety"] == "STOPLOSS" and o["transactiontype"] == "BUY" and o["quantity"] == 260
+                              and o["triggerprice"] >= trig and o["price"] > o["triggerprice"] for o in stops),
+      f"trigger {stops[0]['triggerprice'] if stops else '-'}")
+b.ensure_backup_stops()
+check("7b second call places nothing new", len([o for o in f.orders if o["ordertype"] == "STOPLOSS_LIMIT"]) == 2)
+# a roll closes CE: its cancel also removes the PE stop -> re-placed
+b.close_leg(b.legs[0], 70.0)
+b.ensure_backup_stops()
+live_stops = [o for o in f.orders if o["orderstatus"] == "trigger pending"]
+check("7c after the CE exit only PE keeps a live stop (re-placed), CE flat, never long",
+      [o["tradingsymbol"] for o in live_stops] == [PE] and f.net[CE] == 0, f"net={f.net}")
+# time exit: the stop is cancelled first, so it can never fire after the exit and leave a long position
+b.cancel_pending_orders("at exit time")
+for leg in b.active():
+    b.close_leg(leg, 70.0)
+flat = b.verify_flat()
+check("7d time exit cancels the stop and goes flat", flat and f.net == {CE: 0, PE: 0} and no_live_orders(f))
+# stop fired while the bot was down: the leg is booked at the stop's fill, no order sent
+f = FakeAngel({CE: -260, PE: -260}, market_fills=False)
+b = make_bot(f); b.legs = legs_for(f); b.initial_premium = 125.0
+b.ensure_backup_stops()
+f.fire_stops()
+n_before = len(f.orders)
+pnl, status = b.close_leg(b.legs[0], 300.0)
+check("7e stop already filled -> booked at its fill price, no new order",
+      status == "backup_stop" and len(f.orders) == n_before and abs(b.legs[0].exit_px - (stops[0]["triggerprice"] + 1)) < 0.06,
+      f"status={status} exit={b.legs[0].exit_px}")
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

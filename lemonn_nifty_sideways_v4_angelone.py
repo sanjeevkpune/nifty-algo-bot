@@ -290,6 +290,12 @@ class LemonnV4AngelBot:
         try:
             with open(self.state_path) as fh:
                 st = json.load(fh)
+            legs_open = any(d.get("active") for d in st.get("legs", []))
+            if "paper" in st and bool(st["paper"]) != PAPER_MODE and legs_open and st.get("phase") != "done":
+                # e.g. a VM restart where the bot came up before the paper/live settings were applied
+                tg(f"🚨 {ME}: today's trade was opened in {'PAPER' if st['paper'] else 'LIVE'} mode but the settings now "
+                   f"say {'PAPER' if PAPER_MODE else 'LIVE'}. Not resuming; CHECK ANGELONE POSITIONS.")
+                raise SystemExit(1)
             self.phase = st.get("phase", "init")
             self.halted = st.get("halted", False)
             self.realized_pnl = float(st.get("realized_pnl", 0.0))

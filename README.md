@@ -82,7 +82,10 @@ so it will differ from the 15-slot backtest.
 * **When:** every weekday, entry 09:50 (5 min grace), exit **15:00**.
 * **Filters (no trade):** opening gap > 0.6%; 09:15-09:50 range > 140 pts; weekend, NSE holiday, key event day; late
   start, missing contract or margin shortfall (logged as SKIPPED).
-* **Risk:** hard stop when the total loss reaches 40% of the premium collected. **Roll:** if spot comes within 40 pts of a
+* **Risk:** hard stop when the total loss reaches 40% of the premium collected. **Backup stop at AngelOne (live):** a
+  resting STOPLOSS_LIMIT BUY on each short leg at combined premium × 1.4 × 1.15 (never below 2× the leg's entry), far
+  beyond the bot's own stop, so the legs stay protected while the bot or VM is down; every exit / roll cancels it first
+  and it is placed again after a roll (`ADAPTIVE_BACKUP_SL=0` turns it off). **Roll:** if spot comes within 40 pts of a
   short strike, that leg is bought back and re-sold 100 pts further out (once per side).
 * **Telegram:** deployed (with margin needed), rolls (with margin), P&L every 90 min, exit. **Sheet:** `Sheet1` of V2.
 * **Tests:** `test_adaptive_exit.py`. Read-only diagnostics: `test_reliability.py`.
@@ -208,7 +211,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 09:00 → exit 15:08, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne | Paper unless `SNS_PAPER_MODE=0` (Bot settings workflow) | `sunshine_sunset/logs/paper.log` |
 | every 5 min 09:15-15:40 (cron, flock); roll 15:15 | MACD Heikin-Ashi monthly NIFTY credit spread, positional (NRML) | `macd_ha/macd_ha_bot.py` | AngelOne | Paper unless `MHA_PAPER_MODE=0` (Bot settings workflow) | `macd_ha/logs/bot.log` |
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
-| 14:45 (sells 15:00, buys 15:10) | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
+| 14:45 (sells 15:00, buys 15:10) + watchdog every 5 min 14:50-15:15 | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
 | 10:15, 11:15 ... 15:15 | Hourly P&L of every option strategy with a trade today, paper and live, in one Telegram message | `hourly_pnl.py` | AngelOne prices | n/a | `hourly_pnl.log` |
 | 09:00 | NSE holidays + key event days to the V2 sheet tab "Market Calendar" | `market_calendar_sync.py` | none | n/a | `market_calendar.log` |
 | 15:45 | Daily summary of all bots to Telegram (reads the bots' files only), plus a warning when tomorrow is a holiday or key event day | `daily_summary.py` | none | n/a | `daily_summary.log` |
@@ -254,6 +257,24 @@ use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` f
 * **Request limits:** the Lemonn bots poll every 3 s and read the order book at most once a second. A session belongs
   to the app key it was made with, so with the shared session every bot uses `API_KEY` (the optional `LEMONN_AO_API_KEY`
   / `EKD_API_KEY` are used only with `AO_SHARED_SESSION=0`).
+
+### If the VM restarts during the day
+
+State files live on the VM's disk (git-ignored, so the boot's `git reset --hard` keeps them) and the watchdog cron
+lines bring each bot back. After a reboot `boot_gate.sh` (put in front of every bot's cron line by
+`setup_vm_extras.sh`) holds the bots until the boot setup has rewritten config.env and applied the Bot settings
+(flag `/run/trading-bot-ready`, or 15 min after boot if the setup failed), so no bot comes up in the wrong paper/live mode.
+Run locks carry the boot id, so a pid number reused after the reboot is never taken for a running bot.
+
+| Bot | After a mid-day restart |
+|---|---|
+| Adaptive Strangle | Not resumed: the watchdog squares off the open legs (on a clean shutdown the bot tries to close them itself). Its backup stops at AngelOne protect the legs while the VM is down. Booted before 09:55: it still trades the day. |
+| Lemonn v3 / v4 | Resume open legs, stops and exits from `state/` within 10 min. Refuse to resume (alert) if the paper/live mode changed. |
+| Sunshine & Sunset | Resumes open sessions; a session whose entry passed while the VM was down is skipped. |
+| MACD HA | Nothing lost: positional (NRML) and checks every 5 min. |
+| ETF ki Dukan | Watchdog: starts the day if the VM was off at 14:45, or resumes a run that was cut short (at most twice); orders already sent are recovered; a finished day is never run again. |
+| Hilega-Milega, hourly P&L, daily summary | Only the slot inside the outage is missed. |
+| Shared AngelOne login | Booted after 09:05: the first bot logs in and shares it. |
 
 ### GCP instance schedule (VM on/off)
 
