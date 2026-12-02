@@ -185,6 +185,10 @@ python3 run_all_tests.py --list           # what is checked
 
 Exit code 0 means everything passed; a report is saved to `logs/test_report_<date>_<time>.txt`.
 
+**From GitHub (no SSH needed):** Actions → **Run all tests (after hours)** → Run workflow. Pick *VM: sanity + regression
++ UAT* (after 15:45 IST; refused while the bots trade), *VM: sanity + regression only*, *VM: sanity only*, or
+*GitHub only* (offline suites on a GitHub runner, any time, VM not needed). Optional: a name filter and Telegram on/off.
+
 ## What runs (Mon to Fri, IST)
 
 | Time | Bot | File | Broker | Mode | Log |
@@ -269,6 +273,7 @@ caps the system journal at 200 MB and empties the apt cache on every boot.
   bot-settings.yml          Manual: paper/live and lots per bot (or all), LIVE confirm, Telegram report
   vm-deploy.yml             Manual: push startup.sh + secrets to VM metadata (optionally re-run it now)
   etf-dukan-check.yml       Manual: runs etf_dukan/check_setup.py on the VM
+  run-tests.yml             Manual: run_all_tests.py on the VM (sanity, regression, read-only UAT) or on GitHub
   hilega-milega-weekly.yml  Fri 16:45 IST (+ Sat/Mon back-ups): Hilega-Milega weekly F&O alerts to Telegram + sheet
 startup.sh                  VM boot script: packages, clone/pull main, /etc/trade-config/config.env, crontab
 requirements.txt            Python packages for the root bots
