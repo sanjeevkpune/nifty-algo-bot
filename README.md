@@ -67,7 +67,7 @@ promise of future returns.
 | Lemonn v4 sideways straddle | NIFTY weekly, 0-3 days to expiry | Intraday | Paper | `lemonn_nifty_sideways_v4_angelone.py` | ₹10.99L (Oct 21 - Oct 26) | 18.0% | −₹1.36L | 17 / 61 |
 | Lemonn v3 dual-session | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu | Intraday, 2 sessions | Paper | `lemonn_dual_session_v3_angelone.py` | ₹9.04L (Aug 23 - Oct 26) | 23.2% | −₹53k | 6 / 39 |
 | Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Paper | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
-| MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Paper (being added in `macd_ha/`) | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
+| MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Paper | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
 | ETF ki Dukan | 47 ETFs + 30 NIFTY 50 stocks, delivery | Positional | Paper (₹40L plan) | `etf_dukan/etf_dukan_bot.py` | ₹40L → ₹80.9L incl. withdrawals (Jan 21 - Nov 26) | 16.1% | −11.7% | — |
 | Hilega-Milega weekly swing | F&O stocks, delivery | Positional (~3 months) | Alerts + paper (₹40L) | `hilega_milega/hm_alerts.py`, `hm_paper.py` | weekly rule, 15 slots (2016 - 2026) | 14.9% CAGR | −26.7% | — |
 
@@ -122,14 +122,14 @@ so it will differ from the 15-slot backtest.
 * **Skips:** Fridays, holidays, key event days (one Telegram note). Details: `sunshine_sunset/README.md`.
 * **Sheet:** `SnS_Paper_Trades`, `SnS_Paper_Daily`. **Tests:** `sunshine_sunset/test_sns_paper.py`, `test_sns_live.py`.
 
-### MACD Heikin-Ashi 2h credit spread v2 (paper, being added)
+### MACD Heikin-Ashi 2h credit spread v2 (paper)
 
 * **What:** NIFTY current-month credit spread, always in a position after the first signal. 2-hour Heikin-Ashi candles,
   MACD (12,26,9): MACD crosses above signal → put credit spread; below → call credit spread. v2 waits for a candle to close
   beyond the crossover candle's high / low (whipsaw filter) and targets ₹80-120 credit.
 * **Exit:** reverse on the confirmed opposite signal; roll to next month at 15:15 when ≤ 7 days to expiry. No stop loss
   (the spread is hedged). On holidays and key event days: no new entry or reversal; an open spread is held.
-* Built in `macd_ha/` (AngelOne, cron every 5 min, `# MACD-HA`); its hourly P&L is read from `state/macd_v2_<date>.json`.
+* Code `macd_ha/macd_ha_bot.py` (AngelOne, NRML, cron every 5 min, `# MACD-HA`, see `macd_ha/README.md`); state `macd_ha/state/macd_ha_state.json`; its hourly P&L is read from `state/macd_v2_<date>.json`. **Tests:** `macd_ha/test_macd_ha.py`.
 
 ### ETF ki Dukan (paper, ₹40 lakh plan)
 
@@ -198,6 +198,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 09:12 → afternoon exit 15:03 + watchdog every 10 min | NIFTY + SENSEX dual-session strangle (Lemonn v3) | `lemonn_dual_session_v3_angelone.py` | AngelOne | Paper unless `AO_V3_PAPER_MODE=0` | `lemonn_ao_v3.log` |
 | 09:39 → exit 15:00 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
 | 09:00 → exit 15:08, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne | Paper unless `SNS_PAPER_MODE=0` (Bot settings workflow) | `sunshine_sunset/logs/paper.log` |
+| every 5 min 09:15-15:40 (cron, flock); roll 15:15 | MACD Heikin-Ashi monthly NIFTY credit spread, positional (NRML) | `macd_ha/macd_ha_bot.py` | AngelOne | Paper unless `MHA_PAPER_MODE=0` (Bot settings workflow) | `macd_ha/logs/bot.log` |
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
 | 14:45 (sells 15:00, buys 15:10) | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
 | 10:15, 11:15 ... 15:15 | Hourly P&L of every option strategy with a trade today, paper and live, in one Telegram message | `hourly_pnl.py` | AngelOne prices | n/a | `hourly_pnl.log` |
@@ -208,6 +209,8 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 **Option exits (2 Dec 2026):** AngelOne squares off intraday positions at 15:10, so the option bots exit one after
 another before it: Adaptive Strangle 15:00, Lemonn v3 afternoon 15:03, Lemonn v4 15:06, Sunshine & Sunset 15:08. From
 15:09 the Lemonn bots check AngelOne before buying back, so a leg AngelOne already squared off is booked, not bought again.
+The MACD HA spread is the one positional bot: its orders are CARRYFORWARD (NRML), so the 15:10 square-off does not
+touch them and its 15:15 monthly roll does not clash with the 15:00-15:08 exits.
 
 **Everything on AngelOne (2 Dec 2026):** `startup.sh` no longer schedules the Dhan bots; see [Retired](#retired).
 
@@ -220,11 +223,11 @@ The values are kept in the VM metadata key `bot-settings` (numbers only) and ove
 otherwise from the next boot. A bot that is already running keeps its settings until its next start.
 
 The crontab is written by `startup.sh` (plus `etf_dukan/setup_etf_dukan.sh` for the ETF line and `setup_vm_extras.sh`
-for the 15:45 summary, the shared AngelOne session, the Hilega-Milega and Sunshine & Sunset paper bots and the two Lemonn AngelOne bots) on every boot. Edit the schedule there, not on the VM.
+for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine & Sunset and MACD HA bots and the two Lemonn AngelOne bots) on every boot. Edit the schedule there, not on the VM.
 
 ### Many bots on one AngelOne account
 
-The Adaptive Strangle (live), Sunshine & Sunset, ETF ki Dukan, Hilega-Milega paper and the two Lemonn AngelOne bots all
+The Adaptive Strangle (live), Sunshine & Sunset, MACD HA spread, ETF ki Dukan, Hilega-Milega paper and the two Lemonn AngelOne bots all
 use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` for the Lemonn bots):
 
 * **One session:** `ao_session.py` logs in once at 09:05 and saves the session to `state/ao_session.json` (owner-only,
@@ -310,6 +313,7 @@ etf_dukan/                  ETF ki Dukan bot, its own README, setup script and s
 dashboard/                  Strategy Desk: password-protected dashboard on port 8080 (see dashboard/README.md)
 hilega_milega/              Hilega-Milega weekly F&O alerts (alerts only, runs on GitHub, not the VM)
 sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle on AngelOne, paper or live (see its README)
+macd_ha/                    MACD Heikin-Ashi 2h monthly NIFTY credit spread, positional, paper or live (see its README)
 ```
 
 The bot scripts stay in the repository root on purpose: the crontab, the relative run-lock files

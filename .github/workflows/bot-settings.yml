@@ -30,6 +30,7 @@ on:
           - Sunshine & Sunset (AngelOne)
           - Lemonn v3 Dual-Session (AngelOne)
           - Lemonn v4 Sideways Straddle (AngelOne)
+          - MACD Heikin-Ashi credit spread (AngelOne)
       mode:
         description: 'Paper or live'
         required: true
@@ -127,7 +128,7 @@ jobs:
                 sudo chown -R ${VM_USER}:${VM_USER} ${DIR}
                 sudo bash ${DIR}/etf_dukan/setup_etf_dukan.sh ${VM_USER} ${DIR}
                 echo '--- now in config.env:'
-                grep -E '^(PAPER_MODE|NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS|AO_V3_PAPER_MODE|AO_V3_NUM_LOTS|AO_V4_PAPER_MODE|AO_V4_NUM_LOTS)=' /etc/trade-config/config.env
+                grep -E '^(PAPER_MODE|NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS|AO_V3_PAPER_MODE|AO_V3_NUM_LOTS|AO_V4_PAPER_MODE|AO_V4_NUM_LOTS|MHA_PAPER_MODE|MHA_LOTS)=' /etc/trade-config/config.env
                 echo '--- now in etf_dukan.env:'
                 sudo grep -E '^EKD_(PAPER_MODE|BUY_AMOUNT|AVG_AMOUNT)=' /etc/trade-config/etf_dukan.env"; then
             echo "when=Applied on the VM now; each bot uses it from its next start." >> "$GITHUB_OUTPUT"
