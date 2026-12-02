@@ -11,6 +11,7 @@ never disturb a bot:
   ETF ki Dukan (AngelOne)       etf_dukan/logs/<mode>_bot_log.csv + etf_dukan/locks/run_<date>_<mode>.json
   Hilega-Milega paper (AngelOne prices) hilega_milega/state/paper_state.json
   Sunshine & Sunset paper (AngelOne)    sunshine_sunset/state/sns_<yyyymmdd>.json
+  MACD Heikin-Ashi credit spread         macd_ha/state/macd_ha_state.json (positional: open spread + realised)
 plus the VM's disk use.
 
 Totals are REALISED P&L only, live and paper kept apart (never mixed with unrealised gains).
@@ -267,6 +268,36 @@ class Summary:
         if not st.get("done"):
             self.issues.append("Sunshine & Sunset day not finished at 3:45 pm. Check sunshine_sunset/logs/paper.log.")
 
+    # ---------------- MACD Heikin-Ashi monthly credit spread (macd_ha/macd_ha_bot.py), positional ----------------
+    def macd_ha(self):
+        head = "📈 MACD HA spread"
+        if os.environ.get("MHA_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+            return
+        st = read_json(os.path.join(HERE, "macd_ha", "state", "macd_ha_state.json"))
+        mode = "LIVE" if os.environ.get("MHA_PAPER_MODE", "1").strip() == "0" else "PAPER"
+        if not st:
+            self.add(f"{head} [{mode}]: no state yet (cron every 5 min 09:00-15:55)")
+            return
+        mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
+        mk, pos = st.get("mark") or {}, st.get("position")
+        if not str(mk.get("time") or "").startswith(self.day.isoformat()):
+            self.issues.append("MACD HA spread bot did not run today (cron every 5 min, see macd_ha/logs/bot.log).")
+        real = float(((st.get("days") or {}).get(self.day.isoformat()) or {}).get("realised") or 0)
+        closed = [t for t in st.get("closed") or [] if str(t.get("closed_at") or "").startswith(self.day.isoformat())]
+        parts = [f"closed {len(closed)} ({inr(real)})"] if closed else []
+        if pos:
+            parts.append(f"holding {pos['side']} {pos['short']['strike']:.0f}/{pos['hedge']['strike']:.0f} "
+                         f"{pos['opt']} exp {pos['expiry']}, open P&L {inr(mk.get('pnl'))}")
+        else:
+            parts.append("flat")
+        sig = (st.get("signal") or {})
+        txt = f"{head} [{mode}]: " + "; ".join(parts)
+        if sig.get("text"):
+            txt += f"\n   signal: {sig['text'][:110]}"
+        if closed:
+            self.ran += 1
+        self.add(txt, real, mode)
+
     # ---------------- VM ----------------
     def vm(self):
         try:
@@ -342,6 +373,7 @@ def main():
     s.etf()
     s.hm_paper()
     s.sns_paper()
+    s.macd_ha()
     s.vm()
 
     if is_holiday(day):

@@ -230,6 +230,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
       <button class="tab" data-t="hm">Hilega-Milega alerts</button>
       <button class="tab" data-t="hmp">Hilega-Milega paper</button>
       <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
+      <button class="tab" data-t="mha">MACD HA spread</button>
       <button class="tab" data-t="backtests">Backtests</button>
     </nav>
   </div>
@@ -240,7 +241,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
       <p class="muted">Times are IST. Rows come from the playbook (dashboard/strategy_playbook.json); open a strategy's tab for its full rules.</p></div>
     <div class="panel"><h3>My trading day <span class="muted" id="day-note"></span></h3><ul class="day" id="day"></ul></div>
     <div class="panel"><h3>All strategies</h3><div class="tw"><table id="ov-table"></table></div>
-      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges. Click a card to open its tab, and any column header to sort.</p></div>
+      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges; the MACD HA spread is realised plus its open spread, net of charges. Click a card to open its tab, and any column header to sort.</p></div>
   </section>
 
   <section id="etf" hidden>
@@ -307,6 +308,20 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="panel"><h3>Days</h3><div class="tw"><table id="sns-daily"></table></div></div>
   </section>
 
+  <section id="mha" hidden>
+    <div class="banner" id="bn-mha"></div>
+    <div class="grid" id="mha-cards"></div>
+    <details class="pb" id="pb-mha" open></details>
+    <div class="panel"><h3>Realised P&amp;L by day (bars) and total P&amp;L incl. the open spread (line)</h3><div class="chart" id="mha-chart"></div></div>
+    <div class="panel"><h3>Spreads, newest first</h3><div class="tw"><table id="mha-trades"></table></div></div>
+    <div class="panel"><h3>Days</h3><div class="tw"><table id="mha-daily"></table></div></div>
+    <div class="panel"><h3>2h Heikin-Ashi candles and MACD, newest first</h3><div class="tw"><table id="mha-signals"></table></div>
+      <p class="muted">One row per closed 2h candle on Tradetron's grid (9:15-10:00, 10-12, 12-14, 14-15:30). "Bull confirmed" = MACD above signal and HA close above the HA high of the last up-cross candle; "Bear confirmed" is the mirror.</p></div>
+    <div class="panel"><h3>Backtest: Tradetron, 5 lots, Oct 2021 - Oct 2026</h3><div class="grid" id="mha-bt-cards"></div>
+      <div class="chart" id="mha-bt-chart"></div><div class="tw"><table id="mha-bt-years"></table></div>
+      <p class="muted" id="mha-bt-note"></p></div>
+  </section>
+
   <section id="backtests" hidden>
     <div class="banner" id="bn-backtests"></div>
     <div class="panel"><h3>Option-selling strategies: 5 lots, ₹12 lakh</h3>
@@ -369,6 +384,7 @@ const STRAT = {
   hm: {name: 'Hilega-Milega weekly F&O alerts', c: '#10b981', icon: 'spread'},
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
   sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
+  mha: {name: 'MACD Heikin-Ashi credit spread', c: '#e11d48', icon: 'spread'},
   backtests: {name: 'Backtests', c: '#64748b', icon: 'lab'},
   sys: {name: 'Desk', c: '#94a3b8'},
 };
@@ -586,7 +602,8 @@ function playbook(id) {
 // ---------------------------------------------------------------- overview
 const SERIES = {
   etf: (d) => (d.etf.nav || []).map((r) => r.net_worth), v4: (d) => d.v4.days.map((r) => r.cum), v3: (d) => d.v3.days.map((r) => r.cum),
-  adaptive: (d) => d.adaptive.days.map((r) => r.cum), hmp: (d) => ((d.hmp || {}).curve || []).map((r) => r.total), sns: (d) => ((d.sns || {}).days || []).map((r) => r.cum)};
+  adaptive: (d) => d.adaptive.days.map((r) => r.cum), hmp: (d) => ((d.hmp || {}).curve || []).map((r) => r.total), sns: (d) => ((d.sns || {}).days || []).map((r) => r.cum),
+  mha: (d) => ((d.mha || {}).days || []).map((r) => r.cum)};
 function overview(d) {
   const S0 = Object.fromEntries(d.strategies.map((s) => [s.id, s]));
   $('ov-cards').replaceChildren(...d.strategies.map((s) => {
@@ -759,6 +776,34 @@ function render() {
     table('sns-daily', sn.daily, [['date', 'Date'], ['day', 'Day'], ['index', 'Index'], ['dte', 'DTE', 'n'], ['status', 'Status'], ['am_net', 'AM net ₹', 'r'],
       ['pm_net', 'PM net ₹', 'r'], ['charges', 'Charges ₹', 'r'], ['day_net', 'Day net ₹', 'r'], ['trailing_sl', 'Trailing SL'],
       ['max_margin_with_hedges', 'Max margin ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
+  }
+  if (vis('mha')) {
+    const m = d.mha || {summary: {}, days: [], trades: [], daily: [], signals: []}, ms = m.summary || {};
+    banner('mha', S.mha ? S.mha.mode : 'Paper', ['AngelOne', 'NRML (positional)', 'mode and lots: Bot settings workflow']); playbook('mha');
+    cards('mha-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Realised', ms.realised, 'rs', 1], ['Open spread P&L', ms.open_pnl, 'rs', 1],
+      ['Position now', ms.position], ['Expiry · days left', ms.expiry ? String(ms.expiry).slice(5) + ' · ' + ms.dte + 'd' : null], ['Signal now', ms.signal],
+      ['Spreads closed / winning', (ms.closed ?? 0) + ' / ' + (ms.wins ?? 0)], ['Average credit per unit', ms.avg_credit, 'p'], ['Margin, 5 lots', ms.margin, 'rs']]);
+    chart('mha-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: 'MACD HA spread P&L', empty: 'No days logged yet. The bot checks every 5 minutes from 9:15.'});
+    table('mha-trades', m.trades, [['opened', 'Opened'], ['side', 'Side'], ['spread', 'Spread'], ['expiry', 'Expiry'], ['short', 'Short'], ['short_sell', 'Sold', 'p'],
+      ['hedge', 'Hedge'], ['hedge_buy', 'Bought', 'p'], ['credit_per_unit', 'Credit / unit', 'p'], ['credit', 'Credit ₹', 'r'], ['margin', 'Margin ₹', 'r'],
+      ['status', 'Status'], ['closed', 'Closed'], ['short_exit', 'Short exit', 'p'], ['hedge_exit', 'Hedge exit', 'p'], ['exit_reason', 'Exit reason'],
+      ['charges', 'Charges ₹', 'r'], ['net_p_l', 'Net P&L ₹', 'r'], ['days_held', 'Days', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No spreads yet.');
+    table('mha-daily', m.daily, [['date', 'Date'], ['position', 'Position'], ['expiry', 'Expiry'], ['dte', 'DTE', 'n'], ['signal', 'Signal'],
+      ['spot', 'Spot', 'p'], ['open_p_l', 'Open P&L ₹', 'r'], ['realised_today', 'Realised today ₹', 'r'], ['realised_total', 'Realised total ₹', 'r'],
+      ['total_p_l', 'Total ₹', 'r'], ['margin', 'Margin ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Signal detail']], 'No days yet.');
+    table('mha-signals', m.signals, [['candle_ist', 'Candle'], ['close', 'Close', 'p'], ['ha_open', 'HA open', 'p'], ['ha_high', 'HA high', 'p'],
+      ['ha_low', 'HA low', 'p'], ['ha_close', 'HA close', 'p'], ['macd', 'MACD', 'p'], ['signal', 'Signal', 'p'], ['histogram', 'Hist', 'p'],
+      ['cross', 'Cross'], ['bull_confirmed', 'Bull'], ['bear_confirmed', 'Bear'], ['bot_action', 'Bot action']], 'No candles logged yet.');
+    const bt = (((d.backtests || {}).library || {}).list || []).find((x) => x.id === 'macd_v2'), p = (bt || {}).perf;
+    if (p) {
+      cards('mha-bt-cards', [['Total net, ' + (p.window || ''), p.total_net, 'rs', 1], ['% per year on ₹12L', p.per_year_on_12l, 'pct', 1],
+        ['Oct23-Oct26 % per year', p.oct23_oct26_per_year, 'pct', 1], ['Losing months', (p.losing_months ?? '—') + ' of ' + (p.months ?? '—')],
+        ['Worst drawdown, month-end', p.worst_drawdown_month_end, 'rs', 1], ['Worst drawdown, daily', p.worst_drawdown_daily, 'rs', 1],
+        ['Worst month (' + (p.worst_month_when || '') + ')', p.worst_month, 'rs', 1], ['Margin, approx.', isN(p.margin_low) ? short(p.margin_low) + ' to ' + short(p.margin_high) : null]]);
+      chart('mha-bt-chart', bt.monthly, {x: 'month', y: 'pnl', line: 'cum', label: 'MACD HA v2 backtest monthly net P&L'});
+      table('mha-bt-years', [Object.fromEntries([['label', 'Net ₹']].concat(bt.years.map((y) => [y.year, y.pnl])))], [['label', '']].concat(bt.years.map((y) => [y.year, y.year, 'r'])));
+      $('mha-bt-note').textContent = (p.notes || '') + ' Same numbers as the Backtests tab (id macd_v2).';
+    } else { $('mha-bt-cards').replaceChildren(el('p', 'muted', 'The macd_v2 backtest row is not in the Strategy Backtests 5L tab.')); }
   }
   if (vis('backtests')) {
     const bt = d.backtests; banner('backtests', null, ['5 lots · ₹12 lakh']);

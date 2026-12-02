@@ -11,6 +11,8 @@
 #   1d. Crontab lines: Lemonn v4 sideways straddle and Lemonn v3 dual-session on AngelOne (paper unless the
 #       Bot settings workflow says live): start 09:08 / 09:12 IST Mon-Fri plus a watchdog every 10 min with flock,
 #       so a crashed bot is restarted and resumes its open trade from state/ (tags "# AO-LEMONN-V4", "# AO-LEMONN-V3")
+#   1h. Crontab line: MACD Heikin-Ashi monthly credit spread (paper unless the Bot settings workflow says live), every
+#       5 min 09:00-15:55 IST Mon-Fri with flock (tag "# MACD-HA"); each run is one short check, positions are NRML
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 set -u
@@ -52,6 +54,12 @@ AO_SESS_CMD="cd ${TARGET_DIR} && /usr/bin/python3 ao_session.py"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# AO-SESSION" ; \
   echo "05 9 * * 1-5 ${AO_SESS_CMD} login >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ; \
   echo "45 15 * * 1-5 ${AO_SESS_CMD} logout >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ) | crontab -u "${USER_NAME}" -
+
+echo "1h. MACD Heikin-Ashi credit spread cron line (every 5 min 9:00-15:55 IST, Mon-Fri, tag # MACD-HA)..."
+mkdir -p "${TARGET_DIR}/macd_ha/logs" "${TARGET_DIR}/macd_ha/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/macd_ha" 2>/dev/null || true
+MHA_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/macd_ha.lock /usr/bin/python3 macd_ha/macd_ha_bot.py >> ${TARGET_DIR}/macd_ha/logs/bot.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MACD-HA" ; \
+  echo "*/5 9-15 * * 1-5 ${MHA_CMD} # MACD-HA" ) | crontab -u "${USER_NAME}" -
 
 echo "1g. Adaptive Strangle watchdog (every 10 min 09:40-15:00 IST, Mon-Fri, tag # ADAPTIVE-WATCHDOG)..."
 # Silent unless the bot's process died with legs open (then it squares them off) or the VM booted after 09:39.

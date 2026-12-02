@@ -133,6 +133,9 @@ RANGES = {  # name: (sheet, range)
     "hmp_daily": ("v2", "HM_Paper_Daily!A1:O3000"),
     "sns_trades": ("v2", "SnS_Paper_Trades!A1:AP3000"),
     "sns_daily": ("v2", "SnS_Paper_Daily!A1:Q2000"),
+    "mha_trades": ("v2", "MACD_HA_Trades!A1:AD2000"),
+    "mha_daily": ("v2", "MACD_HA_Daily!A1:T3000"),
+    "mha_signals": ("v2", "MACD_HA_Signals!A1:P5000"),
     "strat_rules": ("v2", "'Strategy Rules'!A1:N60"),
     "strat_bt": ("v2", "'Strategy Backtests 5L'!A1:AA60"),
     "strat_monthly": ("v2", "'Strategy Monthly 5L'!A1:Z240"),
@@ -353,6 +356,28 @@ def build(raw, errors):
                                   sns_days[-1]["date"] if sns_days else
                                   (str(sd_[-1].get("date")) if sd_ else ""))))
 
+    # MACD Heikin-Ashi monthly credit spread (macd_ha/macd_ha_bot.py on the VM): positional NIFTY put / call spreads
+    mt, md = R.get("mha_trades", []), sorted(R.get("mha_daily", []), key=lambda r: str(r.get("date")))
+    m_last = md[-1] if md else {}
+    m_closed = [r for r in mt if r.get("status") == "CLOSED"]
+    m_open = [r for r in mt if r.get("status") == "OPEN"]
+    m_days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))} for r in md]
+    mha = {"days": m_days, "daily": list(reversed(md)),
+           "trades": sorted(mt, key=lambda r: str(r.get("opened") or ""), reverse=True),
+           "signals": list(reversed(R.get("mha_signals", [])))[:240],
+           "summary": {"total": m_last.get("total_p_l"), "realised": m_last.get("realised_total"),
+                       "open_pnl": m_last.get("open_p_l"), "position": m_last.get("position") or "Flat",
+                       "expiry": m_last.get("expiry"), "dte": m_last.get("dte"), "signal": m_last.get("signal"),
+                       "signal_text": m_last.get("note"), "margin": m_last.get("margin"),
+                       "closed": len(m_closed), "wins": sum(1 for r in m_closed if num(r.get("net_p_l")) > 0),
+                       "avg_credit": (round(sum(num(r.get("credit_per_unit")) for r in mt) / len(mt), 2) if mt else None),
+                       "open_now": (m_open[0].get("spread") if m_open else "Flat")}}
+    strategies.append({"id": "mha", "name": "MACD HA credit spread", "broker": "AngelOne prices",
+                       "basis": "realised + open, net of charges",
+                       "mode": "Live" if str(m_last.get("mode") or "").upper() == "LIVE" else "Paper",
+                       "pnl": round(num(m_last.get("total_p_l")), 2), "trade_days": len(md),
+                       "wins": mha["summary"]["wins"], "last": str(m_last.get("date") or "")})
+
     return {
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         "owner": OWNER,
@@ -369,6 +394,7 @@ def build(raw, errors):
         "hm": hm,
         "hmp": hmp,
         "sns": sns,
+        "mha": mha,
         "backtests": {"library": strategy_library(raw, errors), "tradetron": R.get("tt_backtests", []), "v4_monthly": R.get("tt_v4_monthly", []),
                       "etf_summary": etf_bt_summary, "etf_yearly": etf_bt_yearly},
     }
@@ -422,6 +448,24 @@ def demo_raw():
                        "Day net ₹", "Trailing SL", "Max margin ₹ (with hedges)", "Lots", "Note", "Updated (IST)"],
                       ["2026-12-01", "Tue", "NIFTY", "2026-12-01", "0", "TRADED", "-11939", "6200", "-4700", "1039",
                        "-5739", "", "98765", "5", "", "2026-12-01 15:14"]],
+        "mha_trades": [["Trade id", "Mode", "Side", "Spread", "Expiry", "Lots", "Qty", "Opened", "Spot at entry", "Short",
+                        "Short sell", "Hedge", "Hedge buy", "Credit per unit", "Credit ₹", "Margin ₹", "Margin source",
+                        "Entry signal", "Status", "Closed", "Short exit", "Hedge exit", "Exit reason", "Gross P&L ₹",
+                        "Charges ₹", "Net P&L ₹", "Days held", "Short last", "Hedge last", "Note"],
+                       ["MHA-20261202-1001-BULL", "PAPER", "BULL", "Put credit spread", "2026-12-29", "5", "325",
+                        "2026-12-02 10:01", "26010", "SAMPLE25800PE", "186.5", "SAMPLE25300PE", "88.2", "98.3", "31948",
+                        "612000", "AngelOne API", "BULL confirmed (sample)", "OPEN", "", "", "", "", "3250", "120",
+                        "3130", "0", "176.5", "88.2", ""]],
+        "mha_daily": [["Date", "Mode", "Position", "Expiry", "DTE", "Signal", "MACD", "Signal line", "HA close",
+                       "Bull ref (HA high of up-cross)", "Bear ref (HA low of down-cross)", "Spot", "Open P&L ₹",
+                       "Realised today ₹", "Realised total ₹", "Total P&L ₹", "Margin ₹", "Lots", "Note", "Updated (IST)"],
+                      ["2026-12-02", "PAPER", "BULL PE 25800/25300", "2026-12-29", "27", "BULL", "21.4", "15.2",
+                       "26040", "25980", "25700", "26030", "3130", "0", "0", "3130", "612000", "5", "BULL confirmed (sample)",
+                       "2026-12-02 15:35"]],
+        "mha_signals": [["Candle (IST)", "Open", "High", "Low", "Close", "HA open", "HA high", "HA low", "HA close", "MACD",
+                         "Signal", "Histogram", "Cross", "Bull confirmed", "Bear confirmed", "Bot action"],
+                        ["2026-12-02 09:15-10:00", "25990", "26060", "25970", "26040", "25960", "26060", "25960", "26015",
+                         "21.4", "15.2", "6.2", "", "YES", "", "BULL entry"]],
         "hm_signals": [["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)"],
                        ["2026-11-27 16:45", "2026-11-27", "BUY", "SAMPLE2", "250", "61.2"]],
         "hm_weekly": [["Week ending", "Buy signals", "Sell signals", "Open signals (all)", "Open live signals",

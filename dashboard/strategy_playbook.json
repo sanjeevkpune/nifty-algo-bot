@@ -27,6 +27,11 @@
       "sys"
     ],
     [
+      "09:16",
+      "MACD HA spread: first check of the day (enters if a signal is confirmed and it is flat)",
+      "mha"
+    ],
+    [
       "09:21",
       "Sunshine & Sunset: hedges, then ATM straddle at 9:22 (near-expiry days)",
       "sns"
@@ -55,6 +60,11 @@
       "10:16",
       "Sunshine & Sunset morning exit (NIFTY; SENSEX 10:30)",
       "sns"
+    ],
+    [
+      "12:00",
+      "MACD HA spread: 2h candle closes, signal checked (also 10:00 and 14:00)",
+      "mha"
     ],
     [
       "13:35",
@@ -90,6 +100,11 @@
       "15:08",
       "Sunshine & Sunset day exit",
       "sns"
+    ],
+    [
+      "15:15",
+      "MACD HA spread: monthly roll when 7 days or less to expiry (NRML, not hit by the 15:10 square-off)",
+      "mha"
     ],
     [
       "15:30",
@@ -982,6 +997,135 @@
       "entry": "9:25 am at the opening price",
       "exit": "9:25 am at the open, after weekly RSI < 50",
       "holding": "Swing, weeks to months"
+    },
+    {
+      "id": "mha",
+      "days": "Mon-Fri, every trading day (no new spread on event days)",
+      "entry": "When a 2h candle confirms (checks 9:15-15:25)",
+      "exit": "Confirmed opposite signal; monthly roll at 3:15 pm",
+      "holding": "Positional, days to weeks"
     }
-  ]
+  ],
+  "mha": {
+    "tagline": "Monthly NIFTY credit spreads that follow a 2-hour Heikin-Ashi MACD trend, with the video's whipsaw filter. Positional (NRML), always in a spread once a signal is confirmed.",
+    "style": "Positional · monthly credit spread",
+    "facts": [
+      [
+        "Prices",
+        "AngelOne: paper unless set live in Bot settings"
+      ],
+      [
+        "Size",
+        "5 lots (Bot settings workflow)"
+      ],
+      [
+        "Chart",
+        "NIFTY spot, 2h Heikin-Ashi, MACD 12/26/9"
+      ],
+      [
+        "Orders",
+        "NRML (CARRYFORWARD), held overnight"
+      ],
+      [
+        "Bot",
+        "macd_ha/macd_ha_bot.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "A trading day",
+        "steps": [
+          [
+            "09:15",
+            "First check: yesterday's last candle"
+          ],
+          [
+            "10:00",
+            "2h candle closes: check"
+          ],
+          [
+            "12:00",
+            "2h candle closes: check"
+          ],
+          [
+            "14:00",
+            "2h candle closes: check"
+          ],
+          [
+            "15:15",
+            "Roll if 7 days or less to expiry"
+          ],
+          [
+            "15:25",
+            "Last new entry"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "Instrument",
+        "items": [
+          "NIFTY monthly options, strikes in 100s.",
+          "Bullish: put credit spread (sell PE near ₹185, buy PE near ₹85). Bearish: call credit spread (sell CE near ₹150, buy CE near ₹50). Credit about ₹100 (80-120).",
+          "The hedge is never more than 2% of spot away from the short."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Entry",
+        "items": [
+          "Bull confirmed: on the last closed 2h HA candle MACD is above its signal AND the HA close is above the HA high of the candle where MACD crossed up. Bear is the mirror (below the HA low of the down-cross candle).",
+          "Checked every 5 minutes; only closed 2h candles count (9:15-10:00, 10-12, 12-14, 14-15:30). New entries 9:15-15:25.",
+          "Live: hedge bought first and confirmed in AngelOne positions, then the short is sold. Margin checked against funds first."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit and reverse",
+        "items": [
+          "A confirmed opposite signal closes the spread and opens the other one. An unconfirmed cross does nothing.",
+          "Live exit: buy back the short first, then sell the hedge, only the bot's own quantity."
+        ]
+      },
+      {
+        "kind": "add",
+        "title": "Monthly roll",
+        "items": [
+          "From 15:15 on a day with 7 calendar days or less to the held expiry: close, then reopen in the next month if the signal is still confirmed.",
+          "A new entry within 7 days of the monthly expiry goes straight to the next month."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "No stop loss: the confirmed opposite signal is the exit (stop-and-reverse)."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "No-trade days",
+        "items": [
+          "Key event days (RBI, Budget, results, Fed reaction) and NSE holidays: no new entry, reversal entry or re-entry; an open hedged spread is held."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing and costs",
+        "items": [
+          "5 lots = 325 qty. Margin from AngelOne's calculator at entry (about ₹6-7.5L).",
+          "Paper fills at the best bid/ask; P&L after ₹20 per order and taxes."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Backtest (5 lots, ₹12L)",
+        "items": [
+          "Oct 2021-Oct 2026: ₹5.99L net, about 9.8% a year, 23 losing months of 61, worst month-end drawdown ₹1.11L (Tradetron, template 999573930)."
+        ]
+      }
+    ]
+  }
 }
