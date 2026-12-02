@@ -179,6 +179,15 @@ svg.grow .ln{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.3s .2s cubi
 svg.grow .area{animation:fade 1s .5s both}svg.grow .pt{animation:fade .4s 1.2s both}
 @keyframes draw{to{stroke-dashoffset:0}}@keyframes fade{from{opacity:0}}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
+.hbars{display:flex;flex-direction:column;gap:7px}
+.hbar{display:grid;grid-template-columns:minmax(120px,220px) 1fr 64px;align-items:center;gap:10px;font-size:13px}
+.hbar .tr{height:14px;background:var(--panel2);border-radius:7px;overflow:hidden}
+.hbar .fl{height:100%;border-radius:7px;background:var(--c,var(--accent))}
+.hbar b{text-align:right;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:3px;border-radius:2px;background:var(--c)}
+@media (max-width:560px){.hbar{grid-template-columns:110px 1fr 52px;font-size:12px}}
 .chip{font:inherit;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--muted);cursor:pointer;transition:.2s}
 .chip:hover{color:var(--fg);border-color:var(--accent)}.chip.on{color:#fff;border-color:transparent;background:linear-gradient(135deg,var(--accent),var(--accent2))}
 .chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -231,6 +240,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
       <button class="tab" data-t="hmp">Hilega-Milega paper</button>
       <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
       <button class="tab" data-t="backtests">Backtests</button>
+      <button class="tab" data-t="compare">Backtest comparison</button>
     </nav>
   </div>
 
@@ -239,6 +249,8 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="panel"><h3>When each strategy trades</h3><div class="tw"><table id="ov-sched"></table></div>
       <p class="muted">Times are IST. Rows come from the playbook (dashboard/strategy_playbook.json); open a strategy's tab for its full rules.</p></div>
     <div class="panel"><h3>My trading day <span class="muted" id="day-note"></span></h3><ul class="day" id="day"></ul></div>
+    <div class="panel"><h3>Holidays and key event days</h3><div class="tw"><table id="ov-cal"></table></div>
+      <p class="muted">On an NSE holiday no bot trades. On a key event day (RBI rate decision, Union Budget, election results, US Fed decision) the option bots do not trade and send one Telegram note; ETF ki Dukan and Hilega-Milega carry on. From etf_dukan/nse_holidays.txt and market_events.txt in the repo (also copied to the "Market Calendar" tab of the V2 sheet every morning).</p></div>
     <div class="panel"><h3>All strategies</h3><div class="tw"><table id="ov-table"></table></div>
       <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges. Click a card to open its tab, and any column header to sort.</p></div>
   </section>
@@ -323,6 +335,19 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
       <h3>Return by year</h3><div class="chart" id="etfbt-chart"></div></div>
   </section>
 
+  <section id="compare" hidden>
+    <div class="banner" id="bn-compare"></div>
+    <div class="panel"><h3>Return per year on ₹12 lakh (5 lots)</h3><div class="hbars" id="cmp-bars"></div>
+      <p class="muted">Average month × 12 on ₹12 lakh over each strategy's own window. Strategies without a backtest yet are left out.</p></div>
+    <div class="panel"><h3>Side by side</h3><div class="tw"><table id="cmp-table"></table></div>
+      <p class="muted">"Return ÷ drawdown" = total net P&amp;L divided by the worst month-end drawdown (higher is steadier). "Oct23-Oct26" is the same 37 months for every strategy, the fairest single comparison. Click a row to open its full report in the Backtests tab.</p></div>
+    <div class="panel"><h3>Running total by month, all strategies</h3><div class="legend" id="cmp-legend"></div><div class="chart" id="cmp-lines"></div></div>
+    <div class="panel"><h3>Net P&amp;L by calendar year (2021 = Oct-Dec, 2026 = to Oct)</h3><div class="tw"><table id="cmp-years"></table></div></div>
+    <div class="panel"><h3>ETF ki Dukan (different basis: ₹40 lakh, delivery)</h3><div class="grid" id="cmp-etf"></div>
+      <p class="muted">Python backtest of the new setup, Jan 2021 to Nov 2026, with the ₹15k monthly withdrawal. Not comparable rupee for rupee with the option strategies above.</p></div>
+    <p class="muted">Backtests use Tradetron 1-minute option data (ETF: daily closes). Past results are not a promise of future returns.</p>
+  </section>
+
   <footer class="foot"><span id="foot-l">Strategy Desk</span><span><i>Plan the trade, trade the plan.</i></span></footer>
 </div>
 <script>
@@ -370,6 +395,7 @@ const STRAT = {
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
   sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
   backtests: {name: 'Backtests', c: '#64748b', icon: 'lab'},
+  compare: {name: 'Backtest comparison', c: '#0ea5e9', icon: 'lab'},
   sys: {name: 'Desk', c: '#94a3b8'},
 };
 document.querySelectorAll('.tab').forEach((t) => { const s = STRAT[t.dataset.t]; if (s) { t.style.setProperty('--c', s.c); t.prepend(document.createElement('i')); } });
@@ -605,6 +631,11 @@ function overview(d) {
   ROWHOOK['ov-sched'] = (tr, row) => { tr.classList.add('pick'); tr.tabIndex = 0; tr.title = 'Open ' + row.name;
     tr.firstChild.style.borderLeft = '3px solid ' + ((STRAT[row.id] || {}).c || 'transparent');
     tr.addEventListener('click', () => show(row.id)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') show(row.id); }); };
+  const today = new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+  const cal = (d.calendar || []).map((r) => ({...r, status: r.date < today ? 'Past' : r.date === today ? 'Today' : 'Upcoming'}));
+  ROWHOOK['ov-cal'] = (tr, row) => { if (row.status === 'Past') tr.style.opacity = '.55'; if (row.status === 'Today') tr.style.fontWeight = '650'; };
+  table('ov-cal', cal.filter((r) => r.status !== 'Past').concat(cal.filter((r) => r.status === 'Past').reverse()),
+    [['date', 'Date'], ['day', 'Day'], ['type', 'Type'], ['what', 'What'], ['bots', 'Bots'], ['status', 'Status']], 'No holidays or event days recorded.');
   table('ov-sched', sched, [['name', 'Strategy'], ['mode', 'Mode'], ['days', 'Trading days'], ['entry', 'Entry time'], ['exit', 'Exit time'], ['holding', 'Holding']], 'No schedule in the playbook file.');
   deskDay();
 }
@@ -673,6 +704,77 @@ function renderLibrary(lib) {
     if (typeof p.report === 'string' && /^https:\/\//.test(p.report)) { const a = el('a', '', 'Open the Tradetron report'); a.href = p.report; a.target = '_blank'; a.rel = 'noopener'; const q = el('p'); q.append(a); box.append(q); }
   }
   stagger(box);
+}
+
+// ---------------------------------------------------------------- backtest comparison
+const CMP_COLORS = ['#8b5cf6', '#6366f1', '#06b6d4', '#f97316', '#10b981', '#ef4444', '#eab308', '#ec4899', '#14b8a6', '#64748b'];
+function cmpColor(id, i) { return (STRAT[id] || {}).c && !['backtests', 'compare', 'sys'].includes(id) ? STRAT[id].c : CMP_COLORS[i % CMP_COLORS.length]; }
+function multiLine(id, series, label) {
+  const box = $(id); box.replaceChildren();
+  const months = [...new Set(series.flatMap((s) => s.points.map((p) => p.month)))].sort();
+  if (!months.length) { box.append(el('p', 'muted', 'No monthly rows yet.')); return; }
+  if (!box.clientWidth) return;
+  const W = Math.max(300, box.clientWidth), H = 260, m = {t: 12, r: 10, b: 24, l: 58};
+  const ys = series.flatMap((s) => s.points.map((p) => p.cum)).filter(isN);
+  let lo = Math.min(0, ...ys), hi = Math.max(0, ...ys); if (lo === hi) hi += 1;
+  const pad = (hi - lo) * 0.06; lo -= lo < 0 ? pad : 0; hi += pad;
+  const x = (i) => m.l + (W - m.l - m.r) * (months.length === 1 ? 0.5 : i / (months.length - 1));
+  const y = (v) => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  const svg = sv('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label});
+  if (ANIM && !REDUCED) svg.classList.add('grow');
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4;
+    svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)', 'stroke-dasharray': '3 4'}));
+    svg.append(sv('text', {x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end'}, short(v))); }
+  if (lo < 0) svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: 'var(--muted)', 'stroke-opacity': '.6'}));
+  const every = Math.max(1, Math.ceil(months.length / Math.floor((W - m.l) / 64)));
+  months.forEach((mo, i) => { if (i % every === 0) svg.append(sv('text', {x: x(i), y: H - 6, 'text-anchor': 'middle'}, String(mo).replace(/^20(\d\d)-/, '$1-'))); });
+  const idx = Object.fromEntries(months.map((mo, i) => [mo, i]));
+  series.forEach((s) => { if (!s.points.length) return;
+    const d = s.points.map((p, j) => (j ? 'L' : 'M') + x(idx[p.month]).toFixed(1) + ' ' + y(p.cum).toFixed(1)).join('');
+    svg.append(sv('path', {class: 'ln', d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', pathLength: 1})); });
+  const tip = el('div', 'tip'); tip.hidden = true;
+  const guide = sv('line', {y1: m.t, y2: H - m.b, stroke: 'var(--muted)', 'stroke-dasharray': '2 3', opacity: 0}); svg.append(guide);
+  const step = (W - m.l - m.r) / Math.max(1, months.length - 1);
+  months.forEach((mo, i) => { const hit = sv('rect', {x: x(i) - step / 2, width: step, y: m.t, height: H - m.t - m.b, fill: 'transparent'});
+    hit.addEventListener('pointermove', (ev) => {
+      const vals = series.map((s) => { const p = s.points.filter((q) => q.month <= mo).pop(); return p ? s.name + ' ' + fmt(p.cum, 'rs') : null; }).filter(Boolean);
+      tip.textContent = mo + ' · ' + vals.join(' · '); tip.style.whiteSpace = 'normal'; tip.style.maxWidth = '320px'; tip.hidden = false;
+      guide.setAttribute('x1', x(i)); guide.setAttribute('x2', x(i)); guide.setAttribute('opacity', 1);
+      const b = box.getBoundingClientRect(); tip.style.left = Math.max(0, Math.min(ev.clientX - b.left + 12, box.clientWidth - tip.offsetWidth)) + 'px'; tip.style.top = Math.max(0, ev.clientY - b.top - 60) + 'px'; });
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; guide.setAttribute('opacity', 0); }); svg.append(hit); });
+  box.append(svg, tip);
+}
+function renderCompare(bt) {
+  const list = ((bt.library || {}).list || []).filter((s) => s.perf);
+  const rows = list.map((s, i) => { const p = s.perf;
+    const months = isN(p.months) ? p.months : null, losing = isN(p.losing_months) ? p.losing_months : null;
+    return {id: s.id, color: cmpColor(s.id, i), name: s.rules.strategy, group: p.type || s.rules.group, window: p.window, total: p.total_net,
+      pct: p.per_year_on_12l, c_pct: p.oct23_oct26_per_year, c_total: p.oct23_oct26_net,
+      win_m: months && losing !== null ? Math.round((months - losing) / months * 1000) / 10 : null,
+      dd: p.worst_drawdown_month_end, worst: p.worst_month,
+      rdd: isN(p.total_net) && isN(p.worst_drawdown_month_end) && p.worst_drawdown_month_end ? Math.round(p.total_net / Math.abs(p.worst_drawdown_month_end) * 10) / 10 : null,
+      margin: isN(p.margin_low) ? short(p.margin_low) + '-' + short(p.margin_high).replace('₹', '') : ''}; })
+    .sort((a, b) => (b.pct ?? -1e9) - (a.pct ?? -1e9));
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.pct || 0)));
+  $('cmp-bars').replaceChildren(...rows.map((r) => { const b = el('div', 'hbar'); b.style.setProperty('--c', r.color);
+    const tr = el('div', 'tr'), fl = el('div', 'fl'); fl.style.width = Math.max(1, Math.abs(r.pct || 0) / max * 100) + '%'; if ((r.pct || 0) < 0) fl.style.background = 'var(--bad)'; tr.append(fl);
+    b.append(el('span', '', r.name), tr, el('b', '', isN(r.pct) ? fmt(r.pct, 'pct') : '—')); return b; }));
+  ROWHOOK['cmp-table'] = (tr, row) => { tr.classList.add('pick'); tr.tabIndex = 0; tr.firstChild.style.borderLeft = '3px solid ' + row.color;
+    const go = () => { PICK = row.id; show('backtests'); }; tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); };
+  table('cmp-table', rows, [['rank', '#', 'n'], ['name', 'Strategy'], ['group', 'Type'], ['window', 'Window'], ['total', 'Total net ₹', 'r'], ['pct', '% / yr', 'p'],
+    ['c_total', 'Oct23-Oct26 net ₹', 'r'], ['c_pct', 'Oct23-Oct26 % / yr', 'p'], ['win_m', 'Winning months %', 'p'], ['dd', 'Worst DD ₹', 'r'], ['rdd', 'Return ÷ drawdown', 'p'],
+    ['worst', 'Worst month ₹', 'r'], ['margin', 'Margin (approx.)']], 'No backtests in the Strategy Backtests 5L tab yet.');
+  const series = rows.map((r) => ({name: r.name, color: r.color, points: (list.find((s) => s.id === r.id).monthly || []).filter((p) => isN(p.cum))}));
+  $('cmp-legend').replaceChildren(...series.map((s) => { const sp = el('span'); const i = el('i'); i.style.setProperty('--c', s.color); sp.append(i, document.createTextNode(s.name)); return sp; }));
+  multiLine('cmp-lines', series, 'Running total by month for every strategy');
+  const yrs = ['2021', '2022', '2023', '2024', '2025', '2026'];
+  ROWHOOK['cmp-years'] = (tr, row) => { tr.firstChild.style.borderLeft = '3px solid ' + row.color; };
+  table('cmp-years', rows.map((r) => Object.assign({name: r.name, color: r.color}, Object.fromEntries((list.find((s) => s.id === r.id).years || []).map((y) => [y.year, y.pnl])))),
+    [['name', 'Strategy']].concat(yrs.map((y) => [y, y, 'r'])), 'No rows.');
+  const e = bt.etf_summary || {};
+  cards('cmp-etf', [['Fund + withdrawn (from ₹40L)', e['Fund + withdrawn (from 40L)'], 'rs'], ['XIRR per year', e['XIRR %'], 'pct'], ['Max drawdown', e['Max drawdown %'], 'pct'], ['NIFTYBEES XIRR, same withdrawals', e['NIFTYBEES XIRR %'], 'pct']]);
+  stagger($('compare'));
 }
 
 // ---------------------------------------------------------------- render
@@ -759,6 +861,11 @@ function render() {
     table('sns-daily', sn.daily, [['date', 'Date'], ['day', 'Day'], ['index', 'Index'], ['dte', 'DTE', 'n'], ['status', 'Status'], ['am_net', 'AM net ₹', 'r'],
       ['pm_net', 'PM net ₹', 'r'], ['charges', 'Charges ₹', 'r'], ['day_net', 'Day net ₹', 'r'], ['trailing_sl', 'Trailing SL'],
       ['max_margin_with_hedges', 'Max margin ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
+  }
+  if (vis('compare')) {
+    banner('compare', null, ['5 lots · ₹12 lakh']);
+    $('bn-compare').append(el('p', '', 'Every option-selling strategy ranked on the same basis: return, drawdown, steadiness and year by year.'));
+    renderCompare(d.backtests || {});
   }
   if (vis('backtests')) {
     const bt = d.backtests; banner('backtests', null, ['5 lots · ₹12 lakh']);

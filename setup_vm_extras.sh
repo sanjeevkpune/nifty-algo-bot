@@ -58,6 +58,11 @@ HP_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a &&
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HOURLY-PNL" ; \
   echo "15 10-15 * * 1-5 ${HP_CMD} # HOURLY-PNL" ) | crontab -u "${USER_NAME}" -
 
+echo "1i. Holidays + key event days to the V2 sheet tab 'Market Calendar' (09:00 IST Mon-Fri, tag # MARKET-CALENDAR)..."
+MC_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 120 /usr/bin/python3 market_calendar_sync.py >> ${TARGET_DIR}/market_calendar.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MARKET-CALENDAR" ; \
+  echo "00 9 * * 1-5 ${MC_CMD} # MARKET-CALENDAR" ) | crontab -u "${USER_NAME}" -
+
 echo "1g. Adaptive Strangle watchdog (every 10 min 09:40-15:00 IST, Mon-Fri, tag # ADAPTIVE-WATCHDOG)..."
 # Silent unless the bot's process died with legs open (then it squares them off) or the VM booted after 09:39.
 AD_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/adaptive_strangle.lock /usr/bin/python3 adaptive_strangle_v2.py --watchdog >> ${TARGET_DIR}/algo_trade_v2.log 2>&1'"
