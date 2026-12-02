@@ -4,7 +4,9 @@
 # the ETF bot's records (state/*_state.json) or the trade CSVs.
 # System-wide limits (journald size, apt cache) are set by setup_vm_extras.sh as root on every boot.
 #
-# Ages (days) can be changed in config.env: CLEAN_SMARTAPI_DAYS, CLEAN_STATE_DAYS, CLEAN_LOCK_DAYS.
+# Ages (days) can be changed in config.env: CLEAN_SMARTAPI_DAYS, CLEAN_STATE_DAYS, CLEAN_LOCK_DAYS, CLEAN_REPORT_DAYS.
+# run_all_tests.py checks (sanity "VM housekeeping") that every bot's log is rotated and its per-day files are
+# covered here; add a new bot's per-day file pattern below when you add a bot.
 
 [ -f /etc/trade-config/config.env ] && { set -a; source /etc/trade-config/config.env 2>/dev/null; set +a; }
 
@@ -13,6 +15,7 @@ LOGS_DIR="$PROJECT_DIR/logs"
 SMARTAPI_DAYS="${CLEAN_SMARTAPI_DAYS:-3}"   # SmartAPI's logs/<date>/ folders
 STATE_DAYS="${CLEAN_STATE_DAYS:-45}"        # Dhan bots' daily state/lemonn_*_<yyyymmdd>.json
 LOCK_DAYS="${CLEAN_LOCK_DAYS:-10}"          # adaptive strangle run_lock_<date>_*.json
+REPORT_DAYS="${CLEAN_REPORT_DAYS:-30}"      # run_all_tests.py reports logs/test_report_*.txt
 OUT="$PROJECT_DIR/cleanup.log"
 
 log() { echo "$(date '+%F %T') $*" >> "$OUT"; }
@@ -21,20 +24,31 @@ before=$(df -P / | awk 'NR==2 {print $5}')
 # 1. SmartAPI date folders (logs/2026-11-20/app.log ...)
 if [ -d "$LOGS_DIR" ]; then
     find "$LOGS_DIR" -mindepth 1 -maxdepth 1 -type d -mtime +"$SMARTAPI_DAYS" -exec rm -rf {} +
+    find "$LOGS_DIR" -maxdepth 1 -type f -name "test_report_*.txt" -mtime +"$REPORT_DAYS" -delete   # run_all_tests.py
 fi
 
 # 2. Adaptive strangle daily lock files (the daily summary only needs today's)
 find "$PROJECT_DIR" -maxdepth 1 -name "run_lock_*.json" -type f -mtime +"$LOCK_DAYS" -delete
 
-# 3. Dhan bots' per-day state files and leftovers from interrupted saves (dhan_token.json is kept)
+# 3. Per-day state files of the option bots and leftovers from interrupted saves (dhan_token.json and
+#    ao_session.json are kept; ao_session.json is replaced every morning)
 if [ -d "$PROJECT_DIR/state" ]; then
-    find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "lemonn_*_2*.json" -mtime +"$STATE_DAYS" -delete
+    find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "lemonn_*_2*.json" -mtime +"$STATE_DAYS" -delete   # Lemonn v3/v4 (AngelOne + Dhan)
+    find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "macd_v2_2*.json" -mtime +"$STATE_DAYS" -delete    # MACD v2 hourly P&L export
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "ao_master_*.json*" -mtime +3 -delete   # Lemonn AngelOne scrip-master copies
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "*.tmp" -mtime +1 -delete
 fi
 
+# 3b. Sunshine & Sunset per-day state and skip flags (its trades are also in the Google Sheet)
+if [ -d "$PROJECT_DIR/sunshine_sunset/state" ]; then
+    find "$PROJECT_DIR/sunshine_sunset/state" -maxdepth 1 -type f \( -name "sns_2*.json" -o -name "sns_skip_*.flag" \) \
+         -mtime +"$STATE_DAYS" -delete
+    find "$PROJECT_DIR/sunshine_sunset/state" -maxdepth 1 -type f -name "*.tmp" -mtime +1 -delete
+fi
+
 # 4. Rotated logs that logrotate left behind (it keeps 8 / 60 days; this is a safety net)
-find "$PROJECT_DIR" "$PROJECT_DIR/etf_dukan/logs" "$PROJECT_DIR/dashboard" -maxdepth 1 -type f \
+find "$PROJECT_DIR" "$PROJECT_DIR/etf_dukan/logs" "$PROJECT_DIR/dashboard" "$PROJECT_DIR/hilega_milega/logs" \
+     "$PROJECT_DIR/sunshine_sunset/logs" "$PROJECT_DIR/macd_ha/logs" -maxdepth 1 -type f \
      \( -name "*.log.[0-9]*" -o -name "*.log-*" \) -mtime +60 -delete 2>/dev/null
 
 # 5. ETF ki Dukan bot: old daily locks, price caches and state backups (the state file itself is never touched)

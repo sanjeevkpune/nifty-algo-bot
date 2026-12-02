@@ -68,8 +68,18 @@ AD_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a &&
   echo "40-59/10 9 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ; \
   echo "*/10 10-14 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ) | crontab -u "${USER_NAME}" -
 
+echo "1j. Hourly consolidated P&L of every option strategy (10:15-15:15 IST, Mon-Fri, tag # HOURLY-PNL)..."
+HP_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hourly_pnl.lock /usr/bin/timeout 120 /usr/bin/python3 hourly_pnl.py >> ${TARGET_DIR}/hourly_pnl.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HOURLY-PNL" ; \
+  echo "15 10-15 * * 1-5 ${HP_CMD} # HOURLY-PNL" ) | crontab -u "${USER_NAME}" -
+
+echo "1k. Holidays + key event days to the V2 sheet tab 'Market Calendar' (09:00 IST Mon-Fri, tag # MARKET-CALENDAR)..."
+MC_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 120 /usr/bin/python3 market_calendar_sync.py >> ${TARGET_DIR}/market_calendar.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MARKET-CALENDAR" ; \
+  echo "00 9 * * 1-5 ${MC_CMD} # MARKET-CALENDAR" ) | crontab -u "${USER_NAME}" -
+
 echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) taken out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
-# startup.sh still writes their lines; they are commented out here on every boot. The files stay in the repo.
+# startup.sh no longer writes their lines; this only cleans up a crontab from before 2 Dec 2026. The files stay in the repo.
 # To run them again set DHAN_BOTS_ENABLED=1 in config.env and re-run this script.
 if [ "$(grep -E '^DHAN_BOTS_ENABLED=' /etc/trade-config/config.env 2>/dev/null | tail -1 | cut -d= -f2)" != "1" ]; then
     crontab -u "${USER_NAME}" -l 2>/dev/null \

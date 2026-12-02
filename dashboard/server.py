@@ -240,6 +240,23 @@ def strategy_library(raw, errors):
     return {"source": source, "list": out}
 
 
+def market_calendar():
+    """Every recorded NSE holiday and key event day (etf_dukan/nse_holidays.txt, market_events.txt)."""
+    try:
+        import sys
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        import market_events
+        today = time.strftime("%Y-%m-%d")
+        rows = market_events.calendar()
+        for r in rows:
+            r["status"] = "Past" if r["date"] < today else ("Today" if r["date"] == today else "Upcoming")
+        return rows
+    except Exception as e:
+        print(f"market calendar not loaded: {e}", flush=True)
+        return []
+
+
 def build(raw, errors):
     R = {k: to_rows(v) for k, v in raw.items() if k != "etf_capital"}
     cap = capital_row(raw.get("etf_capital"))
@@ -382,6 +399,7 @@ def build(raw, errors):
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         "owner": OWNER,
         "playbook": playbook(),
+        "calendar": market_calendar(),
         "errors": errors,
         "total_pnl": round(sum(s["pnl"] for s in strategies), 2),
         "strategies": strategies,

@@ -1,0 +1,119 @@
+name: Run all tests (after hours)
+
+# One click for run_all_tests.py: sanity + regression for every strategy, and on the VM the live READ-ONLY
+# UAT checks (AngelOne session, prices, funds, margin API, Google Sheet, dashboard, report scripts).
+# No order is ever placed. The result is in this run's log and, if ticked, on Telegram.
+#
+#   where = VM            runs on the trading VM with its real settings (the VM must be running).
+#                         The UAT part is refused 09:00-15:45 IST on weekdays so the bots are not disturbed;
+#                         run it after 15:45 (the GCP schedule stops the VM at about 16:00).
+#   where = GitHub only   sanity + regression on a GitHub runner from this branch's code (no VM, no logins);
+#                         safe at any time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      where:
+        description: 'Where to run'
+        required: true
+        default: 'VM: sanity + regression + UAT (after 15:45 IST)'
+        type: choice
+        options:
+          - 'VM: sanity + regression + UAT (after 15:45 IST)'
+          - 'VM: sanity + regression only'
+          - 'VM: sanity only'
+          - 'GitHub only: sanity + regression (no VM)'
+      only:
+        description: 'Only checks whose name contains (e.g. lemonn, sunshine). Empty = all'
+        required: false
+        default: ''
+        type: string
+      telegram:
+        description: 'Send the result to Telegram'
+        type: boolean
+        default: true
+
+concurrency:
+  group: run-all-tests
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: "streamlit-db-503313"
+  VM_NAME: "angel-one-auto-trading-bot-v2"
+  ZONE: "us-central1-c"
+  VM_USER: "kumar_sanjeev_pune"
+
+jobs:
+  github:
+    if: startsWith(github.event.inputs.where, 'GitHub')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install packages
+        run: |
+          python -m pip install --quiet pandas numpy requests gspread pyotp pandas_market_calendars \
+              smartapi-python==1.5.5 logzero websocket-client
+
+      - name: Sanity + regression
+        env:
+          ONLY: ${{ github.event.inputs.only }}
+          TELEGRAM_BOT_TOKEN: ${{ github.event.inputs.telegram == 'true' && secrets.TELEGRAM_BOT_TOKEN || '' }}
+          TELEGRAM_CHAT_ID: ${{ github.event.inputs.telegram == 'true' && secrets.TELEGRAM_CHAT_ID || '' }}
+        run: |
+          ARGS=()
+          [ -n "$ONLY" ] && ARGS+=(--only "$ONLY")
+          [ -n "$TELEGRAM_BOT_TOKEN" ] && ARGS+=(--telegram)
+          python run_all_tests.py "${ARGS[@]}"
+
+  vm:
+    if: startsWith(github.event.inputs.where, 'VM')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Run the tests on the VM
+        env:
+          WHERE: ${{ github.event.inputs.where }}
+          ONLY: ${{ github.event.inputs.only }}
+          TELEGRAM: ${{ github.event.inputs.telegram }}
+        run: |
+          STATUS=$(gcloud compute instances describe "$VM_NAME" --zone="$ZONE" --project="$PROJECT_ID" --format='get(status)')
+          if [ "$STATUS" != "RUNNING" ]; then
+            echo "::error::The VM is $STATUS. It is started by the GCP instance schedule; start it in the GCP console (Compute Engine > VM instances > Start), or pick 'GitHub only'."
+            exit 1
+          fi
+          ARGS=""
+          case "$WHERE" in
+            *UAT*)
+              HHMM=$(TZ=Asia/Kolkata date +%H%M); DOW=$(TZ=Asia/Kolkata date +%u)
+              if [ "$DOW" -le 5 ] && [ "$HHMM" -ge 0900 ] && [ "$HHMM" -le 1545 ]; then
+                echo "::error::It is ${HHMM} IST on a weekday: the bots are trading. Run the UAT after 15:45 IST, or pick 'sanity + regression only'."
+                exit 1
+              fi
+              ARGS="--uat" ;;
+            *"sanity only"*) ARGS="--sanity" ;;
+          esac
+          if [ -n "$ONLY" ]; then
+            case "$ONLY" in *[!A-Za-z0-9_\ -]*) echo "::error::'only' may contain letters, digits, spaces, - and _ only"; exit 1 ;; esac
+            ARGS="$ARGS --only '$ONLY'"
+          fi
+          [ "$TELEGRAM" = "true" ] && ARGS="$ARGS --telegram"
+          echo "Running on the VM: python3 run_all_tests.py $ARGS"
+          gcloud compute ssh "${VM_USER}@${VM_NAME}" --zone="$ZONE" --project="$PROJECT_ID" --quiet \
+            --command="cd ~/trading-bot || exit 1; \
+                       [ -f run_all_tests.py ] || { echo 'run_all_tests.py missing on the VM: it pulls main on boot; reboot it or run Deploy to VM (update + re-run now)'; exit 1; }; \
+                       set -a; . /etc/trade-config/config.env 2>/dev/null; set +a; \
+                       timeout 1500 python3 run_all_tests.py $ARGS"

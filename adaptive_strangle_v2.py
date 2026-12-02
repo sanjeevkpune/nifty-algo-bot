@@ -421,6 +421,26 @@ class Bot:
         except Exception as e:
             return False, f"margin check failed: {e}"
 
+    def margin_line(self) -> str:
+        """'Margin needed: ₹X (free ₹Y)' for the legs open now, from AngelOne's margin calculator
+        (getMarginApi) and rmsLimit. Only for the Telegram message: never raises, never blocks a trade."""
+        try:
+            legs = [l for l in self.legs if l.active]
+            res = self.smart.getMarginApi({"positions": [
+                {"exchange": "NFO", "qty": int(l.qty), "price": 0, "productType": "INTRADAY",
+                 "token": str(l.token), "tradeType": l.side, "orderType": "MARKET"} for l in legs]})
+            need = float(res["data"]["totalMarginRequired"])
+        except Exception as e:
+            print(f"margin API failed: {e}")
+            return "Margin needed: could not read from AngelOne"
+        free = ""
+        try:
+            data = (self.smart.rmsLimit() or {}).get("data") or {}
+            free = f" (free now ₹{float(data.get('net') or data.get('availablecash')):,.0f})"
+        except Exception:
+            pass
+        return f"Margin needed: ₹{need:,.0f}{free}"
+
     @staticmethod
     def _status(info) -> str:
         return str((info or {}).get("orderstatus") or (info or {}).get("status") or "").lower()
@@ -902,7 +922,7 @@ class Bot:
             
         new_ltp = self.get_ltp_retry("NFO", contract["token"])
         new_leg = self.open_leg("SHORT_" + opt_type, opt_type, new_strike, contract, "SELL", new_ltp)
-        tg(f"🔄 {opt_type} {old_sym} rolled to {new_leg.symbol} @ ₹{new_leg.entry_px:.2f}\nBooked leg P&L: ₹{leg_pnl:,.2f}")
+        tg(f"🔄 {opt_type} {old_sym} rolled to {new_leg.symbol} @ ₹{new_leg.entry_px:.2f}\nBooked leg P&L: ₹{leg_pnl:,.2f}\n{self.margin_line()}")
 
     def handle_existing_lock(self):
         """Lock exists: skipped/finished earlier, still running, or a previous run died with positions open."""
@@ -989,6 +1009,17 @@ class Bot:
         except Exception as e:
             print(f"Auto-holiday API check failed: {e}")
 
+        # Key market event day (RBI, Budget, election results, Fed): no trade, one Telegram note (market_events.txt)
+        try:
+            import market_events
+            event = market_events.event_on(today)
+        except Exception as e:
+            print(f"market_events check failed ({e}); trading as normal")
+            event = None
+        if event:
+            abort_and_log(f"Key market event day: {event}")
+            return
+
         entry_time = at_ist(today, ENTRY_HOUR, ENTRY_MIN)
         exit_time = at_ist(today, EXIT_HOUR, EXIT_MIN)
         grace_limit = entry_time + datetime.timedelta(minutes=ENTRY_GRACE_MIN)
@@ -1069,7 +1100,7 @@ class Bot:
         print("--------------------------------------------------")
 
         today_str = str(today)
-        tg(f"🟢 STRANGLE DEPLOYED ({NUM_LOTS} lots | {self.qty} qty | {now_ist():%H:%M})\nExpiry: {self.expiry} | Spot: {spot:.2f} | Gap {gap_pct:+.2f}% | ORB {orb:.0f} pts\nCE {short_ce.symbol} @ ₹{short_ce.entry_px:.2f} | PE {short_pe.symbol} @ ₹{short_pe.entry_px:.2f}\nCombined premium ₹{initial_premium:.2f}\nHard SL: -₹{max_loss:,.0f} ({int(MAX_PREMIUM_LOSS_PCT * 100)}% of premium)")
+        tg(f"🟢 STRANGLE DEPLOYED ({NUM_LOTS} lots | {self.qty} qty | {now_ist():%H:%M})\nExpiry: {self.expiry} | Spot: {spot:.2f} | Gap {gap_pct:+.2f}% | ORB {orb:.0f} pts\nCE {short_ce.symbol} @ ₹{short_ce.entry_px:.2f} | PE {short_pe.symbol} @ ₹{short_pe.entry_px:.2f}\nCombined premium ₹{initial_premium:.2f}\nHard SL: -₹{max_loss:,.0f} ({int(MAX_PREMIUM_LOSS_PCT * 100)}% of premium)\n{self.margin_line()}")
         self.log_sheet([today_str, now_ist().strftime("%H:%M:%S"), self.version_tag(), "ENTERED",
                         round(spot, 2), round(gap_pct, 2), round(orb, 2), initial_ce_sym, initial_pe_sym,
                         round(initial_premium, 2), initial_ce_sym, initial_pe_sym, self.qty, "No",

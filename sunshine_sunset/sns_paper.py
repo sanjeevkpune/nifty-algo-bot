@@ -168,6 +168,30 @@ def _holidays():
         return set()
 
 
+def key_event_today(day):
+    """Key market event (RBI, Budget, election results, Fed) from market_events.txt, else None."""
+    try:
+        import market_events
+        return market_events.event_on(day)
+    except Exception as e:
+        log(f"market_events check failed ({e}); trading as normal")
+        return None
+
+
+def skip_once(day, why):
+    """No trade today: one Telegram note per day (cron runs every 5 min), then quiet."""
+    log(f"{day:%a %d %b}: no trade ({why})")
+    mark = os.path.join(STATE_DIR, f"sns_skip_{day:%Y%m%d}.flag")
+    if not os.path.exists(mark):
+        try:
+            os.makedirs(STATE_DIR, exist_ok=True)
+            open(mark, "w").write(why)
+        except OSError:
+            pass
+        tg(f"📅 Sunshine & Sunset: no trade today ({day:%a %d-%b}). {why}.")
+    return 0
+
+
 def is_trading_day(day):
     return day.weekday() < 5 and day.isoformat() not in _holidays()
 
@@ -1287,9 +1311,14 @@ def run(today=None, broker=None, sheet="open", contracts_loader=load_contracts):
     if not ENABLED:
         log("SNS_ENABLED=0: nothing to do")
         return 0
-    if not is_trading_day(today) or today.weekday() > 3:
+    if today.weekday() > 3:
         log(f"{today:%a %d %b}: not a Sunshine & Sunset day")
         return 0
+    if not is_trading_day(today):
+        return skip_once(today, "NSE holiday")
+    event = key_event_today(today)
+    if event:
+        return skip_once(today, f"Key market event: {event}")
     if sheet == "open":
         sheet = open_sheet()
     day = Day(today, broker or Broker(), sheet, contracts_loader)

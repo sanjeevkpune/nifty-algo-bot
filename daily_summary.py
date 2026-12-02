@@ -238,6 +238,14 @@ class Summary:
         if os.environ.get("SNS_ENABLED", "1").strip().lower() in ("0", "false", "no") or self.day.weekday() > 3:
             return
         st = read_json(os.path.join(HERE, "sunshine_sunset", "state", f"sns_{self.day:%Y%m%d}.json"))
+        flag = os.path.join(HERE, "sunshine_sunset", "state", f"sns_skip_{self.day:%Y%m%d}.flag")
+        if not st and os.path.exists(flag):          # holiday / key event day: skipped on purpose
+            try:
+                why = open(flag).read().strip()
+            except OSError:
+                why = "skipped"
+            self.add(f"{head} [PAPER]: no trade ({why})")
+            return
         if not st:
             self.add(f"{head} [PAPER]: did not run today")
             self.issues.append("Sunshine & Sunset paper bot did not run today (cron every 5 min 09:00-15:55, Mon-Thu).")
@@ -352,6 +360,29 @@ def is_holiday(day):
         return False
 
 
+def calendar_notes(day):
+    """Event-day lines for the summary: today's key event, and a heads-up for the next weekday
+    if it is an NSE holiday or a key event day (the option bots will not trade then)."""
+    out = []
+    try:
+        import market_events
+        ev = market_events.event_on(day)
+        if ev:
+            out.append(f"📅 Key event day today ({ev}): option bots did not trade.")
+        nxt = day + dt.timedelta(days=1)
+        while nxt.weekday() >= 5:
+            nxt += dt.timedelta(days=1)
+        if is_holiday(nxt):
+            out.append(f"🔔 {nxt:%a %d-%b} is an NSE holiday: no bot trades.")
+        else:
+            ev = market_events.event_on(nxt)
+            if ev:
+                out.append(f"🔔 {nxt:%a %d-%b} is a key event day ({ev}): option bots will not trade.")
+    except Exception as e:
+        print(f"calendar notes failed: {e}")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--date", help="YYYY-MM-DD (default today, IST)")
@@ -382,6 +413,9 @@ def main():
     else:
         msg = s.text()
         loud = True          # the one message a day that should ring
+    notes = calendar_notes(day)
+    if notes:
+        msg += "\n\n" + "\n".join(notes)
     print(msg)
     if a.print_only:
         return

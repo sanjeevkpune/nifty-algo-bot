@@ -149,6 +149,23 @@ def wait_until(target):
         time.sleep(min(rem, 1.0))
 
 
+def margin_text(need, free) -> str:
+    """The margin line of an order-placed Telegram message."""
+    if not need:
+        return "Margin needed: could not read from AngelOne"
+    return f"Margin needed: ₹{need:,.0f}" + (f" (free ₹{free:,.0f})" if free is not None else "")
+
+
+def key_event_today(day):
+    """Key market event (RBI, Budget, election results, Fed) from market_events.txt, else None."""
+    try:
+        import market_events
+        return market_events.event_on(day)
+    except Exception as e:
+        print(f"market_events check failed ({e}); trading as normal", flush=True)
+        return None
+
+
 def is_holiday(day: datetime.date) -> bool:
     try:
         with open(HOLIDAY_FILE) as f:
@@ -525,7 +542,7 @@ class LemonnDualAngelBot:
                  for l in opened]
         m = self.info.get(f"{session}_margin")
         tg(f"🟢 {session} DEPLOYED ({INDEX} {self.expiry})\n" + "\n".join(lines)
-           + (f"\nMargin ₹{m:,} of ₹{self.info.get(f'{session}_funds_free') or 0:,} free" if m else ""))
+           + "\n" + margin_text(m, self.info.get(f"{session}_funds_free")))
         return True
 
     # ---------------- monitor
@@ -746,6 +763,11 @@ class LemonnDualAngelBot:
             self.phase, self.info["decision"] = "done", "SKIP: holiday"
             self.save_state()
             return tg(f"📅 {P['calendar']} holiday. Sleeping.")
+        event = key_event_today(self.today)
+        if event:
+            self.phase, self.info["decision"] = "done", f"SKIP: event day ({event})"
+            self.save_state()
+            return tg(f"📅 Lemonn v3 ({INDEX}): no trade today. Key market event: {event}.")
         self.broker.login()
         self.load_master()
         tg(f"🚀 LEMONN DUAL-SESSION v3 on AngelOne | {INDEX} | {NUM_LOTS} lots x {self.lot_size} | "
