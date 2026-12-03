@@ -110,6 +110,7 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 GSHEET_ID_V2 = os.environ.get("GSHEET_ID_V2")
 SERVICE_ACCOUNT_FILE = os.environ.get("SERVICE_ACCOUNT_FILE", "service_account.json")
+ADAPTIVE_TAB = "Sheet1"   # this bot's log tab in the V2 sheet (the dashboard reads it by this name)
 
 missing_env = [k for k, v in {
     "API_KEY": API_KEY, "CLIENT_CODE": CLIENT_CODE, "PIN": PIN, "TOTP_SECRET": TOTP_SECRET,
@@ -1007,7 +1008,13 @@ class Bot:
         try:
             if not os.path.exists(SERVICE_ACCOUNT_FILE):
                 raise FileNotFoundError(SERVICE_ACCOUNT_FILE)
-            ws = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2).sheet1
+            sh = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2)
+            # By name, never "first tab": 'Live P&L' became the first tab on 2 Dec 2026 and .sheet1 then wrote
+            # this bot's rows there (3 Dec). Creates the tab if it is missing.
+            try:
+                ws = sh.worksheet(ADAPTIVE_TAB)
+            except gspread.exceptions.WorksheetNotFound:
+                ws = sh.add_worksheet(title=ADAPTIVE_TAB, rows=3000, cols=len(headers))
             if not ws.row_values(1):
                 ws.append_row(headers)
             ws.append_row(row)
