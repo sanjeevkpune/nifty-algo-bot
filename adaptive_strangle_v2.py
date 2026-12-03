@@ -110,6 +110,7 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 GSHEET_ID_V2 = os.environ.get("GSHEET_ID_V2")
 SERVICE_ACCOUNT_FILE = os.environ.get("SERVICE_ACCOUNT_FILE", "service_account.json")
+ADAPTIVE_TAB = "Sheet1"   # this bot's log tab in the V2 sheet (the dashboard reads it by this name)
 
 missing_env = [k for k, v in {
     "API_KEY": API_KEY, "CLIENT_CODE": CLIENT_CODE, "PIN": PIN, "TOTP_SECRET": TOTP_SECRET,
@@ -283,6 +284,7 @@ class Bot:
         self.legs: List[Leg] = []
         self.traded_symbols = set()
         self.realized = 0.0
+        self.margin_used = None      # highest AngelOne margin seen for the open legs today (entry, rolls): sheet column
         self.ledger = OrderLedger()
         self.rolls = {"CE": 0, "PE": 0}
         self.qty = 0
@@ -477,6 +479,8 @@ class Bot:
                 {"exchange": "NFO", "qty": int(l.qty), "price": 0, "productType": "INTRADAY",
                  "token": str(l.token), "tradeType": l.side, "orderType": "MARKET"} for l in legs]})
             need = float(res["data"]["totalMarginRequired"])
+            if legs and need > 0:
+                self.margin_used = round(max(need, self.margin_used or 0.0), 2)
         except Exception as e:
             print(f"margin API failed: {e}")
             return "Margin needed: could not read from AngelOne"
@@ -985,7 +989,7 @@ class Bot:
             with open(self.lock_path, "w") as f:
                 json.dump({"status": "active" if self.active() else "flat", "pid": os.getpid(), "boot": boot_id(),
                            "paper": PAPER_MODE, "expiry": str(self.expiry), "realized": self.realized,
-                           "qty": self.qty, "rolls": self.rolls,
+                           "margin_used": self.margin_used, "qty": self.qty, "rolls": self.rolls,
                            "legs": [l.__dict__ for l in self.legs]}, f, indent=1)
         except Exception as e:
             print(f"State save failed: {e}")
@@ -994,7 +998,9 @@ class Bot:
         headers = ["Date", "Timestamp", "Strategy_Version", "Session_Status", "Nifty_Spot_950", "Gap_Pct",
                    "ORB_915_950_Pts", "Initial_CE_Symbol", "Initial_PE_Symbol", "Initial_Combined_Premium",
                    "Final_CE_Symbol", "Final_PE_Symbol", "Active_Qty", "Rolled_Status", "Exit_Reason",
-                   "Gross_PnL", "Charges", "Net_PnL"]
+                   "Gross_PnL", "Charges", "Net_PnL", "Margin_Used"]
+        if len(row) == len(headers) - 1:   # margin column: the day's highest margin for the open legs (blank if unread)
+            row = list(row) + [self.margin_used if self.margin_used else ""]
         try:   # local backup first: the sheet can fail, the disk rarely does
             new_file = not os.path.exists(LOCAL_LOG_FILE)
             with open(LOCAL_LOG_FILE, "a", newline="") as f:
@@ -1007,9 +1013,19 @@ class Bot:
         try:
             if not os.path.exists(SERVICE_ACCOUNT_FILE):
                 raise FileNotFoundError(SERVICE_ACCOUNT_FILE)
-            ws = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2).sheet1
-            if not ws.row_values(1):
+            sh = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2)
+            # By name, never "first tab": 'Live P&L' became the first tab on 2 Dec 2026 and .sheet1 then wrote
+            # this bot's rows there (3 Dec). Creates the tab if it is missing.
+            try:
+                ws = sh.worksheet(ADAPTIVE_TAB)
+            except gspread.exceptions.WorksheetNotFound:
+                ws = sh.add_worksheet(title=ADAPTIVE_TAB, rows=3000, cols=len(headers))
+            have = ws.row_values(1)
+            if not have:
                 ws.append_row(headers)
+            elif len(have) < len(headers) and have == headers[:len(have)]:   # add new header cells (Margin_Used)
+                for i in range(len(have), len(headers)):
+                    ws.update_cell(1, i + 1, headers[i])
             ws.append_row(row)
         except Exception as e:
             print(f"Sheet logging failed: {e}")

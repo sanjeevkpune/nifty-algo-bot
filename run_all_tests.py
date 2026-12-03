@@ -51,6 +51,7 @@ SUITES = [
     ("Shared AngelOne session", "test_ao_session.py", 300),
     ("Key market event days", "test_market_events.py", 120),
     ("Hourly consolidated P&L", "test_hourly_pnl.py", 120),
+    ("Dashboard: live and paper P&L kept apart", "test_dashboard_pnl.py", 120),
     ("Live P&L ledger (live trades only)", "test_live_ledger.py", 120),
     ("Google Sheets quota retry + dashboard reads", "test_gsheet_client.py", 120),
     ("Sunshine & Sunset: paper", "sunshine_sunset/test_sns_paper.py", 300),
@@ -63,7 +64,8 @@ SUITES = [
 ]
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
 CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
-             "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR"]
+             "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR",
+             "# PNL-BY-MODE"]
 RETIRED = ["lemonn_nifty_sideways_v4_dhan.py", "dhan_improved_with_filters.py"]
 
 

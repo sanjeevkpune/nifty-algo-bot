@@ -15,6 +15,7 @@ Scenarios
   6. Watchdog decisions, incl. a run lock left from before a VM restart (pid numbers are reused).
   7. Backup stop at AngelOne: placed per short leg, re-placed after a roll, cancelled before every exit,
      and a stop that filled while the bot was down is booked at its fill price.
+  8. The day's log row goes to the 'Sheet1' tab by name, not to whichever tab is first ('Live P&L' since 2 Dec).
 """
 import os
 import sys
@@ -288,6 +289,76 @@ pnl, status = b.close_leg(b.legs[0], 300.0)
 check("7e stop already filled -> booked at its fill price, no new order",
       status == "backup_stop" and len(f.orders) == n_before and abs(b.legs[0].exit_px - (stops[0]["triggerprice"] + 1)) < 0.06,
       f"status={status} exit={b.legs[0].exit_px}")
+
+# ---- 8. sheet log goes to the 'Sheet1' tab by name, even when another tab is first (3 Dec 2026 bug) ----
+import tempfile
+class _NotFound(Exception):
+    pass
+class FakeWS:
+    def __init__(self, title):
+        self.title, self.rows = title, []
+    def row_values(self, i):
+        return self.rows[i - 1] if len(self.rows) >= i else []
+    def append_row(self, r):
+        self.rows.append(r)
+    def update_cell(self, r, c, v):
+        while len(self.rows[r - 1]) < c:
+            self.rows[r - 1].append("")
+        self.rows[r - 1][c - 1] = v
+class FakeSH:
+    def __init__(self, titles):
+        self.tabs = [FakeWS(t) for t in titles]
+    @property
+    def sheet1(self):
+        return self.tabs[0]
+    def worksheet(self, title):
+        for w in self.tabs:
+            if w.title == title:
+                return w
+        raise _NotFound(title)
+    def add_worksheet(self, title, rows, cols):
+        self.tabs.append(FakeWS(title))
+        return self.tabs[-1]
+tmp = tempfile.mkdtemp()
+sa = os.path.join(tmp, "sa.json"); open(sa, "w").write("{}")
+saved = (bot_mod.SERVICE_ACCOUNT_FILE, bot_mod.LOCAL_LOG_FILE, bot_mod.GSHEET_ID_V2)
+bot_mod.SERVICE_ACCOUNT_FILE, bot_mod.LOCAL_LOG_FILE, bot_mod.GSHEET_ID_V2 = sa, os.path.join(tmp, "log.csv"), "fake-sheet"
+real_gs = bot_mod.gspread
+for titles in (["Live P&L", "Sheet1", "AO_v4_Daily"], ["Live P&L", "AO_v4_Daily"]):
+    sh = FakeSH(titles)
+    bot_mod.gspread = types.SimpleNamespace(
+        service_account=lambda filename: types.SimpleNamespace(open_by_key=lambda k: sh),
+        exceptions=types.SimpleNamespace(WorksheetNotFound=_NotFound))
+    make_bot(FakeAngel({CE: 0, PE: 0})).log_sheet(["2026-12-03", "09:45:01", "V4.4_ZERO_TOUCH LIVE", "SKIPPED"])
+    by = {w.title: len(w.rows) for w in sh.tabs}
+    check(f"8 log row lands in 'Sheet1', never the first tab (tabs {titles})",
+          by.get("Live P&L") == 0 and by.get("Sheet1") == 2, f"rows per tab={by}")
+# 8c. an older Sheet1 (18 columns) gets the Margin_Used header; the row carries the day's margin
+sh = FakeSH(["Live P&L", "Sheet1"])
+old_hdr = ["Date", "Timestamp", "Strategy_Version", "Session_Status", "Nifty_Spot_950", "Gap_Pct", "ORB_915_950_Pts",
+           "Initial_CE_Symbol", "Initial_PE_Symbol", "Initial_Combined_Premium", "Final_CE_Symbol", "Final_PE_Symbol",
+           "Active_Qty", "Rolled_Status", "Exit_Reason", "Gross_PnL", "Charges", "Net_PnL"]
+sh.tabs[1].rows.append(list(old_hdr))
+bot_mod.gspread = types.SimpleNamespace(
+    service_account=lambda filename: types.SimpleNamespace(open_by_key=lambda k: sh),
+    exceptions=types.SimpleNamespace(WorksheetNotFound=_NotFound))
+b8 = make_bot(FakeAngel({CE: 0, PE: 0}))
+b8.margin_used = 254321.5
+b8.log_sheet(["2026-12-03", "15:10:00", "V4.4_ZERO_TOUCH LIVE", "TRADED"] + [0] * 14)
+ws1 = sh.tabs[1]
+check("8c Margin_Used header added to an older Sheet1, the row carries the margin",
+      ws1.rows[0][-1] == "Margin_Used" and len(ws1.rows[0]) == 19 and ws1.rows[1][-1] == 254321.5, f"{ws1.rows[1][-3:]}")
+# 8d. margin_line keeps the day's highest margin for the open legs
+f8 = FakeAngel({CE: -260, PE: -260})
+f8.getMarginApi = lambda p: {"data": {"totalMarginRequired": 180000.0}}
+f8.rmsLimit = lambda: {"data": {"net": 500000}}
+b8 = make_bot(f8); b8.legs = legs_for(f8)
+b8.margin_line()
+f8.getMarginApi = lambda p: {"data": {"totalMarginRequired": 150000.0}}
+b8.margin_line()
+check("8d margin_used = highest margin seen today (entry 1.8L, later 1.5L)", b8.margin_used == 180000.0, f"{b8.margin_used}")
+bot_mod.gspread = real_gs
+bot_mod.SERVICE_ACCOUNT_FILE, bot_mod.LOCAL_LOG_FILE, bot_mod.GSHEET_ID_V2 = saved
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

@@ -3,8 +3,17 @@
 One password-protected page for every bot in this repo, served by the trading VM on port 8080.
 
 Paper and live rows share each bot's tab, every row marked (Paper column, Mode column or the version text).
-The running P&L on each card counts only the rows of the mode the bot is in now, so after a switch to live the
-total starts from zero and paper P&L never mixes into it. The tables still list every row.
+Live and paper P&L are kept apart and both kept for good (user's choice, 3 Dec 2026):
+- The header shows two totals: **Live money** (every live trade of every bot) and **Paper** (every paper trade,
+  including the paper history of bots that are live now), each with "today so far".
+- Each card shows the P&L of the bot's current mode, then "Live ₹x · Paper ₹y · today ₹z".
+- "Today" for a bot that is trading right now = booked + open legs at the last price (before charges), read from
+  the same state files as the hourly Telegram P&L (`hourly_pnl.py`), refreshed every 2 minutes. Open-leg prices come
+  from the shared AngelOne session only if one is already saved; the dashboard never logs in. Once the bot is flat
+  and has written its row for today, the sheet's figure is used.
+- `pnl_tracker.py` (cron 15:50 IST Mon-Fri, tag `# PNL-BY-MODE`) writes the same numbers to the V2 tab
+  **P&L by mode**: one row per bot per day (Today, Live total, Paper total) plus an ALL BOTS row.
+The tables still list every row with its marker.
 
 | Tab | Reads |
 |---|---|

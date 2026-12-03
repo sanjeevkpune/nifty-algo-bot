@@ -298,6 +298,11 @@ def t3_v3_live_stop_and_survivor():
     check("v3 live: survivor exchange stop modified", mod and abs(float(mod[0]["triggerprice"]) - ab.tick(pe["sl_px"])) < 0.01)
     check("v3 live: afternoon traded", len(a) == 2, a)
     check("v3 live: all flat at the end", all(v == 0 for v in fake.net.values()), fake.net)
+    row = bot._row(bot.legs[0])
+    check("v3 sheet row: Source + the session's margin in the last two columns (Margin ₹)",
+          len(row) == len(v3.LEG_HEADER) == 14 and row[12] == "AngelOne"
+          and isinstance(row[13], (int, float)) and row[13] > 0
+          and row[13] == bot.info.get(f"{bot.legs[0].session}_margin"), row[-3:])
     check("v3 live: phase done", st["phase"] == "done")
     v3.tg = TG3
 

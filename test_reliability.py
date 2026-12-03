@@ -148,7 +148,7 @@ def run_all_tests():
         else:
             gc = gspread.service_account(filename=strategy.SERVICE_ACCOUNT_FILE)
             sh = gc.open_by_key(strategy.GSHEET_ID_V2)
-            ws = sh.sheet1
+            ws = sh.worksheet("Sheet1")   # by name: 'Live P&L' is the first tab
             
             # Write a dummy test row
             now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
