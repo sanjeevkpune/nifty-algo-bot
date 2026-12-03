@@ -241,7 +241,8 @@ def t1_v4_paper_combined_stop():
     st = json.load(open(bot.state_path))
     check("v4 paper: traded at 10:00", st["info"].get("entry_time") == "10:00", st["info"])
     check("v4 paper: combined stop closed both legs",
-          all(l["exit_reason"] == "COMBINED_STOP_40" and not l["active"] for l in st["legs"]) and len(st["legs"]) == 2,
+          all(l["exit_reason"] == "COMBINED_STOP_40" and not l["active"] for l in st["legs"]) and len(st["legs"]) == 4
+          and sum(l["is_hedge"] for l in st["legs"]) == 2,
           [l["exit_reason"] for l in st["legs"]])
     check("v4 paper: no orders sent", fake.orders == [])
     check("v4 paper: phase done", st["phase"] == "done")
@@ -263,8 +264,9 @@ def t2_v4_live_time_exit_with_other_bot():
     bot.run()
     st = json.load(open(bot.state_path))
     sl = [o for o in fake.orders if o["variety"] == "STOPLOSS"]
-    check("v4 live: two backup stops placed at 2.5x", len(sl) == 2 and
-          all(abs(float(o["triggerprice"]) - l["entry_px"] * 2.5) < 0.2 for o, l in zip(sl, st["legs"])))
+    shorts = [l for l in st["legs"] if not l["is_hedge"]]
+    check("v4 live: two backup stops placed at 2.5x (short legs only)", len(sl) == 2 and
+          all(abs(float(o["triggerprice"]) - l["entry_px"] * 2.5) < 0.2 for o, l in zip(sl, shorts)))
     check("v4 live: backup stops cancelled at exit", all(o["status"] == "cancelled" for o in sl))
     check("v4 live: time exit 15:06", all(l["exit_reason"] == "TIME_EXIT" for l in st["legs"]))
     check("v4 live: other bot's 24000 CE short untouched", fake.net.get("24000CE") == -325, fake.net)
