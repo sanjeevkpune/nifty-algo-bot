@@ -27,23 +27,25 @@ def check(name, cond, detail=""):
 
 
 def raw():
-    v4h = ["Date", "Decision", "Day P&L (before charges)", "Lots", "Paper"]
-    v3h = ["Date", "Index", "Leg", "Leg_PnL", "Paper"]
-    adh = ["Date", "Strategy_Version", "Session_Status", "Net_PnL"]
-    snh = ["Date", "Day net ₹", "Mode"]
-    mhh = ["Date", "Mode", "Open P&L ₹", "Realised today ₹", "Realised total ₹", "Total P&L ₹"]
+    v4h = ["Date", "Decision", "Day P&L (before charges)", "Lots", "Paper", "Margin needed"]
+    v3h = ["Date", "Index", "Leg", "Leg_PnL", "Paper", "Source", "Margin ₹"]
+    adh = ["Date", "Strategy_Version", "Session_Status", "Net_PnL", "Margin_Used"]
+    snh = ["Date", "Day net ₹", "Mode", "Max margin ₹ (with hedges)"]
+    mhh = ["Date", "Mode", "Open P&L ₹", "Realised today ₹", "Realised total ₹", "Total P&L ₹", "Position", "Margin ₹"]
     return {
         "etf_capital": [["Total capital added", "₹4,000,000"], ["Realised net profit", "₹2,030"], ["Unrealised P/L", "₹1,999"]],
         "etf_botlog": [["Date", "Mode", "Event", "Note"],
                        ["2026-12-01", "paper", "DAY DONE", "net worth 4004515"],
                        ["2026-12-02", "paper", "DAY DONE", "net worth 4001774"]],
-        "v4_daily": [v4h, ["2026-12-01", "TRADE", "33215", "5", "TRUE"], ["2026-12-02", "SKIP: dte", "0", "5", "TRUE"],
+        "v4_daily": [v4h, ["2026-12-01", "TRADE", "33215", "5", "TRUE", "250000"], ["2026-12-02", "SKIP: dte", "0", "5", "TRUE"],
                      ["2026-12-03", "SKIP: orb", "0", "2", "FALSE"]],
-        "v3_legs": [v3h, ["2026-11-27", "NIFTY", "CE", "-3721.25", "TRUE"], ["2026-12-02", "SENSEX", "CE", "-75", "TRUE"]],
+        "v3_legs": [v3h, ["2026-11-27", "NIFTY", "CE", "-3721.25", "TRUE"], ["2026-12-02", "SENSEX", "CE", "-75", "TRUE", "AngelOne", "300000"],
+                    ["2026-12-02", "SENSEX", "PE", "1530", "TRUE", "AngelOne", "300000"]],
         "adaptive_log": [adh, ["2026-11-13", "V4.2 LIVE", "TRADED", "4480.03"], ["2026-11-17", "V4.2 LIVE", "TRADED", "-1013.27"],
-                         ["2026-11-27", "V4.3 LIVE", "TRADED", "6738.29"], ["2026-12-03", "V4.4 LIVE", "SKIPPED", "0"]],
-        "sns_daily": [snh, ["2026-12-02", "5434.09", "PAPER"], ["2026-12-03", "5572.7", "LIVE"]],
-        "mha_daily": [mhh, ["2026-12-02", "PAPER", "0", "0", "0", "1200"], ["2026-12-03", "LIVE", "3593.87", "0", "0", "3593.87"]],
+                         ["2026-11-27", "V4.3 LIVE", "TRADED", "6738.29", "200000"], ["2026-12-03", "V4.4 LIVE", "SKIPPED", "0"]],
+        "sns_daily": [snh, ["2026-12-02", "5434.09", "PAPER", "696489.6"], ["2026-12-03", "5572.7", "LIVE", "511007.76"]],
+        "mha_daily": [mhh, ["2026-12-02", "PAPER", "0", "0", "0", "1200", "BULL PE", "120000"],
+                      ["2026-12-03", "LIVE", "3593.87", "0", "0", "3593.87", "BEAR CE 26400/26900", "131894.62"]],
         "hmp_daily": [["Date", "Total P&L ₹"], ["2026-12-03", "4116"], ["2026-12-02", "830"]],
     }
 
@@ -62,13 +64,33 @@ check("1d MACD: each mode its own book (paper 1,200, live 3,593.87)",
       S["mha"]["paper_pnl"] == 1200 and S["mha"]["live_pnl"] == 3593.87)
 live = 10205.05 + 5572.7 + 3593.87
 check("1e header live total = live trades only", abs(d["live_total"] - live) < 0.01, f"{d['live_total']} vs {live:.2f}")
-paper = 4029 + 33215 + (-3796.25) + 4116 + 5434.09 + 1200
+paper = 4029 + 33215 + (-2266.25) + 4116 + 5434.09 + 1200
 check("1f header paper total keeps the paper history of bots now live", abs(d["paper_total"] - paper) < 0.01,
       f"{d['paper_total']} vs {paper:.2f}")
 check("1g live today = SnS 5,572.70 + MACD change since yesterday's LIVE close (none: 3,593.87)",
       abs(d["live_today"] - (5572.7 + 3593.87)) < 0.01, f"{d['live_today']}")
 check("1h total_pnl (old field) now = live money", d["total_pnl"] == d["live_total"])
 check("1i HM paper today = 4116 - 830", S["hmp"]["today"] == 3286)
+P = d["pct"]
+pc = lambda k, day, mode: next((r for r in P[k]["days"] if r["date"] == day and r["mode"] == mode), {})  # noqa: E731
+check("4a v4 1 Dec paper: 33,215 on 2.5L margin = 13.29%", pc("v4", "2026-12-01", "Paper").get("pct") == 13.29)
+check("4b v3 2 Dec: legs summed (1,455), margin 3L -> 0.49%", pc("v3", "2026-12-02", "Paper").get("pnl") == 1455
+      and pc("v3", "2026-12-02", "Paper").get("pct") == round(1455 / 300000 * 100, 2))
+check("4c v3 days before margin was recorded keep pct None", pc("v3", "2026-11-27", "Paper").get("pct") is None)
+check("4d Adaptive 27 Nov live: 6,738.29 / 2L = 3.37%", pc("adaptive", "2026-11-27", "Live").get("pct") == 3.37)
+check("4e SnS live 3 Dec: 5,572.70 / 5,11,008 = 1.09%; paper 2 Dec 0.78%",
+      pc("sns", "2026-12-03", "Live").get("pct") == 1.09 and pc("sns", "2026-12-02", "Paper").get("pct") == 0.78)
+check("4f MACD live 3 Dec: 3,593.87 / 1,31,895 = 2.72% (its own LIVE book)", pc("mha", "2026-12-03", "Live").get("pct") == 2.72)
+check("4g HM paper % of Rs 40L capital", pc("hmp", "2026-12-03", "Paper").get("pct") == round(3286 / 4000000 * 100, 2))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pnl_tracker  # noqa: E402
+tr = {r[1]: r for r in pnl_tracker.rows_for(d, "2026-12-03")}
+check("5a 'P&L by mode' row: SnS live today 5,572.70 on 5,11,007.76 margin = 1.09%, live/paper totals apart",
+      tr["Sunshine & Sunset"][2:8] == ["Live", 5572.7, 511007.76, 1.09, 5572.7, 5434.09], tr["Sunshine & Sunset"])
+check("5b ALL BOTS row has the live and paper totals", tr["ALL BOTS"][6] == d["live_total"] and tr["ALL BOTS"][7] == d["paper_total"]
+      and len(tr["ALL BOTS"]) == len(pnl_tracker.HEADERS))
+check("5c with GSHEET_ID_V2 empty nothing is written", pnl_tracker.write([], "2026-12-03") is False)
+check("4h summaries kept per mode", set(P["sns"]["summary"]) == {"live", "paper"} and P["etf"]["basis"] == "capital")
 
 # 2. a live bot mid-trade: its state file gives booked + open today, which replaces the sheet's today row
 server.intraday_books = lambda day: {"adaptive": {"mode": "Live", "realised": 0, "open": 2500.0, "today": 2500.0,
@@ -87,7 +109,7 @@ check("2b SnS today from the state file replaces the sheet's running row", S["sn
 check("2c MACD: today = open now - yesterday's LIVE close; live total = open now", S["mha"]["live_pnl"] == 4000
       and S["mha"]["paper_pnl"] == 1200)
 check("2d a state file of the other mode is ignored (v3 is paper)", S["v3"]["today_src"] != "intraday"
-      and S["v3"]["paper_pnl"] == -3796.25)
+      and S["v3"]["paper_pnl"] == -2266.25)
 # 3. flat bot that already wrote today's row: the sheet's figure (net of charges) wins over the state file
 server.intraday_books = lambda day: {"sns": {"mode": "Live", "realised": 5830.2, "open": 0.0, "today": 5830.2,
                                              "open_legs": 0, "unpriced": 0}}

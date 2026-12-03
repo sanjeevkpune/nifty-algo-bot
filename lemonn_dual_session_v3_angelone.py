@@ -74,6 +74,8 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 GSHEET_ID_V2 = os.environ.get("GSHEET_ID_V2")
 SERVICE_ACCOUNT_FILE = os.environ.get("SERVICE_ACCOUNT_FILE", os.path.join(HERE, "service_account.json"))
 SHEET_TAB = os.environ.get("AO_V3_SHEET_TAB", "AO_Dual_v3")
+LEG_HEADER = ["Date", "Index", "Session", "Leg", "Side", "Symbol", "Qty", "Entry", "Exit", "Reason", "Leg_PnL", "Paper",
+              "Source", "Margin ₹"]
 STATE_DIR = os.environ.get("LEMONN_STATE_DIR", os.path.join(HERE, "state"))
 ME = "lemonn_ao_v3"
 
@@ -725,16 +727,20 @@ class LemonnDualAngelBot:
             sh = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2)
             try:
                 self._ws = sh.worksheet(SHEET_TAB)
+                have = self._ws.row_values(1)
+                if have and len(have) < len(LEG_HEADER) and have == LEG_HEADER[:len(have)]:
+                    for i in range(len(have), len(LEG_HEADER)):     # add Source / Margin ₹ to an older tab
+                        self._ws.update_cell(1, i + 1, LEG_HEADER[i])
             except Exception:
-                self._ws = sh.add_worksheet(title=SHEET_TAB, rows="2000", cols="12")
-                self._ws.append_row(["Date", "Index", "Session", "Leg", "Side", "Symbol", "Qty", "Entry", "Exit",
-                                     "Reason", "Leg_PnL", "Paper"])
+                self._ws = sh.add_worksheet(title=SHEET_TAB, rows="2000", cols=str(len(LEG_HEADER)))
+                self._ws.append_row(LEG_HEADER)
         return self._ws
 
     def _row(self, l: Leg) -> list:
         return [str(self.today), INDEX, l.session, l.opt_type + (" hedge" if l.is_hedge else ""),
                 l.side, l.symbol, l.qty, l.entry_px, l.exit_px, l.exit_reason,
-                round(l.pnl(l.exit_px), 2) if not l.active else "", PAPER_MODE]
+                round(l.pnl(l.exit_px), 2) if not l.active else "", PAPER_MODE, "AngelOne",
+                self.info.get(f"{l.session}_margin") or ""]   # margin AngelOne asked for this leg's session
 
     def ledger_live_legs(self):
         """LIVE mode only: every closed leg also goes to the 'Live P&L' tab (sent once per leg, by its ref)."""

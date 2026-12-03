@@ -63,6 +63,7 @@ p{margin:0;max-width:78ch}.muted{color:var(--muted);font-size:12px}a{color:var(-
 .hero .pot.paper .total{font-size:30px;opacity:.9}
 .hero .today{font-size:14px;color:var(--muted);margin-top:4px}
 .hero .today b{font-variant-numeric:tabular-nums}
+.pctnote{font-size:12.5px;margin:-4px 0 6px}
 .scard .lp{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .kpis{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
 .kpi{padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--panel) 75%,transparent);border:1px solid var(--line);min-width:120px;backdrop-filter:blur(6px)}
@@ -274,6 +275,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="grid" id="etf-cards"></div>
     <details class="pb" id="pb-etf" open></details>
     <div class="panel"><h3>Net worth after each bot run</h3><div class="chart" id="etf-nav"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of capital</h3><p class="muted pctnote" id="etf-pct-note"></p><div class="chart" id="etf-pct"></div></div>
     <div class="panel"><h3>Open lots</h3><div class="tw"><table id="etf-open"></table></div></div>
     <div class="panel"><h3>Bot log, newest first</h3><div class="tw"><table id="etf-log"></table></div></div>
     <div class="panel"><h3>Sells</h3><div class="tw"><table id="etf-sold"></table></div></div>
@@ -284,6 +286,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="grid" id="v4-cards"></div>
     <details class="pb" id="pb-v4" open></details>
     <div class="panel"><h3>Daily P&amp;L (bars) and running total (line)</h3><div class="chart" id="v4-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="v4-pct-note"></p><div class="chart" id="v4-pct"></div></div>
     <div class="panel"><h3>Daily log, newest first</h3><div class="tw"><table id="v4-log"></table></div></div>
   </section>
 
@@ -292,6 +295,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="grid" id="v3-cards"></div>
     <details class="pb" id="pb-v3" open></details>
     <div class="panel"><h3>Daily P&amp;L (bars) and running total (line)</h3><div class="chart" id="v3-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="v3-pct-note"></p><div class="chart" id="v3-pct"></div></div>
     <div class="panel"><h3>Legs, newest first</h3><div class="tw"><table id="v3-legs"></table></div></div>
   </section>
 
@@ -300,6 +304,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="grid" id="ad-cards"></div>
     <details class="pb" id="pb-adaptive" open></details>
     <div class="panel"><h3>Daily net P&amp;L (bars) and running total (line)</h3><div class="chart" id="ad-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="adaptive-pct-note"></p><div class="chart" id="adaptive-pct"></div></div>
     <div class="panel"><h3>Session log, newest first</h3><div class="tw"><table id="ad-log"></table></div></div>
   </section>
 
@@ -318,6 +323,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="grid" id="hmp-cards"></div>
     <details class="pb" id="pb-hmp" open></details>
     <div class="panel"><h3>Total P&amp;L by day (bars) and booked P&amp;L (line)</h3><div class="chart" id="hmp-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of capital</h3><p class="muted pctnote" id="hmp-pct-note"></p><div class="chart" id="hmp-pct"></div></div>
     <div class="panel"><h3>Open positions</h3><div class="tw"><table id="hmp-open"></table></div></div>
     <div class="panel"><h3>Closed trades, newest first</h3><div class="tw"><table id="hmp-closed"></table></div></div>
     <div class="panel"><h3>Skipped signals</h3><div class="tw"><table id="hmp-skipped"></table></div></div>
@@ -328,6 +334,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="grid" id="sns-cards"></div>
     <details class="pb" id="pb-sns" open></details>
     <div class="panel"><h3>Daily net P&amp;L (bars) and running total (line)</h3><div class="chart" id="sns-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="sns-pct-note"></p><div class="chart" id="sns-pct"></div></div>
     <div class="panel"><h3>Entries, newest first</h3><div class="tw"><table id="sns-trades"></table></div></div>
     <div class="panel"><h3>Days</h3><div class="tw"><table id="sns-daily"></table></div></div>
   </section>
@@ -337,6 +344,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="grid" id="mha-cards"></div>
     <details class="pb" id="pb-mha" open></details>
     <div class="panel"><h3>Realised P&amp;L by day (bars) and total P&amp;L incl. the open spread (line)</h3><div class="chart" id="mha-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="mha-pct-note"></p><div class="chart" id="mha-pct"></div></div>
     <div class="panel"><h3>Spreads, newest first</h3><div class="tw"><table id="mha-trades"></table></div></div>
     <div class="panel"><h3>Days</h3><div class="tw"><table id="mha-daily"></table></div></div>
     <div class="panel"><h3>2h Heikin-Ashi candles and MACD, newest first</h3><div class="tw"><table id="mha-signals"></table></div>
@@ -530,6 +538,19 @@ function table(id, rows, cols, empty) {
 const SVGNS = 'http://www.w3.org/2000/svg';
 function sv(tag, attrs, text) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; }
 let GID = 0;
+function pctChart(d, k) {
+  const P = ((d.pct || {})[k]) || {days: [], summary: {}}, base = P.basis === 'capital' ? 'capital' : 'margin';
+  const rows = P.days.filter((r) => isN(r.pct)), sm = P.summary || {};
+  const part = (m, lab) => sm[m] ? lab + ': ' + sm[m].days + ' day' + (sm[m].days === 1 ? '' : 's') + ', average ' + fmt(sm[m].avg_pct, 'pct')
+    + ' a day, ' + fmt(sm[m].total_pct, 'pct') + ' in all on an average ' + base + ' of ' + fmt(sm[m].avg_margin, 'rs') : '';
+  const missing = P.days.length - rows.length;
+  $(k + '-pct-note').textContent = [part('live', 'Live'), part('paper', 'Paper')].filter(Boolean).join(' · ')
+    + (rows.some((r) => r.mode === 'Paper') && rows.some((r) => r.mode === 'Live') ? ' · solid bars = live, faded = paper' : '')
+    + (missing ? ' · ' + missing + ' earlier day' + (missing === 1 ? '' : 's') + ' had no ' + base + ' recorded' : '');
+  chart(k + '-pct', rows, {x: 'date', y: 'pct', unit: '%', label: 'Daily P&L as % of ' + base, dim: (r) => r.mode === 'Paper',
+    tip: (r) => r.date + ' · ' + r.mode + ' · ' + fmt(r.pct, 'pct') + ' (' + fmt(r.pnl, 'rs') + ' on ' + fmt(r.margin, 'rs') + ')',
+    empty: 'No day with a recorded ' + base + ' yet. The bot writes it with each trade from 3 Dec 2026.'});
+}
 function chart(id, rows, o) {
   const box = $(id); box.replaceChildren();
   if (!rows || !rows.length) { box.append(el('p', 'muted', o.empty || 'Nothing to chart yet.')); return; }
@@ -564,7 +585,7 @@ function chart(id, rows, o) {
   if (o.kind === 'line') drawLine(o.y, true);
   else {
     rows.forEach((r, i) => { const v = num0(r[o.y]);
-      const b = sv('rect', {class: 'bar ' + (v < 0 ? 'dn' : 'up'), x: cx(i) - bw / 2, width: bw, y: Math.min(y(v), y(0)), height: Math.max(1, Math.abs(y(v) - y(0))), rx: Math.min(3, bw / 3), fill: v < 0 ? 'var(--bad)' : 'var(--ok)', opacity: 0.85});
+      const b = sv('rect', {class: 'bar ' + (v < 0 ? 'dn' : 'up'), x: cx(i) - bw / 2, width: bw, y: Math.min(y(v), y(0)), height: Math.max(1, Math.abs(y(v) - y(0))), rx: Math.min(3, bw / 3), fill: v < 0 ? 'var(--bad)' : 'var(--ok)', opacity: o.dim && o.dim(r) ? 0.35 : 0.85});
       b.style.setProperty('--i', i); svg.append(b); });
     if (o.line) drawLine(o.line, false);
   }
@@ -572,7 +593,7 @@ function chart(id, rows, o) {
   const guide = sv('line', {y1: m.t, y2: H - m.b, stroke: 'var(--muted)', 'stroke-dasharray': '2 3', opacity: 0}); svg.append(guide);
   const f = o.unit === '%' ? (v) => fmt(v, 'pct') : (v) => fmt(v, 'rs');
   rows.forEach((r, i) => { const hit = sv('rect', {x: m.l + step * i, width: step, y: m.t, height: H - m.t - m.b, fill: 'transparent'});
-    hit.addEventListener('pointermove', (ev) => { tip.textContent = r[o.x] + ' · ' + f(r[o.y]) + (o.line ? ' · ' + (o.lineName || 'running') + ' ' + f(r[o.line]) : '');
+    hit.addEventListener('pointermove', (ev) => { tip.textContent = o.tip ? o.tip(r) : r[o.x] + ' · ' + f(r[o.y]) + (o.line ? ' · ' + (o.lineName || 'running') + ' ' + f(r[o.line]) : '');
       tip.hidden = false; guide.setAttribute('x1', cx(i)); guide.setAttribute('x2', cx(i)); guide.setAttribute('opacity', 1);
       const b = box.getBoundingClientRect(); tip.style.left = Math.max(0, Math.min(ev.clientX - b.left + 12, box.clientWidth - tip.offsetWidth)) + 'px'; tip.style.top = Math.max(0, ev.clientY - b.top - 36) + 'px'; });
     hit.addEventListener('pointerleave', () => { tip.hidden = true; guide.setAttribute('opacity', 0); }); svg.append(hit); });
@@ -837,6 +858,7 @@ function render() {
     cards('etf-cards', [['Net worth', c.net_worth, 'rs'], ['Realised net profit', c.realised_net_profit ?? 0, 'rs', 1], ['Unrealised P/L', c.unrealised_pl ?? 0, 'rs', 1],
       ['Free cash', c.free_cash, 'rs'], ['Open positions / max', c.open_positions], ['Total withdrawn', c.total_withdrawn ?? 0, 'rs']]);
     chart('etf-nav', d.etf.nav, {kind: 'line', x: 'date', y: 'net_worth', label: 'ETF net worth by day', empty: 'No bot runs logged yet.'});
+    pctChart(d, 'etf');
     table('etf-open', d.etf.open, [['buy_date', 'Buy date'], ['nse_symbol', 'Symbol'], ['type', 'Type'], ['buy_type_new_avg', 'Buy'], ['qty', 'Qty', 'n'], ['buy_price', 'Buy price', 'p'], ['cmp', 'CMP', 'p'], ['current_value', 'Value', 'r'], ['lot_p_l', 'Lot P/L %', 'p'], ['position_p_l', 'Position P/L %', 'p']], 'No open lots.');
     table('etf-log', d.etf.botlog, [['date', 'Date'], ['time', 'Time'], ['mode', 'Mode'], ['event', 'Event'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['price', 'Price', 'p'], ['value', 'Value', 'r'], ['net_p_l', 'Net P&L', 'r'], ['note', 'Note']], 'The bot has not logged anything yet.');
     table('etf-sold', d.etf.sold, [['sell_date', 'Sell date'], ['nse_symbol', 'Symbol'], ['actual_qty_sold', 'Qty sold', 'n'], ['sell_price', 'Sell price', 'p'], ['net_profit', 'Net profit', 'r'], ['profit_on_cost', 'Profit % on cost', 'p'], ['holding_days', 'Days held', 'n']], 'No sells yet.');
@@ -845,18 +867,21 @@ function render() {
     banner('v4', S.v4.mode, ['AngelOne']); playbook('v4');
     cards('v4-cards', [['Running P&L, before charges', S.v4.pnl, 'rs', 1], ['Days traded / logged', S.v4.traded + ' / ' + S.v4.days_logged], ['Latest decision', S.v4.last_decision]]);
     chart('v4-chart', d.v4.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v4 daily P&L', empty: 'No days logged yet.'});
+    pctChart(d, 'v4');
     table('v4-log', d.v4.log, [['date', 'Date'], ['decision', 'Decision'], ['gap', 'Gap %', 'p'], ['vix', 'VIX', 'p'], ['score', 'Score', 'n'], ['strike', 'Strike', 'n'], ['combined_entry', 'Entry', 'p'], ['exit_reason', 'Exit reason'], ['day_p_l_before_charges', 'Day P&L', 'r'], ['lots', 'Lots', 'n'], ['paper', 'Paper'], ['source', 'Source']], 'No days logged yet.');
   }
   if (vis('v3')) {
     banner('v3', S.v3.mode, ['AngelOne']); playbook('v3');
     cards('v3-cards', [['Running P&L, before charges', S.v3.pnl, 'rs', 1], ['Days traded', S.v3.trade_days, 'n'], ['Winning days', S.v3.wins, 'n']]);
     chart('v3-chart', d.v3.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v3 daily P&L', empty: 'No traded days yet.'});
+    pctChart(d, 'v3');
     table('v3-legs', d.v3.legs, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['leg', 'Leg'], ['side', 'Side'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['exit', 'Exit', 'p'], ['reason', 'Reason'], ['leg_pnl', 'Leg P&L', 'r'], ['paper', 'Paper'], ['source', 'Source']], 'No legs logged yet.');
   }
   if (vis('adaptive')) {
     banner('adaptive', S.adaptive.mode, ['AngelOne']); playbook('adaptive');
     cards('ad-cards', [['Running P&L, net of charges', S.adaptive.pnl, 'rs', 1], ['Days traded / skipped', S.adaptive.trade_days + ' / ' + S.adaptive.skipped], ['Position now', S.adaptive.open_now]]);
     chart('ad-chart', d.adaptive.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Adaptive daily P&L', empty: 'No traded days yet.'});
+    pctChart(d, 'adaptive');
     table('ad-log', d.adaptive.log, [['date', 'Date'], ['timestamp', 'Time'], ['strategy_version', 'Version'], ['session_status', 'Status'], ['nifty_spot_950', 'Spot at entry', 'p'], ['final_ce_symbol', 'CE'], ['final_pe_symbol', 'PE'], ['active_qty', 'Qty', 'n'], ['exit_reason', 'Exit / skip reason'], ['net_pnl', 'Net P&L', 'r']], 'No sessions logged yet.');
   }
   if (vis('hm')) {
@@ -877,6 +902,7 @@ function render() {
       ['Open / closed', (ps.open_positions ?? '—') + ' / ' + (ps.closed_trades ?? '—')], ['Win rate, closed', ps.win_rate, 'pct'],
       ['Last update', ps.date || null]]);
     chart('hmp-chart', p.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Paper P&L', empty: 'No paper runs yet. The VM runs at 9:25 am and 3:30 pm.'});
+    pctChart(d, 'hmp');
     table('hmp-open', p.open, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['buy_value', 'Cost ₹', 'r'], ['last_price', 'Last', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No open positions.');
     table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['sell_signal_week', 'Sell signal week'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
     table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
@@ -887,6 +913,7 @@ function render() {
       ['Sessions entered', ss.sessions, 'n'], ['Stop losses hit', ss.sl_hits, 'n'], ['Average margin, 5 lots', ss.avg_margin, 'rs'], ['Highest margin', ss.max_margin, 'rs'],
       ['Position now', ss.open_now]]);
     chart('sns-chart', sn.days, {x: 'date', y: 'pnl', line: 'cum', label: 'Sunshine & Sunset daily net P&L', empty: 'No traded days yet.'});
+    pctChart(d, 'sns');
     table('sns-trades', sn.trades, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['dte', 'DTE', 'n'], ['status', 'Status'],
       ['spot_at_entry', 'Spot', 'p'], ['hedge_ce', 'Hedge CE'], ['hedge_ce_buy', 'Buy', 'p'], ['hedge_pe', 'Hedge PE'], ['hedge_pe_buy', 'Buy', 'p'],
       ['hedges_confirmed_at', 'Hedges filled'], ['short_ce', 'Short CE'], ['ce_sell', 'Sell', 'p'], ['ce_exit', 'Exit', 'p'], ['ce_exit_reason', 'CE exit'],
@@ -909,6 +936,7 @@ function render() {
       ['Position now', ms.position], ['Expiry · days left', ms.expiry ? String(ms.expiry).slice(5) + ' · ' + ms.dte + 'd' : null], ['Signal now', ms.signal],
       ['Spreads closed / winning', (ms.closed ?? 0) + ' / ' + (ms.wins ?? 0)], ['Average credit per unit', ms.avg_credit, 'p'], ['Margin, 5 lots', ms.margin, 'rs']]);
     chart('mha-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: 'MACD HA spread P&L', empty: 'No days logged yet. The bot checks every 5 minutes from 9:15.'});
+    pctChart(d, 'mha');
     table('mha-trades', m.trades, [['opened', 'Opened'], ['side', 'Side'], ['spread', 'Spread'], ['expiry', 'Expiry'], ['short', 'Short'], ['short_sell', 'Sold', 'p'],
       ['hedge', 'Hedge'], ['hedge_buy', 'Bought', 'p'], ['credit_per_unit', 'Credit / unit', 'p'], ['credit', 'Credit ₹', 'r'], ['margin', 'Margin ₹', 'r'],
       ['status', 'Status'], ['closed', 'Closed'], ['short_exit', 'Short exit', 'p'], ['hedge_exit', 'Hedge exit', 'p'], ['exit_reason', 'Exit reason'],

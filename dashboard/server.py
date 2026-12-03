@@ -135,8 +135,8 @@ RANGES = {  # name: (sheet, range)
     "etf_botlog": ("etf", "'Bot Log'!A1:P3000"),
     "etf_sold": ("etf", "Sold!A4:T2000"),
     "etf_capital": ("etf", "Capital!A3:B16"),
-    "adaptive_log": ("v2", "Sheet1!A1:R3000"),
-    "v3_legs": ("v2", "AO_Dual_v3!A1:L5000"),        # AngelOne copy (Dhan bots off since 2 Dec 2026)
+    "adaptive_log": ("v2", "Sheet1!A1:S3000"),        # S = Margin_Used (from 3 Dec 2026)
+    "v3_legs": ("v2", "AO_Dual_v3!A1:N5000"),         # M = Source, N = Margin ₹ (from 3 Dec 2026)        # AngelOne copy (Dhan bots off since 2 Dec 2026)
     "v4_daily": ("v2", "AO_v4_Daily!A1:W3000"),        # AngelOne copy
     "tt_backtests": ("v2", "'Tradetron Backtests'!A1:M100"),
     "tt_v4_monthly": ("v2", "'Tradetron v4 Monthly'!A1:C200"),
@@ -233,6 +233,37 @@ def day_change(curve, key, day, base=0.0):
         return None
     before = [r for r in rows if r["date"] < day]
     return round(now[-1][key] - (before[-1][key] if before else base), 2)
+
+
+def pct_days(rows):
+    """rows: (date, pnl, margin, is_live). One entry per day and mode: P&L, the margin used that day (the highest
+    margin of its trades: the capital that had to be free at once) and P&L as % of that margin. Days without a
+    recorded margin keep pct None (rows from before the bots wrote margin)."""
+    g = {}
+    for date, pnl, margin, lv in rows:
+        e = g.setdefault((date, bool(lv)), {"pnl": 0.0, "margin": 0.0})
+        e["pnl"] += pnl or 0.0
+        if isinstance(margin, (int, float)) and margin > e["margin"]:
+            e["margin"] = float(margin)
+    out = []
+    for (date, lv), e in sorted(g.items()):
+        m = e["margin"] or None
+        out.append({"date": date, "mode": "Live" if lv else "Paper", "pnl": round(e["pnl"], 2), "margin": m,
+                    "pct": round(e["pnl"] / m * 100, 2) if m else None})
+    return out
+
+
+def pct_summary(days):
+    """Per mode: days with a margin, average daily % and total P&L / average margin (return on margin)."""
+    out = {}
+    for mode in ("Live", "Paper"):
+        d = [r for r in days if r["mode"] == mode and r["pct"] is not None]
+        if d:
+            avg_m = sum(r["margin"] for r in d) / len(d)
+            out[mode.lower()] = {"days": len(d), "avg_pct": round(sum(r["pct"] for r in d) / len(d), 2),
+                                 "total_pct": round(sum(r["pnl"] for r in d) / avg_m * 100, 2),
+                                 "avg_margin": round(avg_m, 0)}
+    return out
 
 
 def by_date_sum(pairs):
@@ -614,6 +645,41 @@ def build(raw, errors):
 
     split_today(strategies, intraday, today)
     head = headline(strategies)
+
+    # ---- daily P&L as % of the margin used that day (options bots) / of capital (ETF, Hilega-Milega paper)
+    def diffs(rows, key, base):
+        out, prev = [], base
+        for r in rows:
+            v = r.get(key)
+            if isinstance(v, (int, float)):
+                out.append((r, v - prev))
+                prev = v
+        return out
+    etf_cap = num(cap.get("total_capital_added")) or 4000000.0
+    hmp_cap = num(p_last.get("capital")) or 4000000.0
+    mha_rows = []
+    for mm in ("LIVE", "PAPER"):
+        for r, ch in diffs(m_by_mode[mm], "total_p_l", 0.0):
+            if r.get("position") not in (None, "", "Flat", "FLAT") or ch:
+                mha_rows.append((str(r.get("date")), ch, r.get("margin"), mm == "LIVE"))
+    pct_src = {
+        "v4": [(str(r.get("date")), num(r.get("day_p_l_before_charges")), r.get("margin_needed"), paper_flag_live(r))
+               for r in v4_traded],
+        "v3": [(str(r.get("date")), r["leg_pnl"], r.get("margin"), paper_flag_live(r))
+               for r in legs if isinstance(r.get("leg_pnl"), float)],
+        "adaptive": [(str(r.get("date")), num(r.get("net_pnl")), r.get("margin_used"), ad_live(r))
+                     for r in ad if r.get("session_status") == "TRADED"],
+        "sns": [(str(r.get("date")), r["day_net"], r.get("max_margin_with_hedges"),
+                 str(r.get("mode") or "").upper() == "LIVE") for r in sd_ if isinstance(r.get("day_net"), float)],
+        "mha": mha_rows,
+        "etf": [(r["date"], ch, etf_cap, etf_mode == "live") for r, ch in diffs(etf_nav, "net_worth", etf_cap)],
+        "hmp": [(r["date"], ch, hmp_cap, False) for r, ch in diffs(hmp["curve"], "total", 0.0)],
+    }
+    pct = {}
+    for k, rows in pct_src.items():
+        days = pct_days(rows)
+        pct[k] = {"days": days, "summary": pct_summary(days),
+                  "basis": "capital" if k in ("etf", "hmp") else "margin"}
     return {
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         "owner": OWNER,
@@ -623,6 +689,7 @@ def build(raw, errors):
         **head,
         "total_pnl": head["live_total"],      # the header number: live money only (user's choice, 3 Dec 2026)
         "strategies": strategies,
+        "pct": pct,
         "etf": {"capital": cap, "nav": etf_nav,
                 "open": [r for r in R.get("etf_holdings", []) if r.get("status") == "OPEN"],
                 "botlog": list(reversed(botlog))[:80], "sold": list(reversed(R.get("etf_sold", [])))},
