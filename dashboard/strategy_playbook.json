@@ -250,8 +250,8 @@
     ]
   },
   "v4": {
-    "tagline": "Sell the NIFTY ATM straddle only on quiet, sideways mornings close to expiry.",
-    "style": "Intraday · short straddle",
+    "tagline": "Sell a hedged NIFTY ATM straddle only on quiet, sideways mornings close to expiry.",
+    "style": "Intraday · hedged short straddle",
     "facts": [
       [
         "Broker",
@@ -267,7 +267,7 @@
       ],
       [
         "Margin",
-        "≈ ₹6.8-9.8L"
+        "≈ ₹3.7-5.4L at 5 lots with hedges (≈ ₹6.8-9.8L without; estimate, AngelOne's figure is logged each trade)"
       ],
       [
         "Days",
@@ -292,11 +292,11 @@
           ],
           [
             "10:00",
-            "Sell ATM CE + PE (till 10:05)"
+            "Buy + confirm both hedges, then sell ATM CE + PE (till 10:05)"
           ],
           [
             "15:06",
-            "Time exit"
+            "Time exit: shorts first, then hedges"
           ]
         ]
       }
@@ -307,7 +307,8 @@
         "title": "Instrument",
         "items": [
           "NIFTY weekly options, nearest expiry.",
-          "Sell the ATM call and the ATM put (spot rounded to 50)."
+          "Sell the ATM call and the ATM put (spot rounded to 50).",
+          "Hedges: the OTM call and put nearest ATM at ₹5 or less."
         ]
       },
       {
@@ -316,7 +317,8 @@
         "items": [
           "Opening gap 0.5% or less.",
           "9:15-9:59 range 140 points or less.",
-          "At least 2 of 4 sideways signs: India VIX at most previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:00 cheaper than the same strike at 9:20; 5-min ADX(14) below 20."
+          "At least 2 of 4 sideways signs: India VIX at most previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:00 cheaper than the same strike at 9:20; 5-min ADX(14) below 20.",
+          "Buy both hedges first; sell the straddle only after both are filled in full (live: shown in AngelOne positions as this bot's own), else any hedge bought is sold back and there is no trade that day."
         ]
       },
       {
@@ -325,7 +327,8 @@
         "items": [
           "Combined stop: both legs close when CE + PE premium is 40% above the combined entry premium (checked every ~2 s).",
           "Backup exchange stop on each leg at 2.5x its entry.",
-          "Daily hard stop at -₹45,000."
+          "Daily hard stop at -₹45,000.",
+          "Stops apply to the short legs; the hedges close with them."
         ]
       },
       {
@@ -339,7 +342,7 @@
         "kind": "exit",
         "title": "Exit",
         "items": [
-          "Both legs at 15:06, or earlier on a stop."
+          "At 15:06, or earlier on a stop: short legs first, then the hedges."
         ]
       },
       {
@@ -499,8 +502,8 @@
     ]
   },
   "adaptive": {
-    "tagline": "A NIFTY short strangle whose width adapts to the day's premium, with one roll per side.",
-    "style": "Intraday · short strangle",
+    "tagline": "A hedged NIFTY short strangle whose width adapts to the day's premium, with one roll per side.",
+    "style": "Intraday · hedged short strangle",
     "facts": [
       [
         "Broker",
@@ -516,7 +519,7 @@
       ],
       [
         "Margin",
-        "≈ ₹6.7-8.1L at 4 lots"
+        "≈ ₹3.7-4.5L at 4 lots with hedges (≈ ₹6.7-8.1L without; estimate, AngelOne's figure is logged each trade)"
       ],
       [
         "Bot",
@@ -533,15 +536,15 @@
           ],
           [
             "09:45",
-            "Filters, then sell the strangle (5 min grace)"
+            "Filters, buy + confirm both hedges, then sell the strangle (5 min grace)"
           ],
           [
             "live",
-            "Rolls a tested side once"
+            "Rolls a tested side once (hedges stay)"
           ],
           [
             "15:00",
-            "Time exit"
+            "Time exit: shorts first, then hedges"
           ]
         ]
       }
@@ -552,14 +555,17 @@
         "title": "Instrument",
         "items": [
           "NIFTY options, next week's expiry.",
-          "Each short strike sits (ATM CE + ATM PE premium) x 1.25 points away from ATM."
+          "Each short strike sits (ATM CE + ATM PE premium) x 1.25 points away from ATM.",
+          "Hedges: one OTM call and one OTM put, the strike nearest the short strike at ₹5 or less, at least 150 points beyond it (so a 100-point roll stays inside the hedge)."
         ]
       },
       {
         "kind": "entry",
         "title": "Entry, 9:45",
         "items": [
-          "Sell the CE and PE at 9:45 (up to 5 minutes' grace) once the filters pass."
+          "Once the filters pass: buy both hedges first and confirm them (live: AngelOne's position book shows the full quantity), only then sell the CE and PE at 9:45 (up to 5 minutes' grace).",
+          "If a hedge cannot be bought or confirmed, any hedge bought is sold back and the strangle is NOT sold that day (logged as SKIPPED with the cost).",
+          "Live: skipped if free funds are below the margin for the whole hedged position."
         ]
       },
       {
@@ -567,14 +573,16 @@
         "title": "Roll",
         "items": [
           "If spot comes within 40 points of a short strike, that side moves 100 points further out.",
-          "At most one roll per side a day."
+          "At most one roll per side a day.",
+          "The hedges stay on through a roll."
         ]
       },
       {
         "kind": "sl",
         "title": "Stop loss",
         "items": [
-          "Hard stop: close everything when the loss reaches 40% of the combined premium collected."
+          "Hard stop: close everything when the loss reaches 40% of the combined premium collected.",
+          "The P&L checked against the stop includes the hedges."
         ]
       },
       {
@@ -588,7 +596,7 @@
         "kind": "exit",
         "title": "Exit",
         "items": [
-          "All legs at 15:00, with re-priced LIMIT orders and confirmed cancels."
+          "All legs at 15:00: short legs are bought back first, then the hedges are sold, with re-priced LIMIT orders and confirmed cancels."
         ]
       },
       {
@@ -964,7 +972,7 @@
     {
       "id": "v4",
       "days": "NIFTY expiry week: 0-3 trading days to expiry (Thu, Fri, Mon, Tue)",
-      "entry": "10:00-10:05 am",
+      "entry": "10:00-10:05 am (hedges bought and confirmed first)",
       "exit": "3:06 pm, or the 40% combined stop",
       "holding": "Intraday"
     },
@@ -978,7 +986,7 @@
     {
       "id": "adaptive",
       "days": "Mon-Fri, when gap and range filters pass",
-      "entry": "9:45 am (5 min grace)",
+      "entry": "9:45 am, hedges bought and confirmed first (5 min grace)",
       "exit": "3:00 pm, or the 40%-of-premium stop",
       "holding": "Intraday"
     },

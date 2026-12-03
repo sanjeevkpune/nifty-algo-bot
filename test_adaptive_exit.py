@@ -347,7 +347,8 @@ b8.margin_used = 254321.5
 b8.log_sheet(["2026-12-03", "15:10:00", "V4.4_ZERO_TOUCH LIVE", "TRADED"] + [0] * 14)
 ws1 = sh.tabs[1]
 check("8c Margin_Used header added to an older Sheet1, the row carries the margin",
-      ws1.rows[0][-1] == "Margin_Used" and len(ws1.rows[0]) == 19 and ws1.rows[1][-1] == 254321.5, f"{ws1.rows[1][-3:]}")
+      ws1.rows[0][18] == "Margin_Used" and ws1.rows[0][19:] == ["Margin_No_Hedge", "Hedge_CE_Symbol", "Hedge_PE_Symbol",
+      "Hedge_Premium"] and len(ws1.rows[1]) == 23 and ws1.rows[1][18] == 254321.5, f"{ws1.rows[0][-6:]} {ws1.rows[1][-6:]}")
 # 8d. margin_line keeps the day's highest margin for the open legs
 f8 = FakeAngel({CE: -260, PE: -260})
 f8.getMarginApi = lambda p: {"data": {"totalMarginRequired": 180000.0}}

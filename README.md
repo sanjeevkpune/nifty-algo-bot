@@ -77,8 +77,15 @@ so it will differ from the 15-slot backtest.
 
 ### Adaptive Strangle (live)
 
-* **What:** short strangle on NIFTY's **next-week** expiry. Each strike is (ATM CE + ATM PE premium) × 1.25 points
-  away from ATM.
+* **What:** **hedged** short strangle on NIFTY's **next-week** expiry. Each short strike is (ATM CE + ATM PE premium)
+  × 1.25 points away from ATM.
+* **Hedges first (from 3 Dec 2026, same rule as Sunshine & Sunset):** once the filters pass, the bot buys one OTM CE
+  and one OTM PE (the strike nearest the short strike at **₹5 or less**, at least 150 pts beyond it so a 100-pt roll
+  stays inside the hedge), confirms both in AngelOne's position book, and only then sells the strangle. If a hedge
+  cannot be bought or confirmed, any hedge bought is sold back and the strangle is **not** sold that day (SKIPPED row
+  with the cost). Live: skipped if free funds are below the margin of the whole hedged position (× 1.05). The hedges
+  stay on through rolls; exits buy back the shorts first, then sell the hedges. `ADAPTIVE_HEDGE=0` = old naked
+  strangle; `ADAPTIVE_HEDGE_MAX_PREMIUM` (default 5).
 * **When:** every weekday, bot starts 09:35, entry **09:45** (5 min grace), exit **15:00**.
 * **Filters (no trade):** opening gap > 0.6%; 09:15-09:45 range > 140 pts; weekend, NSE holiday, key event day; late
   start, missing contract or margin shortfall (logged as SKIPPED).
@@ -87,19 +94,25 @@ so it will differ from the 15-slot backtest.
   beyond the bot's own stop, so the legs stay protected while the bot or VM is down; every exit / roll cancels it first
   and it is placed again after a roll (`ADAPTIVE_BACKUP_SL=0` turns it off). **Roll:** if spot comes within 40 pts of a
   short strike, that leg is bought back and re-sold 100 pts further out (once per side).
-* **Telegram:** deployed (with margin needed), rolls (with margin), P&L every 90 min, exit. **Sheet:** `Sheet1` of V2.
-* **Tests:** `test_adaptive_exit.py`. Read-only diagnostics: `test_reliability.py`.
+* **Telegram:** deployed (hedges, margin with and without hedges), rolls (with margin), P&L every 90 min, exit.
+  **Sheet:** `Sheet1` of V2 (+ columns `Margin_No_Hedge`, `Hedge_CE_Symbol`, `Hedge_PE_Symbol`, `Hedge_Premium`).
+* **Tests:** `test_adaptive_exit.py`, `test_hedges.py`. Read-only diagnostics: `test_reliability.py`.
 
 ### Lemonn v4 sideways straddle (paper)
 
-* **What:** sell the NIFTY ATM CE + ATM PE (nearest weekly expiry) when the market looks sideways.
+* **What:** sell a **hedged** NIFTY ATM CE + ATM PE (nearest weekly expiry) when the market looks sideways.
+* **Hedges first (from 3 Dec 2026, same rule as Sunshine & Sunset):** buy the OTM CE and PE nearest ATM at **₹5 or
+  less**, confirm both are filled in full (live: shown in AngelOne positions as this bot's own share), and only then
+  sell the straddle; otherwise any hedge bought is sold back and there is no trade that day. Exits close the short
+  legs first, then the hedges. `AO_V4_HEDGE=0` = old naked straddle; `AO_V4_HEDGE_MAX_PREMIUM` (default 5).
 * **When:** only 0 to 3 NSE trading days before the weekly expiry (with the Tuesday expiry: Thu, Fri, Mon, Tue). Entry
   10:00-10:05, time exit **15:06**.
 * **Filters:** opening gap ≤ 0.5%; 09:15-09:59 range ≤ 140 pts; at least 2 of 4 sideways signs (India VIX ≤ previous
   close +3%, NIFTY future within 0.25% of VWAP, ATM straddle decaying, ADX low); not a holiday or key event day.
 * **Risk:** combined stop when CE + PE is 40% above the entry premium (checked every ~2 s) + backup exchange stop per leg.
-  Margin check before entry (live: skip if funds < margin × 1.10).
-* **Sheet:** `Lemonn_v4_Daily`. **Tests:** `test_lemonn_angelone.py` (simulated full days).
+  Margin check before entry on the hedged position (live: skip if funds < margin × 1.10).
+* **Sheet:** `AO_v4_Daily` (+ columns Margin without hedges, Hedge CE, Hedge PE, Hedge cost; hedge legs in
+  `AO_v4_Trades`). **Tests:** `test_lemonn_angelone.py` (simulated full days), `test_hedges.py`.
 
 ### Lemonn v3 dual-session (paper)
 

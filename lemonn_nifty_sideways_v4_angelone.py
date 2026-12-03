@@ -16,6 +16,12 @@ The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (which stays as it is). Sa
           2. NIFTY current-month future within 0.25% of its VWAP (AngelOne FULL quote avgPrice)
           3. ATM straddle premium at 10:00 below the same strike's premium at 09:20
           4. 5-minute ADX(14) of NIFTY below 20
+  * HEDGED (3 Dec 2026, user, same as Sunshine & Sunset): first BUY one OTM CE and one OTM PE (the strike
+    nearest the ATM whose premium is Rs 5 or less, AO_V4_HEDGE_MAX_PREMIUM), CONFIRM both are filled in full
+    and (live) shown in AngelOne's positions as this bot's own, and only then sell the straddle. If a hedge is
+    not filled / confirmed, whatever was bought is sold back and the straddle is NOT sold that day.
+    The hedges stay on until the straddle is closed; every exit closes the short legs first, then the hedges.
+    AO_V4_HEDGE=0 turns hedging off (the old naked straddle).
   * Sell the ATM CE + PE (strike = spot rounded to 50).
   * Combined stop: exit both legs when CE + PE premium rises 40% above the combined entry. Hard exit 15:06 (AngelOne squares off intraday at 15:10).
 
@@ -60,6 +66,7 @@ if os.path.exists(CONFIG_ENV_PATH):
 
 import requests
 import angelone_broker as ab
+from hedge_pick import choose_hedge
 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
 
 try:
@@ -114,6 +121,11 @@ POLL_SECS = float(os.environ.get("AO_POLL_SECS", "3.0"))
 SL_CHECK_SECS = float(os.environ.get("AO_SL_CHECK_SECS", "4.0"))        # order book read for exchange stops
 FEED_ALERT_SECS = int(os.environ.get("AO_FEED_ALERT_SECS", "60"))       # Telegram if no prices this long
 EXIT_RETRY_UNTIL = (15, 9)                                              # AngelOne squares off intraday at 15:10
+
+# --- Hedges (3 Dec 2026, user): bought and confirmed BEFORE the straddle is sold ---
+HEDGE_ENABLED = os.environ.get("AO_V4_HEDGE", "1").strip() != "0"
+HEDGE_MAX_PREMIUM = float(os.environ.get("AO_V4_HEDGE_MAX_PREMIUM", "5"))
+HEDGE_SCAN_STRIKES = int(os.environ.get("AO_V4_HEDGE_SCAN_STRIKES", "40"))
 
 BOT_TAG = "🟣 ANGEL v4 · Sideways Straddle (NIFTY)"
 
@@ -478,16 +490,49 @@ class LemonnV4AngelBot:
                    f"bot, whose exit closes the whole symbol. No trade.")
                 return False
         qty = NUM_LOTS * self.lot_size
-        if not self.margin_ok([(ce, "SELL"), (pe, "SELL")], qty):
+        hedges: Dict[str, Tuple[dict, float, str]] = {}
+        if HEDGE_ENABLED:
+            busy = set(clash) if not PAPER_MODE else set()      # never hedge with a strike the Adaptive bot holds
+            for opt in ("CE", "PE"):
+                c, px, note = self.pick_hedge(opt, k, busy)
+                if not c:
+                    self.info["decision"] = f"SKIP: no {opt} hedge"
+                    tg(f"⚠️ No {opt} hedge ({note}) - straddle NOT sold.")
+                    return False
+                hedges[opt] = (c, px, note)
+        plan = [(hedges[o][0], "BUY") for o in ("CE", "PE") if o in hedges] + [(ce, "SELL"), (pe, "SELL")]
+        if not self.margin_ok(plan, qty):
             return False
+        if hedges:
+            naked = self.broker.margin([(EXCH, c["token"], qty, "SELL") for c in (ce, pe)])
+            self.info["margin_no_hedge"] = round(naked) if naked else None
+            # 1) buy both hedges, 2) confirm both, 3) only then sell
+            for opt in ("CE", "PE"):
+                c, px, note = hedges[opt]
+                f = self.execute_order(c["symbol"], c["token"], "BUY", qty, px)
+                if f:
+                    self.legs.append(Leg("HEDGE", opt, int(c["strike"]), c["symbol"], c["token"], "BUY", f[1], f[0],
+                                         is_hedge=True))
+                    self.save_state()
+                if not f or f[1] < qty:
+                    return self.abandon_hedges(f"{opt} hedge {c['symbol']} not filled in full "
+                                               f"({f[1] if f else 0}/{qty})")
+            ok, why = self.hedges_confirmed(qty)
+            if not ok:
+                return self.abandon_hedges(why)
+            hl = {l.opt_type: l for l in self.legs if l.is_hedge and l.active}
+            self.info.update(hedge_ce=hl["CE"].symbol, hedge_pe=hl["PE"].symbol,
+                             hedge_cost=round(hl["CE"].entry_px + hl["PE"].entry_px, 2))
+            self.save_state()
+            tg(f"🛡️ Hedges bought and confirmed x{qty}: {hl['CE'].symbol} @ ₹{hl['CE'].entry_px:.2f} "
+               f"({hedges['CE'][2]}) · {hl['PE'].symbol} @ ₹{hl['PE'].entry_px:.2f} ({hedges['PE'][2]})")
         ltp = self.broker.ltp(EXCH, [ce["token"], pe["token"]])
         opened: List[Leg] = []
         for opt, c in (("CE", ce), ("PE", pe)):
             f = self.execute_order(c["symbol"], c["token"], "SELL", qty, ltp.get(c["token"], 0.0))
             if not f:
-                tg(f"↩️ {opt} sell failed - unwinding.")
-                for l in opened:
-                    self.close_leg(l, ltp.get(l.token, 0.0), "UNWIND")
+                tg(f"↩️ {opt} sell failed - unwinding (short legs first, then the hedges).")
+                self.unwind_all("UNWIND")
                 return False
             leg = Leg("STRADDLE", opt, k, c["symbol"], c["token"], "SELL", f[1], f[0],
                       sl_px=round(f[0] * BACKUP_SL_MULT, 1))
@@ -502,12 +547,60 @@ class LemonnV4AngelBot:
         tg(f"🟢 SOLD NIFTY {k} straddle ({self.expiry}) x{qty}\n"
            f"CE ₹{opened[0].entry_px:.2f} + PE ₹{opened[1].entry_px:.2f} = ₹{e:.2f}\n"
            f"Combined stop ₹{e * COMBINED_SL:.2f} (+40%), exit {EXIT[0]}:{EXIT[1]:02d}"
+           + (f"\nHedges {self.info.get('hedge_ce')} / {self.info.get('hedge_pe')} (₹{self.info.get('hedge_cost'):.2f})"
+              if hedges else "")
            + "\n" + margin_text(self.info.get("margin_needed"), self.info.get("funds_free"))
+           + (f" | without hedges ₹{self.info['margin_no_hedge']:,.0f}" if self.info.get("margin_no_hedge") else "")
            + (f"\nBackup exchange stops at {BACKUP_SL_MULT}x each leg" if any(l.sl_order_id for l in opened) else ""))
         return True
 
+    # ---------------- hedges
+    def pick_hedge(self, opt: str, k: int, busy: set) -> Tuple[Optional[dict], float, str]:
+        """OTM strike nearest the ATM k whose premium is <= HEDGE_MAX_PREMIUM (Sunshine & Sunset rule)."""
+        ks = sorted({int(r["strike"]) for r in self.options if r["opt"] == opt})
+        side = [s for s in ks if s > k] if opt == "CE" else sorted([s for s in ks if s < k], reverse=True)
+        cands = [self.find_contract(s, opt) for s in side[:HEDGE_SCAN_STRIKES]]
+        cands = [c for c in cands if c and c["token"] not in busy]
+        if not cands:
+            return None, 0.0, "no OTM contracts"
+        prices: Dict[str, float] = {}
+        for j in range(0, len(cands), 50):
+            prices.update(self.broker.ltp(EXCH, [c["token"] for c in cands[j:j + 50]]))
+        return choose_hedge(cands, prices, HEDGE_MAX_PREMIUM)
+
+    def hedges_confirmed(self, qty: int) -> Tuple[bool, str]:
+        """Both hedges held in full; live: AngelOne's net position minus the other bots' shows them as ours."""
+        hl = [l for l in self.legs if l.is_hedge and l.active]
+        if len(hl) != 2 or any(l.qty < qty for l in hl):
+            return False, "both hedges are not held in full"
+        if PAPER_MODE:
+            return True, ""
+        net = self.broker.positions(EXCH)
+        if net is None:
+            return False, "AngelOne positions unreadable, hedges not confirmed"
+        others = ab.others_expected(self.today, EXCH, ME, STATE_DIR)
+        for l in hl:
+            have = net.get(l.token, 0) - others.get(l.token, 0)
+            if have < l.qty:
+                return False, f"{l.symbol} not shown in AngelOne positions (this bot's share {have}, need +{l.qty})"
+        return True, ""
+
+    def abandon_hedges(self, why: str) -> bool:
+        """A hedge was not filled / confirmed: no straddle today; sell back whatever hedge was bought."""
+        self.info["decision"] = "SKIP: hedge not confirmed"
+        tg(f"🛑 {why}. Straddle NOT sold; selling back any hedge bought.")
+        self.unwind_all("HEDGE_UNWIND")
+        return False
+
+    def unwind_all(self, reason: str):
+        ltp = self.broker.ltp(EXCH, [l.token for l in self.legs if l.active]) if any(l.active for l in self.legs) else {}
+        self.close_all(ltp, reason)
+        self.retry_open_exits(reason)
+        self.verify_flat()
+
     def close_all(self, ltp: Dict[str, float], reason: str):
-        for l in [l for l in self.legs if l.active]:
+        """Short legs first (they carry the margin and the risk), then the hedges."""
+        for l in sorted([l for l in self.legs if l.active], key=lambda l: l.side != "SELL"):
             self.close_leg(l, ltp.get(l.token, 0.0), reason)
 
     def monitor(self):
@@ -730,7 +823,7 @@ class LemonnV4AngelBot:
     HEADER = ["Date", "Gap %", "Range 09:15-09:59", "Days to expiry", "VIX", "VIX prev", "Fut vs VWAP %",
               "Straddle 09:20", "Straddle 10:00", "ADX 5m", "Score", "Decision", "Strike", "Combined entry",
               "Stop level", "Entry time", "Exit time", "Exit reason", "Day P&L (before charges)", "Lots", "Paper",
-              "Margin needed", "Funds free"]
+              "Margin needed", "Funds free", "Margin without hedges", "Hedge CE", "Hedge PE", "Hedge cost"]
 
     @staticmethod
     def _tab(sh, title, header):
@@ -741,6 +834,21 @@ class LemonnV4AngelBot:
             ws.append_row(header)
             return ws
 
+    @staticmethod
+    def _append_by_header(ws, header, row):
+        """Append `row` (in `header` order) under the tab's own header: columns are matched by name, and any of
+        ours the tab does not have yet are added at the end (the tab has an extra 'Source' column)."""
+        have = ws.row_values(1)
+        if not have:
+            ws.append_row(list(header))
+            have = list(header)
+        for h in header:
+            if h not in have:
+                ws.update_cell(1, len(have) + 1, h)
+                have.append(h)
+        vals = dict(zip(header, row))
+        ws.append_row([vals.get(h, "") for h in have], value_input_option="USER_ENTERED")
+
     def log_sheet(self):
         if self.logged or not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
             return
@@ -749,7 +857,7 @@ class LemonnV4AngelBot:
             sh = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2)
             if self.legs:
                 self._tab(sh, TRADES_TAB, self.TRADES_HEADER).append_rows(
-                    [[str(self.today), INDEX, l.session, l.opt_type, l.side, l.symbol, l.qty, l.entry_px, l.exit_px,
+                    [[str(self.today), INDEX, l.session, l.opt_type + (" hedge" if l.is_hedge else ""), l.side, l.symbol, l.qty, l.entry_px, l.exit_px,
                       l.exit_reason, round(l.pnl(l.exit_px), 2) if not l.active else "", PAPER_MODE]
                      for l in self.legs], value_input_option="USER_ENTERED")
             row = [str(self.today), I.get("gap_pct"), I.get("orb_pts"), I.get("dte"), I.get("vix"), I.get("vix_prev"),
@@ -758,9 +866,10 @@ class LemonnV4AngelBot:
                    I.get("entry_time"), I.get("exit_time"),
                    ", ".join(sorted({l.exit_reason for l in self.legs if l.exit_reason})),
                    round(self.realized_pnl, 2) if self.legs else 0, NUM_LOTS, PAPER_MODE,
-                   I.get("margin_needed"), I.get("funds_free")]
-            self._tab(sh, SHEET_TAB, self.HEADER).append_row(["" if v is None else v for v in row],
-                                                              value_input_option="USER_ENTERED")
+                   I.get("margin_needed"), I.get("funds_free"), I.get("margin_no_hedge"), I.get("hedge_ce"),
+                   I.get("hedge_pe"), I.get("hedge_cost")]
+            self._append_by_header(self._tab(sh, SHEET_TAB, self.HEADER), self.HEADER,
+                                   ["" if v is None else v for v in row])
             self.logged = True
             self.save_state()
         except Exception as e:
@@ -768,7 +877,8 @@ class LemonnV4AngelBot:
         if not PAPER_MODE and self.legs and not getattr(self, "ledger_logged", False):
             closed = [l for l in self.legs if not l.active]
             ch = sum(live_ledger.option_charges(l.side, l.qty, l.entry_px, l.exit_px, EXCH) for l in self.legs)
-            live_ledger.record("Lemonn v4 straddle", f"{INDEX} straddle {self.info.get('strike') or ''}".strip(),
+            live_ledger.record("Lemonn v4 straddle", f"{INDEX} straddle {self.info.get('strike') or ''}".strip()
+                               + (" + hedges" if any(l.is_hedge for l in self.legs) else ""),
                                max((l.qty for l in self.legs), default=0),
                                sum(l.pnl(l.exit_px) for l in closed), ch,
                                ", ".join(sorted({l.exit_reason for l in self.legs if l.exit_reason})),
@@ -822,7 +932,8 @@ class LemonnV4AngelBot:
             if not self.evaluate():
                 return self.finish("filters not met")
             if not self.deploy():
-                self.info["decision"] = "SKIP: entry failed"
+                if not str(self.info.get("decision", "")).startswith("SKIP"):
+                    self.info["decision"] = "SKIP: entry failed"
                 return self.finish("entry failed")
             self.phase = "open"
             self.save_state()
@@ -857,8 +968,15 @@ def check():
         print(f"ATM {k} straddle:", bot.straddle_px(k))
         ce, pe = bot.find_contract(k, "CE"), bot.find_contract(k, "PE")
         if ce and pe:
-            print("Margin for the straddle:", bot.broker.margin([(EXCH, ce["token"], NUM_LOTS * bot.lot_size, "SELL"),
-                                                                (EXCH, pe["token"], NUM_LOTS * bot.lot_size, "SELL")]))
+            q = NUM_LOTS * bot.lot_size
+            print("Margin for the straddle (no hedges):", bot.broker.margin([(EXCH, ce["token"], q, "SELL"),
+                                                                             (EXCH, pe["token"], q, "SELL")]))
+            hc, hcp, hcn = bot.pick_hedge("CE", k, set())
+            hp, hpp, hpn = bot.pick_hedge("PE", k, set())
+            print("Hedges:", hc and hc["symbol"], hcn, "|", hp and hp["symbol"], hpn)
+            if hc and hp:
+                print("Margin with hedges:", bot.broker.margin([(EXCH, hc["token"], q, "BUY"), (EXCH, hp["token"], q, "BUY"),
+                                                                (EXCH, ce["token"], q, "SELL"), (EXCH, pe["token"], q, "SELL")]))
     print("Funds free:", bot.broker.funds())
     print("Mode:", "PAPER" if PAPER_MODE else "LIVE")
 

@@ -2,6 +2,13 @@
 """
 adaptive_strangle_v2.py (V4.4)  --  Nifty intraday short strangle bot (Zero-Touch Edition)
 
+3 Dec 2026 (user): HEDGED like Sunshine & Sunset. After the filters pass, the bot first BUYS one cheap OTM call and
+one cheap OTM put (the strike nearest the short strike, at least ROLL_DISTANCE_PTS x MAX_ROLLS_PER_SIDE + 50 points
+beyond it so a roll stays inside the hedge, whose premium is Rs 5 or less), CONFIRMS both in AngelOne's position
+book, and only then sells the strangle. If a hedge cannot be bought and confirmed, anything bought is sold back
+and the strangle is NOT sold that day. The hedges stay on through rolls; every exit buys back the shorts first,
+then sells the hedges. ADAPTIVE_HEDGE=0 turns this off (old unhedged behaviour).
+
 2 Dec 2026: time exit 15:00 (AngelOne squares off intraday at 15:10); uses the shared AngelOne session
 (ao_session.py) and never logs out. Entry moved from 09:50 to 09:45 (user); the opening-range filter now
 measures 09:15 to the entry time; cron starts the bot at 09:35 (setup_vm_extras.sh).
@@ -43,6 +50,7 @@ import pyotp
 import requests
 import gspread
 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
+from hedge_pick import choose_hedge
 from SmartApi import SmartConnect
 
 
@@ -200,6 +208,14 @@ BACKUP_SL = env_bool("ADAPTIVE_BACKUP_SL", True)
 BACKUP_SL_BUFFER = env_float("ADAPTIVE_BACKUP_SL_BUFFER", 1.15)
 BACKUP_SL_LIMIT_PCT = env_float("ADAPTIVE_BACKUP_SL_LIMIT_PCT", 20.0)    # limit price this % above the trigger
 
+# --- Hedges (3 Dec 2026, user): bought and confirmed BEFORE the strangle is sold ----------------------------------
+HEDGE_ENABLED = env_bool("ADAPTIVE_HEDGE", True)
+HEDGE_MAX_PREMIUM = env_float("ADAPTIVE_HEDGE_MAX_PREMIUM", 5.0)        # Sunshine & Sunset rule: Rs 5 or less
+HEDGE_SCAN_STRIKES = env_int("ADAPTIVE_HEDGE_SCAN_STRIKES", 60)         # strikes looked at on each side
+HEDGE_MIN_GAP_PTS = ROLL_DISTANCE_PTS * MAX_ROLLS_PER_SIDE + 50          # hedge stays beyond a rolled short leg
+HEDGE_BUY_ATTEMPTS = env_int("ADAPTIVE_HEDGE_BUY_ATTEMPTS", 4)           # re-priced LIMIT buys (ask +3/6/10/15%)
+MARGIN_HEADROOM = env_float("ADAPTIVE_MARGIN_HEADROOM", 1.05)            # live: free funds >= margin x this
+
 NIFTY_SPOT_TOKEN = "99926000"
 TERMINAL_STATES = {"complete", "rejected", "cancelled", "canceled"}
 
@@ -285,6 +301,7 @@ class Bot:
         self.traded_symbols = set()
         self.realized = 0.0
         self.margin_used = None      # highest AngelOne margin seen for the open legs today (entry, rolls): sheet column
+        self.margin_naked = None     # AngelOne margin for the same short legs WITHOUT the hedges (entry): sheet column
         self.ledger = OrderLedger()
         self.rolls = {"CE": 0, "PE": 0}
         self.qty = 0
@@ -780,12 +797,12 @@ class Bot:
             px = max(px, q["lower"])
         return max(TICK, round(math.floor(round(px / TICK, 6)) * TICK, 2))
 
-    def flatten_symbol(self, sym, token):
-        """Bring the broker's net position in `sym` to zero.
+    def flatten_symbol(self, sym, token, target=0, attempts=None):
+        """Bring the broker's net position in `sym` to `target` (0 = flat, the exit; +qty = buy a hedge).
         Returns (ok, fills, last_problem); fills = [(side, qty, avg_px), ...] of what actually traded.
         The broker's position is re-read before every order, so partial fills are never doubled."""
         fills, problem, use_market = [], "", False
-        for attempt in range(EXIT_MAX_ATTEMPTS):
+        for attempt in range(attempts or EXIT_MAX_ATTEMPTS):
             if not self._cancel_confirm(symbols={sym}, reason=f"before exit attempt {attempt + 1} on {sym}"):
                 problem = "an earlier order could not be cancelled"
                 continue
@@ -793,7 +810,7 @@ class Bot:
             if net is None:
                 problem = "broker positions unreadable"
                 continue
-            n = net.get(sym, 0)
+            n = net.get(sym, 0) - target
             if n == 0:
                 return True, fills, ""
             side = "BUY" if n < 0 else "SELL"
@@ -830,7 +847,7 @@ class Bot:
             elif st != "complete":
                 problem = f"{otype} order not filled in {EXIT_WAIT_SECS}s (status {st or 'unknown'})"
         net = self.get_net_positions()
-        if net is not None and net.get(sym, 0) == 0 and self._cancel_confirm(symbols={sym}, reason="(final check)"):
+        if net is not None and net.get(sym, 0) == target and self._cancel_confirm(symbols={sym}, reason="(final check)"):
             return True, fills, ""
         return False, fills, problem or "not flat after all attempts"
 
@@ -998,9 +1015,11 @@ class Bot:
         headers = ["Date", "Timestamp", "Strategy_Version", "Session_Status", "Nifty_Spot_950", "Gap_Pct",
                    "ORB_915_950_Pts", "Initial_CE_Symbol", "Initial_PE_Symbol", "Initial_Combined_Premium",
                    "Final_CE_Symbol", "Final_PE_Symbol", "Active_Qty", "Rolled_Status", "Exit_Reason",
-                   "Gross_PnL", "Charges", "Net_PnL", "Margin_Used"]
-        if len(row) == len(headers) - 1:   # margin column: the day's highest margin for the open legs (blank if unread)
-            row = list(row) + [self.margin_used if self.margin_used else ""]
+                   "Gross_PnL", "Charges", "Net_PnL", "Margin_Used",
+                   "Margin_No_Hedge", "Hedge_CE_Symbol", "Hedge_PE_Symbol", "Hedge_Premium"]
+        if len(row) == 18:   # margin (day's highest for the open legs, hedges included) + margin without hedges + hedges
+            row = list(row) + [self.margin_used if self.margin_used else "",
+                               self.margin_naked if self.margin_naked else ""] + self.hedge_cols()
         try:   # local backup first: the sheet can fail, the disk rarely does
             new_file = not os.path.exists(LOCAL_LOG_FILE)
             with open(LOCAL_LOG_FILE, "a", newline="") as f:
@@ -1069,6 +1088,144 @@ class Bot:
         self.ensure_backup_stops()          # the new leg, and the other leg's stop the roll's cancel removed
         tg(f"🔄 {opt_type} {old_sym} rolled to {new_leg.symbol} @ ₹{new_leg.entry_px:.2f}\nBooked leg P&L: ₹{leg_pnl:,.2f}\n{self.margin_line()}")
 
+    # ---------- hedges (see HEDGE_ENABLED)
+    def hedge_candidates(self, opt_type, short_strike) -> List[Dict]:
+        """Listed contracts of this expiry at least HEDGE_MIN_GAP_PTS beyond the short strike, nearest first."""
+        df = self.options_df
+        m = df[(df["expirydate"] == self.expiry) & (df["symbol"].str.endswith(opt_type))]
+        if opt_type == "CE":
+            m = m[m["strike"] >= short_strike + HEDGE_MIN_GAP_PTS].sort_values("strike")
+        else:
+            m = m[m["strike"] <= short_strike - HEDGE_MIN_GAP_PTS].sort_values("strike", ascending=False)
+        out, seen = [], set()
+        for _, row in m.iterrows():
+            k = int(row["strike"])
+            if k in seen:
+                continue
+            seen.add(k)
+            lot = int(row["lotsize"]) if pd.notna(row["lotsize"]) and row["lotsize"] > 0 else FALLBACK_LOT_SIZE
+            out.append({"symbol": str(row["symbol"]), "token": str(row["token"]), "lotsize": lot, "strike": k})
+            if len(out) >= HEDGE_SCAN_STRIKES:
+                break
+        return out
+
+    def pick_hedges(self, ce_strike, pe_strike):
+        """({'CE': (contract, premium, note), 'PE': ...}, "") or (None, why)."""
+        picks = {}
+        for opt, k in (("CE", ce_strike), ("PE", pe_strike)):
+            cands = self.hedge_candidates(opt, k)
+            if not cands:
+                return None, f"no {opt} strikes listed {HEDGE_MIN_GAP_PTS:.0f}+ pts beyond the short {k}"
+            prices: Dict[str, float] = {}
+            for j in range(0, len(cands), 50):          # LTP API: up to 50 tokens per call
+                prices.update(self.get_ltps({"NFO": [c["token"] for c in cands[j:j + 50]]}))
+            c, px, note = choose_hedge(cands, prices, HEDGE_MAX_PREMIUM)
+            if not c:
+                return None, f"{opt} hedge: {note}"
+            picks[opt] = (c, px, f"{opt} {c['strike']} ({abs(c['strike'] - k)} pts beyond the short, ₹{px:.2f})")
+        return picks, ""
+
+    def margin_fits(self, legs):
+        """Live: AngelOne margin for the whole planned position [(contract, side)] vs free funds -> (ok, why).
+        If either cannot be read the trade goes ahead (AngelOne itself rejects an order without margin)."""
+        if PAPER_MODE:
+            return True, ""
+        try:
+            res = self.smart.getMarginApi({"positions": [
+                {"exchange": "NFO", "qty": int(self.qty), "price": 0, "productType": "INTRADAY",
+                 "token": str(c["token"]), "tradeType": side, "orderType": "MARKET"} for c, side in legs]})
+            need = float(res["data"]["totalMarginRequired"])
+            data = (self.smart.rmsLimit() or {}).get("data") or {}
+            free = float(data.get("net") or data.get("availablecash"))
+        except Exception as e:
+            print(f"margin pre-check unreadable ({e}); going ahead")
+            return True, ""
+        print(f"➜ Margin Check  -> need ₹{need:,.0f} (hedged strangle), free ₹{free:,.0f}")
+        if need > 0 and free < need * MARGIN_HEADROOM:
+            return False, f"not enough margin: need ₹{need:,.0f} for the hedged strangle, free ₹{free:,.0f}"
+        return True, ""
+
+    def buy_hedge(self, opt, c, ref_px) -> Optional[Leg]:
+        """Buy one hedge. Live: re-priced LIMIT buys until AngelOne's position book shows +qty (the same
+        confirmed-cancel path as the exits). Returns the leg, or None if it was not bought in full (a part
+        that did fill is kept as a leg, so the unwind sells it back)."""
+        if PAPER_MODE:
+            try:
+                return self.open_leg("HEDGE_" + opt, opt, c["strike"], c, "BUY", ref_px)
+            except OrderError as e:
+                print(f"[paper] hedge {c['symbol']} not bought: {e}")
+                return None
+        self.traded_symbols.add(c["symbol"])
+        net = self.get_net_positions()
+        if net is None:
+            print(f"hedge {c['symbol']}: positions unreadable, not buying")
+            return None
+        base = net.get(c["symbol"], 0)
+        ok, fills, problem = self.flatten_symbol(c["symbol"], c["token"], target=base + self.qty,
+                                                 attempts=HEDGE_BUY_ATTEMPTS)
+        for f_side, f_qty, f_px in fills:
+            self.ledger.record(f_side, f_px, f_qty)
+        bought = sum(q for s, q, _ in fills if s == "BUY") - sum(q for s, q, _ in fills if s == "SELL")
+        leg = None
+        if bought > 0:
+            leg = Leg("HEDGE_" + opt, opt, int(c["strike"]), c["symbol"], c["token"], "BUY", bought,
+                      self._avg_fill(fills, "BUY") or ref_px)
+            self.legs.append(leg)
+            self.save_state()
+        if not ok or bought < self.qty:
+            print(f"hedge {c['symbol']}: bought {bought}/{self.qty} ({problem})")
+            return None
+        return leg
+
+    def hedges_confirmed(self):
+        """(ok, why): both hedges held in full; live: AngelOne's position book shows them."""
+        hedges = self.active("HEDGE_CE") + self.active("HEDGE_PE")
+        if len(hedges) != 2 or any(h.qty < self.qty for h in hedges):
+            return False, "both hedges are not held in full"
+        if PAPER_MODE:
+            return True, ""
+        net = self.get_net_positions()
+        for h in hedges:
+            have = None if net is None else net.get(h.symbol, 0)
+            if have is None or have < h.qty:
+                return False, f"{h.symbol} not shown in AngelOne positions (net {have}, need +{h.qty})"
+        return True, ""
+
+    def unwind_hedges(self, why) -> str:
+        """Sell back whatever hedge was bought (no short has been sold yet). Returns `why` for the log row."""
+        failures = []
+        for leg in list(self.active()):
+            try:
+                self.close_leg(leg, self.get_ltp_retry("NFO", leg.token))
+            except Exception as e:
+                failures.append(leg.symbol)
+                print(f"hedge unwind failed for {leg.symbol}: {e}")
+        if failures:
+            self.emergency_square_off(f"hedge unwind failed for {', '.join(failures)}")
+        if not PAPER_MODE:
+            self.verify_flat()
+        return why
+
+    def margin_without_hedges(self):
+        """AngelOne margin for the open short legs alone (what the strangle would need unhedged), for the sheet."""
+        try:
+            shorts = [l for l in self.legs if l.active and l.side == "SELL"]
+            res = self.smart.getMarginApi({"positions": [
+                {"exchange": "NFO", "qty": int(l.qty), "price": 0, "productType": "INTRADAY",
+                 "token": str(l.token), "tradeType": "SELL", "orderType": "MARKET"} for l in shorts]})
+            v = float(res["data"]["totalMarginRequired"])
+            self.margin_naked = round(v, 2) if v > 0 else None
+        except Exception as e:
+            print(f"margin API (no hedges) failed: {e}")
+
+    def hedge_cols(self):
+        """Sheet columns: Hedge_CE_Symbol, Hedge_PE_Symbol, Hedge_Premium (CE + PE bought)."""
+        h = {l.role: l for l in self.legs if l.role.startswith("HEDGE_")}
+        if not h:
+            return ["", "", ""]
+        return [h["HEDGE_CE"].symbol if "HEDGE_CE" in h else "", h["HEDGE_PE"].symbol if "HEDGE_PE" in h else "",
+                round(sum(l.entry_px for l in h.values()), 2)]
+
     def handle_existing_lock(self):
         """Lock exists: skipped/finished earlier, still running, or a previous run died with positions open."""
         st = None
@@ -1120,17 +1277,25 @@ class Bot:
             return
 
         def abort_and_log(reason, spot=0.0, gap=0.0, orb=0.0, routine=False):
-            try:
-                with open(self.lock_path, "w") as lf:
-                    json.dump({"status": "skipped", "reason": reason}, lf)
-            except Exception:
-                pass
+            if self.active():
+                self.save_state()     # something is still open (a hedge unwind failed): keep it 'active' for the watchdog
+            else:
+                try:
+                    with open(self.lock_path, "w") as lf:
+                        json.dump({"status": "skipped", "reason": reason, "paper": PAPER_MODE, "realized": self.realized,
+                                   "legs": [l.__dict__ for l in self.legs]}, lf)
+                except Exception:
+                    pass
+            gross, charges = self.realized, (self.ledger.charges() if self.ledger.orders else 0.0)
             today_str = str(today)
             # routine = the gap / opening-range filter said no trade today: a silent message, not an alert
             tg(f"{'⏭️ NO TRADE TODAY' if routine else '⚠️ STRATEGY SKIPPED'} ({today_str})\nReason: {reason}")
             self.log_sheet([today_str, now_ist().strftime("%H:%M:%S"), self.version_tag(), "SKIPPED",
                             round(spot, 2), round(gap, 2), round(orb, 2), "N/A", "N/A", 0.0,
-                            "N/A", "N/A", 0, "No", reason, 0.0, 0.0, 0.0])
+                            "N/A", "N/A", 0, "No", reason, round(gross, 2), round(charges, 2), round(gross - charges, 2)])
+            if self.ledger.orders and not PAPER_MODE:    # hedges were bought and sold back: a real cost
+                live_ledger.record("Adaptive Strangle", f"hedges only, strangle not sold ({reason})"[:120], self.qty,
+                                   gross, charges, "hedges unwound", ref=f"adaptive-{today}-hedges")
 
         if today.weekday() >= 5:
             abort_and_log("Weekend - Non-trading day")
@@ -1223,6 +1388,37 @@ class Bot:
 
         # Deploy Strangle (lock already claimed atomically at start)
         self.set_timeout(MONITOR_TIMEOUT_SECS)
+        hedge_txt = ""
+        if HEDGE_ENABLED:
+            # 1) pick the hedges, 2) live: margin of the whole hedged strangle vs free funds, 3) BUY both hedges,
+            # 4) CONFIRM both in AngelOne's position book. Only then sell. Any failure: sell back, no strangle today.
+            picks, why = self.pick_hedges(ce_strike, pe_strike)
+            if not picks:
+                abort_and_log(f"No hedge available - strangle NOT sold: {why}", spot, gap_pct, orb)
+                return
+            fits, why = self.margin_fits([(picks["CE"][0], "BUY"), (picks["PE"][0], "BUY"),
+                                          (ce_c, "SELL"), (pe_c, "SELL")])
+            if not fits:
+                abort_and_log(f"Insufficient margin: {why}", spot, gap_pct, orb)
+                return
+            for opt in ("CE", "PE"):
+                c, px, _ = picks[opt]
+                if not self.buy_hedge(opt, c, px):
+                    abort_and_log(self.unwind_hedges(f"Hedge {c['symbol']} not bought/confirmed - strangle NOT sold"),
+                                  spot, gap_pct, orb)
+                    return
+            ok, why = self.hedges_confirmed()
+            if not ok:
+                abort_and_log(self.unwind_hedges(f"Hedges not confirmed ({why}) - strangle NOT sold"), spot, gap_pct, orb)
+                return
+            if self.stop_requested:
+                abort_and_log(self.unwind_hedges("Stop signal received after the hedges - strangle NOT sold"),
+                              spot, gap_pct, orb)
+                return
+            hc, hp = self.active("HEDGE_CE")[0], self.active("HEDGE_PE")[0]
+            hedge_txt = (f"\n🛡️ Hedges bought + confirmed first: CE {hc.symbol} @ ₹{hc.entry_px:.2f} | "
+                         f"PE {hp.symbol} @ ₹{hp.entry_px:.2f}")
+            print(f"➜ Hedges        -> {picks['CE'][2]} | {picks['PE'][2]}")
         ltps = self.get_ltps({"NFO": [c["token"] for c in (ce_c, pe_c) if c]})
         
         short_ce = self.open_leg("SHORT_CE", "CE", ce_strike, ce_c, "SELL", ltps.get(ce_c["token"]))
@@ -1231,6 +1427,8 @@ class Bot:
         initial_premium = short_ce.entry_px + short_pe.entry_px
         self.initial_premium = initial_premium
         self.ensure_backup_stops()
+        if HEDGE_ENABLED:
+            self.margin_without_hedges()
         max_loss = initial_premium * MAX_PREMIUM_LOSS_PCT * self.qty
         initial_ce_sym, initial_pe_sym = short_ce.symbol, short_pe.symbol
         
@@ -1241,7 +1439,8 @@ class Bot:
         print("--------------------------------------------------")
 
         today_str = str(today)
-        tg(f"🟢 STRANGLE DEPLOYED ({NUM_LOTS} lots | {self.qty} qty | {now_ist():%H:%M})\nExpiry: {self.expiry} | Spot: {spot:.2f} | Gap {gap_pct:+.2f}% | ORB {orb:.0f} pts\nCE {short_ce.symbol} @ ₹{short_ce.entry_px:.2f} | PE {short_pe.symbol} @ ₹{short_pe.entry_px:.2f}\nCombined premium ₹{initial_premium:.2f}\nHard SL: -₹{max_loss:,.0f} ({int(MAX_PREMIUM_LOSS_PCT * 100)}% of premium)\n{self.margin_line()}")
+        tg(f"🟢 STRANGLE DEPLOYED ({NUM_LOTS} lots | {self.qty} qty | {now_ist():%H:%M})\nExpiry: {self.expiry} | Spot: {spot:.2f} | Gap {gap_pct:+.2f}% | ORB {orb:.0f} pts\nCE {short_ce.symbol} @ ₹{short_ce.entry_px:.2f} | PE {short_pe.symbol} @ ₹{short_pe.entry_px:.2f}\nCombined premium ₹{initial_premium:.2f}\nHard SL: -₹{max_loss:,.0f} ({int(MAX_PREMIUM_LOSS_PCT * 100)}% of premium){hedge_txt}\n{self.margin_line()}"
+           + (f" | without hedges ₹{self.margin_naked:,.0f}" if self.margin_naked else ""))
         self.log_sheet([today_str, now_ist().strftime("%H:%M:%S"), self.version_tag(), "ENTERED",
                         round(spot, 2), round(gap_pct, 2), round(orb, 2), initial_ce_sym, initial_pe_sym,
                         round(initial_premium, 2), initial_ce_sym, initial_pe_sym, self.qty, "No",
