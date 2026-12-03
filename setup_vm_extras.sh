@@ -14,6 +14,7 @@
 #   1i. Crontab line: Adaptive Strangle start at 09:35 IST Mon-Fri (entry 09:45), replacing startup.sh's 09:39 line
 #   1h. Crontab line: MACD Heikin-Ashi monthly credit spread (paper unless the Bot settings workflow says live), every
 #       5 min 09:00-15:55 IST Mon-Fri with flock (tag "# MACD-HA"); each run is one short check, positions are NRML
+#   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 #   4. boot_gate.sh put in front of every bot's cron line, then /run/trading-bot-ready written: after a VM restart
@@ -92,6 +93,11 @@ echo "1k. Holidays + key event days to the V2 sheet tab 'Market Calendar' (09:00
 MC_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 120 /usr/bin/python3 market_calendar_sync.py >> ${TARGET_DIR}/market_calendar.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MARKET-CALENDAR" ; \
   echo "00 9 * * 1-5 ${MC_CMD} # MARKET-CALENDAR" ) | crontab -u "${USER_NAME}" -
+
+echo "1l. Live and paper P&L of every bot, kept apart, to the V2 sheet tab 'P&L by mode' (15:50 IST Mon-Fri, tag # PNL-BY-MODE)..."
+PT_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 pnl_tracker.py >> ${TARGET_DIR}/pnl_tracker.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PNL-BY-MODE" ; \
+  echo "50 15 * * 1-5 ${PT_CMD} # PNL-BY-MODE" ) | crontab -u "${USER_NAME}" -
 
 echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) taken out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
 # startup.sh no longer writes their lines; this only cleans up a crontab from before 2 Dec 2026. The files stay in the repo.

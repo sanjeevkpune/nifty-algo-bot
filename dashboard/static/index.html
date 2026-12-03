@@ -58,7 +58,12 @@ p{margin:0;max-width:78ch}.muted{color:var(--muted);font-size:12px}a{color:var(-
 .hero .row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end}
 .hero .lab{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
 .hero .total{font-size:40px;font-weight:750;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.hero .sub{color:var(--muted);font-size:13px;margin-top:6px}
+.hero .sub{color:var(--muted);font-size:13px;margin-top:6px;flex-basis:100%}
+.hero .pots{display:flex;flex-wrap:wrap;gap:12px 36px;align-items:flex-end}
+.hero .pot.paper .total{font-size:30px;opacity:.9}
+.hero .today{font-size:14px;color:var(--muted);margin-top:4px}
+.hero .today b{font-variant-numeric:tabular-nums}
+.scard .lp{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .kpis{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
 .kpi{padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--panel) 75%,transparent);border:1px solid var(--line);min-width:120px;backdrop-filter:blur(6px)}
 .kpi b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.kpi span{font-size:11px;color:var(--muted)}
@@ -218,10 +223,18 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
   <div class="hero">
     <svg class="wave" viewBox="0 0 600 70" preserveAspectRatio="none" aria-hidden="true"><path id="wave" fill="none" stroke="var(--accent)" stroke-width="2"/></svg>
     <div class="row">
-      <div>
-        <div class="lab">Running P&amp;L across the bots</div>
-        <div class="total" id="total">…</div>
-        <div class="sub">Updated <span id="updated">…</span> · refreshes every minute · option bots write at day end, the ETF bot at about 3:10 pm</div>
+      <div class="pots">
+        <div class="pot">
+          <div class="lab">Live money P&amp;L · real trades</div>
+          <div class="total" id="total">…</div>
+          <div class="today">Today so far <b id="live-today">…</b> <span id="live-note"></span></div>
+        </div>
+        <div class="pot paper">
+          <div class="lab">Paper P&amp;L · not real money</div>
+          <div class="total" id="paper-total">…</div>
+          <div class="today">Today so far <b id="paper-today">…</b> <span id="paper-note"></span></div>
+        </div>
+        <div class="sub">Updated <span id="updated">…</span> · refreshes every minute · each total keeps every trade of that kind, so a bot that goes live keeps its paper record · today = booked + open now (before charges) for bots trading right now</div>
       </div>
       <div class="kpis" id="kpis"></div>
     </div>
@@ -637,11 +650,13 @@ function overview(d) {
     const h = el('div', 'h'); h.append(el('span', 'n', s.name), modePill(s.mode)); c.append(h);
     c.append(el('span', 'b', s.broker + ' · ' + s.basis));
     const v = el('span', 'v'); countUp(v, s.pnl, 'rs'); sign(v, s.pnl); c.append(v);
+    c.append(el('span', 'lp', 'Live ' + fmt(s.live_pnl ?? 0, 'rs') + ' · Paper ' + fmt(s.paper_pnl ?? 0, 'rs')
+      + (isN(s.today) ? ' · today ' + fmt(s.today, 'rs') : '')));
     c.append(spark(SERIES[s.id] ? SERIES[s.id](d) : [], meta.c));
     const f = el('div', 'f'); f.append(el('span', '', (s.trade_days ?? 0) + ((s.trade_days === 1) ? ' day traded' : ' days traded') + (isN(s.wins) ? ' · ' + s.wins + ' winning' : '')), el('span', 'go', 'Open →'));
     c.append(f); c.addEventListener('click', () => show(s.id)); return c; }));
   stagger($('ov-cards'));
-  table('ov-table', d.strategies, [['name', 'Strategy'], ['broker', 'Broker'], ['mode', 'Mode'], ['trade_days', 'Days traded', 'n'], ['wins', 'Winning days', 'n'], ['pnl', 'Running P&L (₹)', 'r'], ['last', 'Last row']]);
+  table('ov-table', d.strategies, [['name', 'Strategy'], ['broker', 'Broker'], ['mode', 'Mode'], ['trade_days', 'Days traded', 'n'], ['wins', 'Winning days', 'n'], ['pnl', 'Current mode P&L (₹)', 'r'], ['live_pnl', 'Live P&L (₹)', 'r'], ['paper_pnl', 'Paper P&L (₹)', 'r'], ['today', 'Today (₹)', 'r'], ['last', 'Last row']]);
   const sched = ((d.playbook || {}).schedule || []).map((r) => ({...r, name: (STRAT[r.id] || {}).name || r.id,
     mode: r.id === 'hm' ? 'Alerts' : ((S0[r.id] || {}).mode || '')}));
   ROWHOOK['ov-sched'] = (tr, row) => { tr.classList.add('pick'); tr.tabIndex = 0; tr.title = 'Open ' + row.name;
@@ -798,7 +813,12 @@ let DATA = null;
 function render() {
   const d = DATA; if (!d) return;
   if (d.owner) { OWNER = d.owner; $('mark').textContent = OWNER.trim().charAt(0).toUpperCase() || 'S'; $('brand').textContent = OWNER + "'s Strategy Desk"; document.title = OWNER + "'s Strategy Desk"; $('foot-l').textContent = OWNER + "'s Strategy Desk · " + d.strategies.length + ' strategies on one screen'; tick(); }
-  const t = $('total'); countUp(t, d.total_pnl, 'rs'); sign(t, d.total_pnl);
+  const t = $('total'); countUp(t, d.live_total ?? d.total_pnl, 'rs'); sign(t, d.live_total ?? d.total_pnl);
+  const pt = $('paper-total'); countUp(pt, d.paper_total ?? 0, 'rs'); sign(pt, d.paper_total ?? 0);
+  const lt = $('live-today'); lt.textContent = fmt(d.live_today ?? 0, 'rs'); sign(lt, d.live_today ?? 0);
+  const ptd = $('paper-today'); ptd.textContent = fmt(d.paper_today ?? 0, 'rs'); sign(ptd, d.paper_today ?? 0);
+  $('live-note').textContent = '· ' + (d.live_count ?? 0) + ' live bot' + ((d.live_count === 1) ? '' : 's');
+  $('paper-note').textContent = '· ' + (d.paper_count ?? 0) + ' paper bot' + ((d.paper_count === 1) ? '' : 's');
   $('updated').textContent = d.updated;
   const errs = Object.entries(d.errors || {}); $('errors').hidden = !errs.length;
   $('errors').textContent = errs.length ? 'Could not read: ' + errs.map(([k, v]) => k + ' (' + v + ')').join('; ') : '';

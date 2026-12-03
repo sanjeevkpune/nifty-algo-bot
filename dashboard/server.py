@@ -225,6 +225,16 @@ def fetch_raw():
 
 
 # ---------------------------------------------------------------- the numbers
+def day_change(curve, key, day, base=0.0):
+    """Change of a running total on `day` vs the last earlier row (None when there is no row for `day`)."""
+    rows = sorted((r for r in curve if isinstance(r.get(key), (int, float))), key=lambda r: r["date"])
+    now = [r for r in rows if r["date"] == day]
+    if not now:
+        return None
+    before = [r for r in rows if r["date"] < day]
+    return round(now[-1][key] - (before[-1][key] if before else base), 2)
+
+
 def by_date_sum(pairs):
     d = {}
     for date, v in pairs:
@@ -238,6 +248,129 @@ def by_date_sum(pairs):
 
 def num(v):
     return v if isinstance(v, (int, float)) else 0.0
+
+
+# ---------------------------------------------------------------- today's intraday P&L (VM only)
+INTRADAY_SECS = int(CFG.get("DASH_INTRADAY_SECS", "120"))
+_intraday = {"at": 0.0, "day": None, "books": {}}
+
+
+def _ltp_readonly(legs):
+    """{token: ltp} for open legs, through the shared AngelOne session only if one is already saved.
+    Never logs in (a fresh login could knock the trading bots off their session)."""
+    want = {}
+    for l in legs:
+        if l.get("token"):
+            want.setdefault(l.get("exch") or "NFO", set()).add(str(l["token"]))
+    if not want:
+        return {}
+    try:
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        import ao_session
+        sess = ao_session.read_session()
+        if not sess:
+            return {}
+        smart = ao_session._attach(sess, 10)
+        out = {}
+        for exch, toks in want.items():
+            toks = sorted(toks)
+            for i in range(0, len(toks), 50):
+                res = smart.getMarketData("LTP", {exch: toks[i:i + 50]}) or {}
+                for q in (res.get("data") or {}).get("fetched") or []:
+                    if q.get("ltp"):
+                        out[str(q.get("symbolToken"))] = float(q["ltp"])
+        return out
+    except Exception as e:
+        print(f"intraday LTP not read: {e}", flush=True)
+        return {}
+
+
+def intraday_books(day):
+    """{strategy id: {"mode": "Live"/"Paper", "today": booked + open (before charges), "open_legs": n,
+    "unpriced": n}} from the state files the bots write during the day (same files as the hourly
+    Telegram P&L). Empty when the files are not there (demo, or a PC). Cached DASH_INTRADAY_SECS."""
+    now = time.time()
+    if _intraday["day"] == day and now - _intraday["at"] < INTRADAY_SECS:
+        return _intraday["books"]
+    books = {}
+    try:
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        import hourly_pnl as hp
+        if "LEMONN_STATE_DIR" in CFG and "LEMONN_STATE_DIR" not in os.environ:
+            os.environ["LEMONN_STATE_DIR"] = CFG["LEMONN_STATE_DIR"]
+        raw = {"adaptive": hp.adaptive_book(day),
+               "v3": hp.lemonn_book(day, f"lemonn_ao_v3_{day:%Y%m%d}.json", "v3"),
+               "v4": hp.lemonn_book(day, f"lemonn_ao_v4_{day:%Y%m%d}.json", "v4"),
+               "sns": hp.sns_book(day), "mha": hp.macd_book(day)}
+        raw = {k: b for k, b in raw.items() if b}
+        prices = _ltp_readonly([l for b in raw.values() if "open_pnl" not in b for l in b["legs"]])
+        for k, b in raw.items():
+            if "open_pnl" in b:
+                open_pnl, unpriced = b["open_pnl"], 0
+            else:
+                open_pnl, unpriced = 0.0, 0
+                for l in b["legs"]:
+                    px = prices.get(str(l.get("token"))) or l.get("last")
+                    if not px:
+                        unpriced += 1
+                        continue
+                    open_pnl += (float(px) - l["entry"]) * l["qty"] * (1 if l["side"] == "BUY" else -1)
+            books[k] = {"mode": "Live" if b["mode"] == "LIVE" else "Paper", "realised": round(b["realised"], 2),
+                        "open": round(open_pnl, 2), "today": round(b["realised"] + open_pnl, 2),
+                        "open_legs": len(b["legs"]), "unpriced": unpriced}
+    except Exception as e:
+        print(f"intraday books not read: {e}", flush=True)
+    _intraday.update(at=now, day=day, books=books)
+    return books
+
+
+def today_ist():
+    try:
+        from zoneinfo import ZoneInfo
+        import datetime as dt
+        return dt.datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    except Exception:
+        import datetime as dt
+        return dt.date.today()
+
+
+def split_today(strategies, intraday, today):  # noqa: C901
+    """Give every strategy "today" (P&L so far today) and "pnl_total" (all of its current mode, incl. today).
+    For a bot with a state file today, today's figure is booked + open from that file (before charges) and
+    replaces whatever the sheet has for today, until the bot is flat and has written its row for today; otherwise
+    the sheet's row for today is used (None if none)."""
+    for s in strategies:
+        hist = s.pop("_hist", None)          # P&L of the current mode before today (None: s["pnl"] already is total)
+        sheet_today = s.pop("_sheet_today", None)
+        b = intraday.get(s["id"])
+        # a bot that is flat and already wrote today's row: the sheet's figure (net, as the bot booked it) wins
+        if b and b["mode"] == s["mode"] and not (sheet_today is not None and not b["open_legs"]):
+            s["today"], s["today_src"] = b["today"], "intraday"
+            s["open_legs"], s["unpriced"] = b["open_legs"], b["unpriced"]
+            if hist is not None:
+                s["pnl"] = round(hist + b["today"], 2)
+        else:
+            s["today"], s["today_src"] = sheet_today, "sheet" if sheet_today is not None else None
+        # the current mode's bucket follows "pnl" (incl. today); a bot with no paper/live marker counts whole
+        key = "live_pnl" if s["mode"] == "Live" else "paper_pnl"
+        if s.pop("_whole", False) or hist is not None or key not in s:
+            s[key] = s["pnl"]
+
+
+def headline(strategies):
+    """Live money and paper kept apart. Each total adds every bot's P&L in that mode, ever: a bot that went
+    live keeps its paper history in the paper total. "Today" counts the bots that are in that mode now."""
+    live = [s for s in strategies if s["mode"] == "Live"]
+    paper = [s for s in strategies if s["mode"] != "Live"]
+    return {"live_total": round(sum(s.get("live_pnl") or 0 for s in strategies), 2),
+            "live_today": round(sum(s["today"] or 0 for s in live), 2),
+            "live_count": len(live),
+            "live_intraday": any(s.get("today_src") == "intraday" for s in live),
+            "paper_total": round(sum(s.get("paper_pnl") or 0 for s in strategies), 2),
+            "paper_today": round(sum(s["today"] or 0 for s in paper), 2),
+            "paper_count": len(paper)}
 
 
 def strategy_library(raw, errors):
@@ -324,25 +457,51 @@ def build(raw, errors):
                 and "TRADED" not in status_by_day[last_day] else "Flat")
     skipped = sum(1 for s in status_by_day.values() if s == {"SKIPPED"})
 
-    def summ(days, mode, last):
-        return {"pnl": round(sum(d["pnl"] for d in days), 2), "trade_days": len(days),
-                "wins": sum(1 for d in days if d["pnl"] > 0), "mode": mode, "last": last}
+    today = today_ist()
+    tday = today.isoformat()
+    intraday = {} if DEMO else intraday_books(today)
+
+    def summ(pairs, mode, last):
+        """pairs: (date, pnl, is_live) for EVERY row of the bot. Live and paper P&L are kept apart and both
+        kept for good (a bot going live never wipes its paper record); "pnl" = the current mode's total."""
+        pairs = list(pairs)
+        live_days = by_date_sum((d, v) for d, v, lv in pairs if lv)
+        paper_days = by_date_sum((d, v) for d, v, lv in pairs if not lv)
+        days = live_days if mode == "Live" else paper_days
+        t = next((d["pnl"] for d in days if d["date"] == tday), None)
+        tot = round(sum(d["pnl"] for d in days), 2)
+        return {"pnl": tot, "trade_days": len(days),
+                "wins": sum(1 for d in days if d["pnl"] > 0), "mode": mode, "last": last,
+                "live_pnl": round(sum(d["pnl"] for d in live_days), 2), "live_days": len(live_days),
+                "paper_pnl": round(sum(d["pnl"] for d in paper_days), 2), "paper_days": len(paper_days),
+                "_hist": round(tot - (t or 0), 2), "_sheet_today": t}
+
+    ad_live = lambda r: "LIVE" in str(r.get("strategy_version", "")).upper()  # noqa: E731
 
     last_v4 = v4[-1] if v4 else {}
     strategies = [
         {"id": "etf", "name": "ETF ki Dukan", "broker": "AngelOne", "basis": "realised + unrealised",
          "mode": "Live" if etf_mode == "live" else "Paper",
          "pnl": round(num(cap.get("realised_net_profit")) + num(cap.get("unrealised_pl")), 2),
-         "trade_days": len(trade_days), "wins": None, "last": str(botlog[-1].get("date")) if botlog else ""},
+         "trade_days": len(trade_days), "wins": None, "last": str(botlog[-1].get("date")) if botlog else "",
+         # the ETF tracker tabs have no paper/live marker (paper rows are cleared before going live)
+         "live_pnl": 0.0, "paper_pnl": 0.0, "_whole": True,
+         "_sheet_today": day_change([{"date": r["date"], "nw": r["net_worth"]} for r in etf_nav], "nw", tday,
+                                    num(cap.get("total_capital_added")) or 4000000.0)},
         dict(id="v4", name="Lemonn v4 straddle", broker="AngelOne", basis="before charges",
-             **summ(v4_days, "Live" if str(last_v4.get("paper", "TRUE")).upper() == "FALSE" else "Paper",
+             **summ(((str(r.get("date")), num(r.get("day_p_l_before_charges")), paper_flag_live(r)) for r in v4),
+                    "Live" if str(last_v4.get("paper", "TRUE")).upper() == "FALSE" else "Paper",
                     str(last_v4.get("date") or "")), days_logged=len(v4), traded=len(v4_traded),
              last_decision=str(last_v4.get("decision") or "none yet")),
         dict(id="v3", name="Lemonn v3 dual session", broker="AngelOne", basis="before charges",
-             **summ(v3_days, "Live" if legs and str(legs[-1].get("paper")).upper() == "FALSE" else "Paper",
+             **summ(((str(r.get("date")), r["leg_pnl"], paper_flag_live(r)) for r in legs
+                     if isinstance(r.get("leg_pnl"), float)),
+                    "Live" if legs and str(legs[-1].get("paper")).upper() == "FALSE" else "Paper",
                     v3_days[-1]["date"] if v3_days else "")),
         dict(id="adaptive", name="Adaptive strangle", broker="AngelOne", basis="net of charges",
-             **summ(ad_days, "Live" if ad and "LIVE" in str(ad[-1].get("strategy_version", "")).upper() else "Paper",
+             **summ(((str(r.get("date")), num(r.get("net_pnl")), ad_live(r)) for r in ad
+                     if r.get("session_status") == "TRADED"),
+                    "Live" if ad and "LIVE" in str(ad[-1].get("strategy_version", "")).upper() else "Paper",
                     last_day or ""), open_now=open_now, skipped=skipped),
     ]
 
@@ -388,7 +547,8 @@ def build(raw, errors):
                        "trade_days": len({str(r.get("buy_date")) for r in pt if r.get("status") in ("OPEN", "CLOSED")}
                                          | {str(r.get("sell_date")) for r in p_closed}),
                        "wins": sum(1 for r in p_closed if num(r.get("p_l_after_charges")) > 0),
-                       "last": str(p_last.get("date") or "")})
+                       "last": str(p_last.get("date") or ""), "_sheet_today": day_change(hmp["curve"], "total", tday),
+                       "live_pnl": 0.0, "paper_pnl": 0.0, "_whole": True})
 
     # Sunshine & Sunset paper (sunshine_sunset/sns_paper.py on the VM): NIFTY Mon/Tue, SENSEX Wed/Thu, near expiry only
     st_, sd_ = R.get("sns_trades", []), R.get("sns_daily", [])
@@ -406,13 +566,20 @@ def build(raw, errors):
                        "max_margin": max(margins) if margins else None,
                        "open_now": next((f"{r.get('index')} {r.get('session')}" for r in st_ if r.get("status") == "OPEN"), "Flat")}}
     strategies.append(dict(id="sns", name="Sunshine & Sunset", broker="AngelOne prices", basis="net of charges",
-                           **summ(sns_days, "Live" if str((sorted(sd_, key=lambda r: str(r.get("date")))[-1] if sd_ else {}).get("mode") or "").upper() == "LIVE" else "Paper",
+                           **summ(((str(r.get("date")), r["day_net"], str(r.get("mode") or "").upper() == "LIVE")
+                                   for r in sd_ if isinstance(r.get("day_net"), float)),
+                                  "Live" if str((sorted(sd_, key=lambda r: str(r.get("date")))[-1] if sd_ else {}).get("mode") or "").upper() == "LIVE" else "Paper",
                                   sns_days[-1]["date"] if sns_days else
                                   (str(sd_[-1].get("date")) if sd_ else ""))))
 
     # MACD Heikin-Ashi monthly credit spread (macd_ha/macd_ha_bot.py on the VM): positional NIFTY put / call spreads
     mt, md = R.get("mha_trades", []), sorted(R.get("mha_daily", []), key=lambda r: str(r.get("date")))
     m_last = md[-1] if md else {}
+    m_mode = str(m_last.get("mode") or "PAPER").upper()
+    m_by_mode = {mm: [r for r in md if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
+    m_prev = [r for r in m_by_mode.get(m_mode, []) if str(r.get("date")) < tday]   # same mode: each mode has its own book
+    prev_total = num(m_prev[-1].get("total_p_l")) if m_prev else 0.0
+    realised_before = num(m_prev[-1].get("realised_total")) if m_prev else 0.0
     m_closed = [r for r in mt if r.get("status") == "CLOSED"]
     m_open = [r for r in mt if r.get("status") == "OPEN"]
     m_days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))} for r in md]
@@ -430,15 +597,31 @@ def build(raw, errors):
                        "basis": "realised + open, net of charges",
                        "mode": "Live" if str(m_last.get("mode") or "").upper() == "LIVE" else "Paper",
                        "pnl": round(num(m_last.get("total_p_l")), 2), "trade_days": len(md),
-                       "wins": mha["summary"]["wins"], "last": str(m_last.get("date") or "")})
+                       "wins": mha["summary"]["wins"], "last": str(m_last.get("date") or ""),
+                       # the bot keeps one book per mode, so each mode's P&L is its own last row's running total
+                       "live_pnl": round(num((m_by_mode["LIVE"] or [{}])[-1].get("total_p_l")), 2),
+                       "paper_pnl": round(num((m_by_mode["PAPER"] or [{}])[-1].get("total_p_l")), 2),
+                       # today = change since yesterday's closing total of the same mode
+                       "_hist": round(prev_total, 2), "_sheet_today": (round(num(m_last.get("total_p_l")) - prev_total, 2)
+                                                                    if str(m_last.get("date")) == tday else None)})
+    # MACD's state file gives booked today + the WHOLE open spread P&L (not just today's move), so for
+    # this bot today's figure = (realised before today + booked today + open now) - yesterday's total
+    mb = intraday.get("mha")
+    if mb:
+        mb = dict(mb)
+        mb["today"] = round(realised_before + mb["realised"] + mb["open"] - prev_total, 2)
+        intraday = {**intraday, "mha": mb}
 
+    split_today(strategies, intraday, today)
+    head = headline(strategies)
     return {
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         "owner": OWNER,
         "playbook": playbook(),
         "calendar": market_calendar(),
         "errors": errors,
-        "total_pnl": round(sum(s["pnl"] for s in strategies), 2),
+        **head,
+        "total_pnl": head["live_total"],      # the header number: live money only (user's choice, 3 Dec 2026)
         "strategies": strategies,
         "etf": {"capital": cap, "nav": etf_nav,
                 "open": [r for r in R.get("etf_holdings", []) if r.get("status") == "OPEN"],
