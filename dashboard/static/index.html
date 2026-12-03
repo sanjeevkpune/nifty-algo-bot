@@ -73,8 +73,19 @@ p{margin:0;max-width:78ch}.muted{color:var(--muted);font-size:12px}a{color:var(-
 
 /* tabs */
 .navwrap{position:sticky;top:0;z-index:5;margin:0 -4px 18px;padding:8px 4px;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(10px)}
-.tabs{position:relative;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:var(--shadow)}
-.tabs::-webkit-scrollbar{display:none}
+.tabsbox{position:relative;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:var(--shadow)}
+.tabs{position:relative;display:flex;gap:4px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;
+  scroll-padding-inline:44px;padding:4px 4px 6px;border-radius:14px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;cursor:grab}
+.tabs.drag{cursor:grabbing;user-select:none}.tabs.drag .tab{pointer-events:none}
+.tabs::-webkit-scrollbar{height:5px}.tabs::-webkit-scrollbar-track{background:transparent}
+.tabs::-webkit-scrollbar-thumb{background:var(--line);border-radius:5px}.tabs:hover::-webkit-scrollbar-thumb{background:var(--muted)}
+.tscroll{position:absolute;z-index:3;top:0;bottom:0;width:44px;border:0;padding:0;display:grid;align-items:center;color:var(--fg);cursor:pointer;font:inherit;font-size:20px;line-height:1;
+  opacity:0;pointer-events:none;transition:opacity .2s}
+.tscroll span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);box-shadow:var(--shadow)}
+.tscroll.l{left:0;justify-items:start;padding-left:6px;border-radius:14px 0 0 14px;background:linear-gradient(90deg,var(--panel) 45%,transparent)}
+.tscroll.r{right:0;justify-items:end;padding-right:6px;border-radius:0 14px 14px 0;background:linear-gradient(270deg,var(--panel) 45%,transparent)}
+.tabsbox.cl .tscroll.l,.tabsbox.cr .tscroll.r{opacity:1;pointer-events:auto}
+.tscroll:hover span{border-color:var(--muted)}.tscroll:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .tab{position:relative;z-index:1;font:inherit;font-size:13px;font-weight:550;white-space:nowrap;background:none;border:0;border-radius:10px;padding:8px 14px;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:color .2s}
 .tab i{width:8px;height:8px;border-radius:3px;background:var(--c,var(--muted));flex:none;transition:transform .3s}
 .tab:hover{color:var(--fg)}.tab.on{color:var(--fg)}.tab.on i{transform:rotate(45deg) scale(1.15)}
@@ -243,6 +254,8 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
   </div>
 
   <div class="navwrap">
+    <div class="tabsbox" id="tabsbox">
+    <button class="tscroll l" id="tleft" type="button" aria-label="Scroll tabs left" tabindex="-1"><span>&#8249;</span></button>
     <nav class="tabs" id="tabs" aria-label="Strategies">
       <span class="ind" id="ind" aria-hidden="true"></span>
       <button class="tab on" data-t="overview">Overview</button>
@@ -257,6 +270,8 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
       <button class="tab" data-t="backtests">Backtests</button>
       <button class="tab" data-t="compare">Backtest comparison</button>
     </nav>
+    <button class="tscroll r" id="tright" type="button" aria-label="Scroll tabs right" tabindex="-1"><span>&#8250;</span></button>
+    </div>
   </div>
 
   <section id="overview">
@@ -986,15 +1001,50 @@ function show(id) {
   document.querySelectorAll('section').forEach((s) => { s.hidden = s.id !== id; s.classList.remove('rise'); });
   document.querySelectorAll('.tab').forEach((t) => { t.classList.toggle('on', t.dataset.t === id); t.setAttribute('aria-current', t.dataset.t === id ? 'page' : 'false'); });
   const sec = $(id); stagger(sec); void sec.offsetWidth; sec.classList.add('rise');
-  const on = document.querySelector('.tab.on'); if (on) on.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: REDUCED ? 'auto' : 'smooth'});
+  tabIntoView();
   moveInd();
   try { history.replaceState(null, '', '#' + id); } catch (e) {}
   ANIM = true; render();
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.t)));
+// Tab bar: scrolls sideways with the mouse wheel, drag, touch, the arrow buttons and the arrow keys.
+const TABS = $('tabs'), TBOX = $('tabsbox');
+function tabEdges() {
+  const max = TABS.scrollWidth - TABS.clientWidth;
+  TBOX.classList.toggle('cl', TABS.scrollLeft > 2); TBOX.classList.toggle('cr', TABS.scrollLeft < max - 2);
+}
+function tabIntoView() {  // keep the active tab in view (centred), scrolling only the tab bar, never the page
+  const on = document.querySelector('.tab.on'); if (!on) return;
+  const left = on.offsetLeft - (TABS.clientWidth - on.offsetWidth) / 2;
+  TABS.scrollTo({left: Math.max(0, left), behavior: REDUCED ? 'auto' : 'smooth'});
+}
+TABS.addEventListener('scroll', tabEdges, {passive: true});
+TABS.addEventListener('wheel', (e) => {
+  if (TABS.scrollWidth <= TABS.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  const max = TABS.scrollWidth - TABS.clientWidth;
+  if ((e.deltaY < 0 && TABS.scrollLeft <= 0) || (e.deltaY > 0 && TABS.scrollLeft >= max)) return;  // at an end: let the page scroll
+  e.preventDefault(); TABS.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+}, {passive: false});
+$('tleft').addEventListener('click', () => TABS.scrollBy({left: -TABS.clientWidth * 0.7, behavior: REDUCED ? 'auto' : 'smooth'}));
+$('tright').addEventListener('click', () => TABS.scrollBy({left: TABS.clientWidth * 0.7, behavior: REDUCED ? 'auto' : 'smooth'}));
+let tdrag = null;
+TABS.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0) tdrag = {x: e.clientX, s: TABS.scrollLeft, moved: false, id: e.pointerId}; });
+TABS.addEventListener('pointermove', (e) => {
+  if (!tdrag) return; const dx = e.clientX - tdrag.x;
+  if (!tdrag.moved && Math.abs(dx) > 5) { tdrag.moved = true; TABS.classList.add('drag'); try { TABS.setPointerCapture(tdrag.id); } catch (err) {} }
+  if (tdrag.moved) TABS.scrollLeft = tdrag.s - dx;
+});
+function tdragEnd() { if (!tdrag) return; const moved = tdrag.moved; tdrag = null; if (moved) setTimeout(() => TABS.classList.remove('drag'), 0); }
+TABS.addEventListener('pointerup', tdragEnd); TABS.addEventListener('pointercancel', tdragEnd);
+TABS.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const all = [...TABS.querySelectorAll('.tab')], i = all.indexOf(document.activeElement); if (i < 0) return;
+  const n = all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length]; e.preventDefault(); n.focus(); show(n.dataset.t);
+});
 show(location.hash && $(location.hash.slice(1)) && $(location.hash.slice(1)).tagName === 'SECTION' ? location.hash.slice(1) : 'overview');
+tabEdges(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { moveInd(); tabEdges(); tabIntoView(); });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if ($(h) && $(h).tagName === 'SECTION' && $(h).hidden) show(h); });
-let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { moveInd(); ANIM = false; render(); }, 150); });
+let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { moveInd(); tabEdges(); tabIntoView(); ANIM = false; render(); }, 150); });
 load(); setInterval(load, 60000);
 </script>
 </body>
