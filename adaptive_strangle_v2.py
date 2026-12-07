@@ -9,7 +9,7 @@ book, and only then sells the strangle. If a hedge cannot be bought and confirme
 and the strangle is NOT sold that day. The hedges stay on through rolls; every exit buys back the shorts first,
 then sells the hedges. ADAPTIVE_HEDGE=0 turns this off (old unhedged behaviour).
 
-2 Dec 2026: time exit 15:00 (AngelOne squares off intraday at 15:10); uses the shared AngelOne session
+7 Dec 2026: time exit 15:05 (was 15:00; NSE F&O now trades to 15:45); uses the shared AngelOne session
 (ao_session.py) and never logs out. Entry moved from 09:50 to 09:45 (user); the opening-range filter now
 measures 09:15 to the entry time; cron starts the bot at 09:35 (setup_vm_extras.sh).
 
@@ -141,7 +141,7 @@ FALLBACK_LOT_SIZE = env_int("FALLBACK_LOT_SIZE", 65)
 ENTRY_HOUR, ENTRY_MIN = 9, 45     # 2 Dec 2026 (user): was 09:50. Cron starts the bot at 09:35.
 ENTRY_HHMM = f"{ENTRY_HOUR:02d}:{ENTRY_MIN:02d}"
 ENTRY_GRACE_MIN = env_int("ENTRY_GRACE_MIN", 5)
-EXIT_HOUR, EXIT_MIN = 15, 0      # AngelOne squares off intraday at 15:10; option bots exit 15:00, 15:03, 15:06, Sunshine & Sunset 15:08
+EXIT_HOUR, EXIT_MIN = 15, 5      # 7 Dec 2026 (user): option bots exit Adaptive 15:05, Lemonn v3 15:10, Lemonn v4 15:15, Sunshine & Sunset 15:20
 
 DELTA_WIDTH_MULTIPLIER = env_float("DELTA_WIDTH_MULTIPLIER", 1.25)
 MAX_OPENING_RANGE_PTS = env_float("MAX_OPENING_RANGE_PTS", 140.0)

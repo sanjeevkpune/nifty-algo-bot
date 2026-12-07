@@ -23,7 +23,7 @@ The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (which stays as it is). Sa
     The hedges stay on until the straddle is closed; every exit closes the short legs first, then the hedges.
     AO_V4_HEDGE=0 turns hedging off (the old naked straddle).
   * Sell the ATM CE + PE (strike = spot rounded to 50).
-  * Combined stop: exit both legs when CE + PE premium rises 40% above the combined entry. Hard exit 15:06 (AngelOne squares off intraday at 15:10).
+  * Combined stop: exit both legs when CE + PE premium rises 40% above the combined entry. Hard exit 15:15 (7 Dec 2026).
 
 AngelOne specifics (connection and orders as in the live adaptive_strangle_v2.py, via angelone_broker.py):
   * SmartConnect + TOTP login, never a logout (other bots share the account), one re-login on a
@@ -107,7 +107,7 @@ VWAP_BAND = 0.0025
 ADX_PERIOD, ADX_MAX = 14, 20.0
 COMBINED_SL = 1.40
 REF_TIME, REF_LAST = (9, 20), (9, 30)
-ENTRY, ENTRY_LAST, EXIT = (10, 0), (10, 5), (15, 6)   # AngelOne squares off at 15:10
+ENTRY, ENTRY_LAST, EXIT = (10, 0), (10, 5), (15, 15)  # 7 Dec 2026 (user)
 
 HOLIDAY_FILE = os.path.join(HERE, "etf_dukan", "nse_holidays.txt")
 
@@ -120,7 +120,7 @@ MARGIN_HEADROOM = float(os.environ.get("AO_MARGIN_HEADROOM", "1.10"))   # live: 
 POLL_SECS = float(os.environ.get("AO_POLL_SECS", "3.0"))
 SL_CHECK_SECS = float(os.environ.get("AO_SL_CHECK_SECS", "4.0"))        # order book read for exchange stops
 FEED_ALERT_SECS = int(os.environ.get("AO_FEED_ALERT_SECS", "60"))       # Telegram if no prices this long
-EXIT_RETRY_UNTIL = (15, 9)                                              # AngelOne squares off intraday at 15:10
+EXIT_RETRY_UNTIL = ab.LAST_EXIT_TRY                                     # 1 min before AngelOne's intraday square-off (15:24 by default)
 
 # --- Hedges (3 Dec 2026, user): bought and confirmed BEFORE the straddle is sold ---
 HEDGE_ENABLED = os.environ.get("AO_V4_HEDGE", "1").strip() != "0"
@@ -660,7 +660,7 @@ class LemonnV4AngelBot:
         self.verify_flat()
 
     def retry_open_exits(self, reason: str):
-        """A leg whose exit failed is retried every 10 s until 15:09 (AngelOne squares off at 15:10), so the day
+        """A leg whose exit failed is retried every 10 s until EXIT_RETRY_UNTIL (1 min before AngelOne's square-off), so the day
         is never marked done with a leg the bot gave up on."""
         last = at_ist(self.today, *EXIT_RETRY_UNTIL)
         while any(l.active for l in self.legs) and now_ist() < last:
@@ -722,7 +722,7 @@ class LemonnV4AngelBot:
                 return True
         if self._squared_off_by_angelone(leg):
             px = self.broker.ltp(EXCH, [leg.token]).get(str(leg.token)) or ref_px or leg.entry_px
-            tg(f"⚠️ {leg.symbol}: AngelOne's 3:10 pm square-off already closed this bot's quantity; "
+            tg(f"⚠️ {leg.symbol}: AngelOne's {ab.INTRADAY_SQUAREOFF[0]}:{ab.INTRADAY_SQUAREOFF[1]:02d} square-off already closed this bot's quantity; "
                f"no order sent, booked at LTP ₹{px:.2f} (check AngelOne's fill).")
             self._book_exit(leg, round((done_val + px * (qty - done_qty)) / qty, 2), "SQUARED_OFF_BY_ANGELONE")
             return True
@@ -742,10 +742,10 @@ class LemonnV4AngelBot:
         return True
 
     def _squared_off_by_angelone(self, leg: Leg) -> bool:
-        """Live, from 15:09 only (AngelOne squares off intraday at 15:10): True if AngelOne's net position,
+        """Live, from ab.LAST_EXIT_TRY only (1 min before AngelOne's intraday square-off, 15:24 by default): True if AngelOne's net position,
         after the other bots' holdings, shows this bot's share of the leg already closed, so a buy-back would
-        open a new position. Before 15:09 it is never assumed (other bots' state files can lag a moment)."""
-        if PAPER_MODE or now_ist() < at_ist(self.today, 15, 9):
+        open a new position. Before that it is never assumed (other bots' state files can lag a moment)."""
+        if PAPER_MODE or now_ist() < at_ist(self.today, *ab.LAST_EXIT_TRY):
             return False
         net = self.broker.positions(EXCH)
         if net is None:

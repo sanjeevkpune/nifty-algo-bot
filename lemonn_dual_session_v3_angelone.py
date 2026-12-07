@@ -16,7 +16,7 @@ is). Same rules (Tradetron "Lemonn Dual Session NIFTY+SENSEX Final", template 99
     Time exit 14:15 (NIFTY) / 13:30 (SENSEX).
   * AFTERNOON 14:16-14:30 (NIFTY) / 13:35-13:45 (SENSEX): skipped if both morning legs were stopped
     or the morning realised P&L is <= -12,000. Synthetic-future ATM short straddle, same stops.
-    Time exit 15:03 (AngelOne squares off intraday at 15:10).
+    Time exit 15:10 (7 Dec 2026; failed exits retried until 1 min before AngelOne's square-off, ab.LAST_EXIT_TRY).
 
 AngelOne specifics (connection and orders as in the live adaptive_strangle_v2.py, via angelone_broker.py):
   * SmartConnect + TOTP login, never a logout (other bots share the account).
@@ -105,7 +105,7 @@ SPOT_EXCH, SPOT_TOKEN = ab.SPOT[INDEX]
 STRIKE_STEP = P["step"]
 MAX_ORB_PTS = P["orb"]
 M_ENTRY, M_ENTRY_LAST, M_EXIT = (9, 50), (10, 0), P["m_exit"]
-A_ENTRY, A_ENTRY_LAST, A_EXIT = P["a_entry"], P["a_last"], (15, 3)   # AngelOne squares off at 15:10
+A_ENTRY, A_ENTRY_LAST, A_EXIT = P["a_entry"], P["a_last"], (15, 10)  # 7 Dec 2026 (user)
 
 HEDGE_ENABLED = os.environ.get("HEDGE_ENABLED", "0").strip().lower() in ("1", "true", "yes")
 HEDGE_WIDTH_PTS = int(os.environ.get(f"HEDGE_WIDTH_PTS_{INDEX}", str(P["hedge"])))
@@ -435,7 +435,7 @@ class LemonnDualAngelBot:
                 return True
         if self._squared_off_by_angelone(leg):
             px = self.broker.ltp(EXCH, [leg.token]).get(str(leg.token)) or ref_px or leg.entry_px
-            tg(f"⚠️ {leg.symbol}: AngelOne's 3:10 pm square-off already closed this bot's quantity; "
+            tg(f"⚠️ {leg.symbol}: AngelOne's {ab.INTRADAY_SQUAREOFF[0]}:{ab.INTRADAY_SQUAREOFF[1]:02d} square-off already closed this bot's quantity; "
                f"no order sent, booked at LTP ₹{px:.2f} (check AngelOne's fill).")
             self._book_exit(leg, round((done_val + px * (qty - done_qty)) / qty, 2), "SQUARED_OFF_BY_ANGELONE")
             return True
@@ -455,10 +455,10 @@ class LemonnDualAngelBot:
         return True
 
     def _squared_off_by_angelone(self, leg: Leg) -> bool:
-        """Live, from 15:09 only (AngelOne squares off intraday at 15:10): True if AngelOne's net position,
+        """Live, from ab.LAST_EXIT_TRY only (1 min before AngelOne's intraday square-off, 15:24 by default): True if AngelOne's net position,
         after the other bots' holdings, shows this bot's share of the leg already closed, so a buy-back would
-        open a new position. Before 15:09 it is never assumed (other bots' state files can lag a moment)."""
-        if PAPER_MODE or now_ist() < at_ist(self.today, 15, 9):
+        open a new position. Before that it is never assumed (other bots' state files can lag a moment)."""
+        if PAPER_MODE or now_ist() < at_ist(self.today, *ab.LAST_EXIT_TRY):
             return False
         net = self.broker.positions(EXCH)
         if net is None:
@@ -644,8 +644,8 @@ class LemonnDualAngelBot:
             if rem:
                 ltp = self.broker.ltp(EXCH, [l.token for l in rem])
                 self.close_all(ltp, "TIME_EXIT")
-        # an exit that failed is retried every 10 s for 5 minutes (never past 15:09: AngelOne squares off at 15:10)
-        last = min(exit_time + datetime.timedelta(minutes=5), at_ist(self.today, 15, 9))
+        # an exit that failed is retried every 10 s for 5 minutes (never past ab.LAST_EXIT_TRY, 1 min before AngelOne's square-off)
+        last = min(exit_time + datetime.timedelta(minutes=5), at_ist(self.today, *ab.LAST_EXIT_TRY))
         while any(l.active for l in self.legs) and now_ist() < last:
             time.sleep(10)
             ltp = self.broker.ltp(EXCH, [l.token for l in self.legs if l.active])

@@ -87,29 +87,34 @@
       "etf"
     ],
     [
-      "15:00",
-      "Adaptive strangle time exit (AngelOne squares off at 15:10)",
+      "15:05",
+      "Adaptive strangle time exit",
       "adaptive"
     ],
     [
-      "15:03",
+      "15:10",
       "Lemonn v3 afternoon exit",
       "v3"
     ],
     [
-      "15:06",
+      "15:15",
       "Lemonn v4 time exit",
       "v4"
     ],
     [
-      "15:08",
+      "15:15",
+      "MACD HA spread: monthly roll when 7 days or less to expiry (NRML, not hit by the intraday square-off)",
+      "mha"
+    ],
+    [
+      "15:20",
       "Sunshine & Sunset day exit",
       "sns"
     ],
     [
-      "15:15",
-      "MACD HA spread: monthly roll when 7 days or less to expiry (NRML, not hit by the 15:10 square-off)",
-      "mha"
+      "15:25",
+      "AngelOne intraday auto square-off (from 7 Dec 2026, confirmed by AngelOne; was 15:10)",
+      "sys"
     ],
     [
       "15:30",
@@ -295,7 +300,7 @@
             "Buy + confirm both hedges, then sell ATM CE + PE (till 10:05)"
           ],
           [
-            "15:06",
+            "15:15",
             "Time exit: shorts first, then hedges"
           ]
         ]
@@ -342,7 +347,7 @@
         "kind": "exit",
         "title": "Exit",
         "items": [
-          "At 15:06, or earlier on a stop: short legs first, then the hedges."
+          "At 15:15, or earlier on a stop: short legs first, then the hedges."
         ]
       },
       {
@@ -409,7 +414,7 @@
             "Afternoon ATM straddle (till 14:30)"
           ],
           [
-            "15:03",
+            "15:10",
             "Afternoon exit"
           ]
         ]
@@ -434,7 +439,7 @@
             "Afternoon ATM straddle (till 13:45)"
           ],
           [
-            "15:03",
+            "15:10",
             "Afternoon exit"
           ]
         ]
@@ -478,7 +483,7 @@
         "title": "Exit",
         "items": [
           "Morning: 14:15 (NIFTY) / 13:30 (SENSEX).",
-          "Afternoon: 15:03."
+          "Afternoon: 15:10."
         ]
       },
       {
@@ -543,7 +548,7 @@
             "Rolls a tested side once (hedges stay)"
           ],
           [
-            "15:00",
+            "15:05",
             "Time exit: shorts first, then hedges"
           ]
         ]
@@ -596,7 +601,7 @@
         "kind": "exit",
         "title": "Exit",
         "items": [
-          "All legs at 15:00: short legs are bought back first, then the hedges are sold, with re-priced LIMIT orders and confirmed cancels."
+          "All legs at 15:05: short legs are bought back first, then the hedges are sold, with re-priced LIMIT orders and confirmed cancels."
         ]
       },
       {
@@ -861,7 +866,7 @@
             "Sell ATM straddle"
           ],
           [
-            "15:08",
+            "15:20",
             "Day exit"
           ]
         ]
@@ -890,7 +895,7 @@
             "Sell ATM straddle"
           ],
           [
-            "15:08",
+            "15:20",
             "Day exit"
           ]
         ]
@@ -933,7 +938,7 @@
         "title": "Exit",
         "items": [
           "Morning: 10:16 (NIFTY) / 10:30 (SENSEX).",
-          "Afternoon and day: 15:08."
+          "Afternoon and day: 15:20."
         ]
       },
       {
@@ -973,28 +978,28 @@
       "id": "v4",
       "days": "NIFTY expiry week: 0-3 trading days to expiry (Thu, Fri, Mon, Tue)",
       "entry": "10:00-10:05 am (hedges bought and confirmed first)",
-      "exit": "3:06 pm, or the 40% combined stop",
+      "exit": "3:15 pm, or the 40% combined stop",
       "holding": "Intraday"
     },
     {
       "id": "v3",
       "days": "NIFTY Mon, Tue, Fri · SENSEX Wed, Thu",
       "entry": "AM 9:50-10:00 · PM NIFTY 2:16-2:30, SENSEX 1:35-1:45",
-      "exit": "AM NIFTY 2:15 / SENSEX 1:30 · PM 3:03",
+      "exit": "AM NIFTY 2:15 / SENSEX 1:30 · PM 3:10",
       "holding": "Intraday, 2 sessions"
     },
     {
       "id": "adaptive",
       "days": "Mon-Fri, when gap and range filters pass",
       "entry": "9:45 am, hedges bought and confirmed first (5 min grace)",
-      "exit": "3:00 pm, or the 40%-of-premium stop",
+      "exit": "3:05 pm, or the 40%-of-premium stop",
       "holding": "Intraday"
     },
     {
       "id": "sns",
       "days": "NIFTY Mon/Tue, SENSEX Wed/Thu, only expiry day + day before",
       "entry": "AM 9:22 (hedges 9:21) · PM NIFTY 2:27, SENSEX 1:35",
-      "exit": "AM NIFTY 10:16 / SENSEX 10:30 · PM 3:08",
+      "exit": "AM NIFTY 10:16 / SENSEX 10:30 · PM 3:20",
       "holding": "Intraday, 2 sessions"
     },
     {

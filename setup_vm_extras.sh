@@ -76,13 +76,14 @@ AD_START_CMD="set -a && source /etc/trade-config/config.env && set +a && cd ${TA
            { print }' ; \
   echo "35 9 * * 1-5 ${AD_START_CMD} # ADAPTIVE-START" ) | crontab -u "${USER_NAME}" -
 
-echo "1g. Adaptive Strangle watchdog (every 10 min 09:40-15:00 IST, Mon-Fri, tag # ADAPTIVE-WATCHDOG)..."
+echo "1g. Adaptive Strangle watchdog (every 10 min 09:40-15:10 IST, Mon-Fri, tag # ADAPTIVE-WATCHDOG)..."
 # Silent unless the bot's process died with legs open (then it squares them off) or the VM booted after the
 # 09:35 start and before the 09:50 entry cut-off (09:45 entry + 5 min grace).
 AD_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/adaptive_strangle.lock /usr/bin/python3 adaptive_strangle_v2.py --watchdog >> ${TARGET_DIR}/algo_trade_v2.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# ADAPTIVE-WATCHDOG" ; \
   echo "40-59/10 9 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ; \
-  echo "*/10 10-14 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ) | crontab -u "${USER_NAME}" -
+  echo "*/10 10-14 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ; \
+  echo "0-10/10 15 * * 1-5 ${AD_CMD} # ADAPTIVE-WATCHDOG" ) | crontab -u "${USER_NAME}" -
 
 echo "1j. Hourly consolidated P&L of every option strategy (10:15-15:15 IST, Mon-Fri, tag # HOURLY-PNL)..."
 HP_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hourly_pnl.lock /usr/bin/timeout 120 /usr/bin/python3 hourly_pnl.py >> ${TARGET_DIR}/hourly_pnl.log 2>&1'"
