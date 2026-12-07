@@ -406,7 +406,7 @@ TG4, TG3 = v4.tg, v3.tg
 
 
 def t9_squared_off_by_angelone():
-    """AngelOne's intraday square-off (15:25 assumed) already closed the leg: from 15:24 the bot books it instead of buying again."""
+    """AngelOne's intraday square-off (15:25) already closed the leg: from 15:24 the bot books it instead of buying again."""
     clock = Clock(at(15, 24, 30))
     fake = FakeSmart(clock, make_prices(lambda t: 24000))
     br = setup(v4, clock, fake, paper=False)
@@ -433,7 +433,7 @@ TG4, TG3 = v4.tg, v3.tg
 
 
 def t9_squared_off_by_angelone():
-    """AngelOne's intraday square-off (15:25 assumed) already closed the leg: from 15:24 the bot books it instead of buying again."""
+    """AngelOne's intraday square-off (15:25) already closed the leg: from 15:24 the bot books it instead of buying again."""
     clock = Clock(at(15, 24, 30))
     fake = FakeSmart(clock, make_prices(lambda t: 24000))
     br = setup(v4, clock, fake, paper=False)

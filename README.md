@@ -52,7 +52,7 @@ Key ideas, in one place:
 * **Crash-safe.** Each bot saves its state after every change and a watchdog cron line restarts it; on restart it
   reconciles with AngelOne's positions and resumes (or squares off orphaned legs).
 * **Afternoon exits (7 Dec 2026), 5 minutes apart:** Adaptive 15:05, Lemonn v3 15:10, Lemonn v4 15:15,
-  Sunshine & Sunset 15:20, all before AngelOne's intraday auto square-off (15:25 assumed, `AO_INTRADAY_SQUAREOFF`).
+  Sunshine & Sunset 15:20, all before AngelOne's intraday auto square-off (15:25 from 7 Dec 2026, `AO_INTRADAY_SQUAREOFF`).
 
 ## The strategies
 
@@ -233,8 +233,8 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 **Option exits (7 Dec 2026, replaces the 2 Dec 15:00-15:08 rule):** from 7 Dec NSE F&O trades until 15:45 and
 brokers moved their intraday auto square-off later (AngelOne was 15:10). The option bots exit one after another:
 Adaptive Strangle 15:05, Lemonn v3 afternoon 15:10, Lemonn v4 15:15, Sunshine & Sunset 15:20. AngelOne's square-off time
-is set once in `angelone_broker.py` (`AO_INTRADAY_SQUAREOFF`, default 15:25; put the confirmed time in config.env if it
-differs). The Lemonn bots retry a failed exit until 1 minute before it (15:24), and from then on check AngelOne before
+is set once in `angelone_broker.py` (`AO_INTRADAY_SQUAREOFF`, default 15:25, AngelOne's time from 7 Dec 2026; change it in config.env if
+AngelOne moves it again). The Lemonn bots retry a failed exit until 1 minute before it (15:24), and from then on check AngelOne before
 buying back, so a leg AngelOne already squared off is booked, not bought again. The Adaptive watchdog now also runs at
 15:00 and 15:10. The MACD HA spread is the one positional bot: its orders are CARRYFORWARD (NRML), so the square-off
 does not touch them; its 15:15 monthly roll runs at the same minute as the Lemonn v4 exit (separate orders and strikes).

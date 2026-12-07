@@ -53,7 +53,7 @@ def _env(name, default=None):
 
 
 # AngelOne's intraday (MIS) auto square-off. From 7 Dec 2026 NSE F&O trades to 15:45 and brokers moved their
-# square-off later (it was 15:10); 15:25 is assumed here, override with AO_INTRADAY_SQUAREOFF=HH:MM in config.env.
+# square-off later: AngelOne 15:25 (user confirmed 7 Dec; it was 15:10). Override with AO_INTRADAY_SQUAREOFF=HH:MM in config.env.
 # The Lemonn bots retry failed exits until 1 minute before it, and from then on check AngelOne before buying back.
 _sq_h, _sq_m = (int(x) for x in _env("AO_INTRADAY_SQUAREOFF", "15:25").split(":"))
 INTRADAY_SQUAREOFF = (_sq_h, _sq_m)
