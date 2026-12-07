@@ -19,7 +19,8 @@ import unittest
 
 TMP = tempfile.mkdtemp(prefix="sb_test_")
 os.environ.update(SB_STATE_DIR=os.path.join(TMP, "st"), SB_SHARED_STATE_DIR=os.path.join(TMP, "shared"),
-                  SB_LOTS="1", SB_MACD_STATE=os.path.join(TMP, "macd_ha_state.json"), SB_PAPER_MODE="1", AO_MIN_CALL_GAP="0", AO_SHARED_SESSION="0")
+                  SB_LOTS="1", SB_MACD_STATE=os.path.join(TMP, "macd_ha_state.json"),
+                  SB_S45_STATE=os.path.join(TMP, "s45_state.json"), SB_PAPER_MODE="1", AO_MIN_CALL_GAP="0", AO_SHARED_SESSION="0")
 for k in ("GSHEET_ID_V2", "SB_GSHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LIVE_LEDGER_SHEET_ID"):
     os.environ[k] = ""          # blank, not pop: config.env is loaded with setdefault and would bring real values back
 os.environ["LIVE_LEDGER_OFF"] = "1"

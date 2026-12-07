@@ -63,6 +63,7 @@ SUITES = [
     ("ETF ki Dukan after a VM restart (watchdog, lock)", "etf_dukan/test_restart.py", 120),
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),
     ("SAHI BTST option buying", "sahi_btst/test_sahi_btst.py", 300),
+    ("45-21 DTE NIFTY strangle", "strangle_45_21/test_strangle_45_21.py", 300),
     ("m.Stock adapter + paper test bot", "mstock_test/test_mstock.py", 120),
 ]
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
@@ -116,7 +117,7 @@ SANDBOX_DIR = os.path.join(tempfile.gettempdir(), "run_all_tests_sandbox")
 OFFLINE_ENV = {
     "TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": "",                      # never message the phone
     "GSHEET_ID_V2": "", "GSHEET_ID": "", "EKD_GSHEET_ID": "", "SNS_GSHEET_ID": "", "HM_GSHEET_ID": "",
-    "MHA_GSHEET_ID": "", "SB_GSHEET_ID": "", "LIVE_LEDGER_SHEET_ID": "",                     # never touch a real Google Sheet
+    "MHA_GSHEET_ID": "", "SB_GSHEET_ID": "", "S45_GSHEET_ID": "", "LIVE_LEDGER_SHEET_ID": "",                     # never touch a real Google Sheet
     "SERVICE_ACCOUNT_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
     "EKD_SERVICE_ACCOUNT_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
     "GCP_SA_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
@@ -225,7 +226,8 @@ def sanity(r):
         if code:
             return "SKIP", "no crontab here (not the VM)"
         tags = CRON_TAGS + (["# MACD-HA"] if os.path.exists(os.path.join(HERE, "macd_ha", "macd_ha_bot.py")) else []) \
-            + (["# SAHI-BTST"] if os.path.exists(os.path.join(HERE, "sahi_btst", "sahi_btst_bot.py")) else [])
+            + (["# SAHI-BTST"] if os.path.exists(os.path.join(HERE, "sahi_btst", "sahi_btst_bot.py")) else []) \
+            + (["# STRANGLE-45-21"] if os.path.exists(os.path.join(HERE, "strangle_45_21", "strangle_45_21_bot.py")) else [])
         missing = [t for t in tags if t not in out]
         active = [l for l in out.splitlines() if l.strip() and not l.lstrip().startswith("#")]
         retired = [x for x in RETIRED if any(x in l for l in active)]
@@ -255,7 +257,8 @@ def sanity(r):
         clean = open(os.path.join(HERE, "cleanup_logs.sh"), encoding="utf-8").read()
         daily = {"run_lock_*.json": "adaptive run locks", "lemonn_*_2*.json": "Lemonn state", "sns_2*.json": "Sunshine & Sunset state",
                  "sns_skip_*.flag": "Sunshine & Sunset skip flags", "macd_v2_2*.json": "MACD v2 P&L export",
-                 "sahi_btst_2*.json": "SAHI BTST P&L export", "mstock_paper_2*.json": "m.Stock test bot state",
+                 "sahi_btst_2*.json": "SAHI BTST P&L export", "s45_2*.json": "45-21 strangle P&L export",
+                 "mstock_paper_2*.json": "m.Stock test bot state",
                  "ms_master_*.json": "m.Stock scrip master copies", "mstock_session_*.json": "m.Stock day tokens",
                  "ao_master_*.json": "scrip master copies", "test_report_*.txt": "test reports", "closes_*.json": "ETF price cache"}
         uncovered = [what for pat, what in daily.items() if pat not in clean]
@@ -281,6 +284,7 @@ def sanity(r):
                    "state/lemonn_*_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
                    "state/macd_v2_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
                    "state/sahi_btst_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
+                   "state/s45_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
                    "sunshine_sunset/state/sns_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
                    "logs/test_report_*.txt": int(os.environ.get("CLEAN_REPORT_DAYS", 30)),
                    "logs/20*-*-*": int(os.environ.get("CLEAN_SMARTAPI_DAYS", 3))}
@@ -288,7 +292,7 @@ def sanity(r):
             old = [p for p in glob.glob(os.path.join(HERE, pat)) if (now - os.path.getmtime(p)) / 86400 > days + 2]
             if old:
                 bad.append(f"{len(old)} x {pat} older than {days} days")
-        big = [os.path.relpath(p, HERE) for d in ("", "etf_dukan/logs", "hilega_milega/logs", "sunshine_sunset/logs", "macd_ha/logs", "sahi_btst/logs", "mstock_test/logs", "dashboard")
+        big = [os.path.relpath(p, HERE) for d in ("", "etf_dukan/logs", "hilega_milega/logs", "sunshine_sunset/logs", "macd_ha/logs", "sahi_btst/logs", "strangle_45_21/logs", "mstock_test/logs", "dashboard")
                for p in glob.glob(os.path.join(HERE, d, "*.log")) if os.path.getsize(p) > 8e6]
         if big:
             warn.append("logs above 8 MB (rotation should cap them at 5 MB): " + ", ".join(big))

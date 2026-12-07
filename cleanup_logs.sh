@@ -36,6 +36,7 @@ if [ -d "$PROJECT_DIR/state" ]; then
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "lemonn_*_2*.json" -mtime +"$STATE_DAYS" -delete   # Lemonn v3/v4 (AngelOne + Dhan)
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "macd_v2_2*.json" -mtime +"$STATE_DAYS" -delete    # MACD v2 hourly P&L export
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "sahi_btst_2*.json" -mtime +"$STATE_DAYS" -delete  # SAHI BTST hourly P&L export
+    find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "s45_2*.json" -mtime +"$STATE_DAYS" -delete        # 45-21 DTE strangle hourly P&L export
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "ao_master_*.json*" -mtime +3 -delete   # Lemonn AngelOne scrip-master copies
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "ms_master_*.json*" -mtime +3 -delete   # m.Stock scrip-master copies
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "mstock_session_*.json" -mtime +1 -delete   # m.Stock day tokens
@@ -57,7 +58,7 @@ fi
 
 # 4. Rotated logs that logrotate left behind (it keeps 8 / 60 days; this is a safety net)
 find "$PROJECT_DIR" "$PROJECT_DIR/etf_dukan/logs" "$PROJECT_DIR/dashboard" "$PROJECT_DIR/hilega_milega/logs" \
-     "$PROJECT_DIR/sunshine_sunset/logs" "$PROJECT_DIR/macd_ha/logs" "$PROJECT_DIR/sahi_btst/logs" "$PROJECT_DIR/mstock_test/logs" -maxdepth 1 -type f \
+     "$PROJECT_DIR/sunshine_sunset/logs" "$PROJECT_DIR/macd_ha/logs" "$PROJECT_DIR/sahi_btst/logs" "$PROJECT_DIR/strangle_45_21/logs" "$PROJECT_DIR/mstock_test/logs" -maxdepth 1 -type f \
      \( -name "*.log.[0-9]*" -o -name "*.log-*" \) -mtime +60 -delete 2>/dev/null
 
 # 5. ETF ki Dukan bot: old daily locks, price caches and state backups (the state file itself is never touched)

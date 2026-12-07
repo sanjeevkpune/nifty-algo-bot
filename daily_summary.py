@@ -13,6 +13,7 @@ never disturb a bot:
   Sunshine & Sunset paper (AngelOne)    sunshine_sunset/state/sns_<yyyymmdd>.json
   MACD Heikin-Ashi credit spread         macd_ha/state/macd_ha_state.json (positional: open spread + realised)
   SAHI BTST option buying                sahi_btst/state/sahi_btst_state.json (bought today, sold today, held overnight)
+  45-21 DTE NIFTY strangle               strangle_45_21/state/s45_state.json (positional: open strangle + realised)
 plus the VM's disk use.
 
 Totals are REALISED P&L only, live and paper kept apart (never mixed with unrealised gains).
@@ -341,6 +342,39 @@ class Summary:
             self.ran += 1
         self.add(txt, real, mode)
 
+    # ---------------- 45-21 DTE NIFTY strangle (strangle_45_21/strangle_45_21_bot.py), positional for weeks ----------------
+    def strangle_45_21(self):
+        head = "📐 45-21 Strangle"
+        if os.environ.get("S45_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+            return
+        st = read_json(os.path.join(HERE, "strangle_45_21", "state", "s45_state.json"))
+        mode = "LIVE" if os.environ.get("S45_PAPER_MODE", "1").strip() == "0" else "PAPER"
+        if not st:
+            self.add(f"{head} [{mode}]: no state yet (cron every 5 min 09:00-15:55; trades only at 15:15)")
+            return
+        mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
+        mk, pos = st.get("mark") or {}, st.get("position")
+        if not str(mk.get("time") or "").startswith(self.day.isoformat()):
+            self.issues.append("45-21 strangle bot did not run today (cron every 5 min, see strangle_45_21/logs/bot.log).")
+        real = float(((st.get("days") or {}).get(self.day.isoformat()) or {}).get("realised") or 0)
+        closed = [t for t in st.get("closed") or [] if str(t.get("closed_at") or "").startswith(self.day.isoformat())]
+        parts = [f"closed ({c.get('reason', '').split(':')[0]}) {inr(real)}" for c in closed[:1]]
+        if pos:
+            try:
+                dte = (dt.date.fromisoformat(pos["expiry"]) - self.day).days
+            except Exception:
+                dte = "?"
+            parts.append(f"holding {pos.get('strike')} exp {pos['expiry']} ({dte} DTE), open P&L {inr(mk.get('pnl'))}, "
+                         f"exit {pos.get('exit_on', '?')} 15:15")
+        else:
+            parts.append("flat")
+        pre = (st.get("precheck") or {}).get(self.day.isoformat()) or {}
+        if pre.get("short"):
+            self.issues.append(f"45-21 strangle: funds short for the entry ({inr(pre.get('funds'))} < margin {inr(pre.get('margin'))}).")
+        if closed or (pos and str(pos.get("opened_at", "")).startswith(self.day.isoformat())):
+            self.ran += 1
+        self.add(f"{head} [{mode}]: " + "; ".join(parts), real, mode)
+
     # ---------------- VM ----------------
     def vm(self):
         try:
@@ -441,6 +475,7 @@ def main():
     s.sns_paper()
     s.macd_ha()
     s.sahi_btst()
+    s.strangle_45_21()
     s.vm()
 
     if is_holiday(day):

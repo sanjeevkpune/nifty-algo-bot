@@ -17,7 +17,10 @@
 #   1m. Crontab lines: SAHI BTST option buying (NIFTY / BANKNIFTY / SENSEX, paper unless the Bot settings workflow says
 #       live): start 09:07 IST Mon-Fri plus a watchdog every 5 min 09:00-15:55 with flock (tag "# SAHI-BTST"); one
 #       process runs the day, a crashed or VM-restarted one resumes from sahi_btst/state (overnight buys included)
-#   1n. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
+#   1n. Crontab line: 45-21 DTE NIFTY monthly strangle (paper unless the Bot settings workflow says live), every 5 min
+#       09:00-15:55 IST Mon-Fri with flock (tag "# STRANGLE-45-21"); each run is one short check, positions are NRML and
+#       held for weeks in strangle_45_21/state (entry / stop / exit only at 15:15)
+#   1o. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
 #       check 09:20 and test straddle 09:30 + watchdog every 10 min to 15:10 IST Mon-Fri (tag "# MSTOCK-TEST"), only once
 #       the four MSTOCK_* GitHub secrets exist
 #   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
@@ -78,6 +81,12 @@ SB_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/sahi_btst.lock /usr/bin/pytho
   echo "07 9 * * 1-5 ${SB_CMD} # SAHI-BTST" ; \
   echo "*/5 9-15 * * 1-5 ${SB_CMD} # SAHI-BTST" ) | crontab -u "${USER_NAME}" -
 
+echo "1n. 45-21 DTE NIFTY strangle cron line (every 5 min 9:00-15:55 IST, Mon-Fri, tag # STRANGLE-45-21)..."
+mkdir -p "${TARGET_DIR}/strangle_45_21/logs" "${TARGET_DIR}/strangle_45_21/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/strangle_45_21" 2>/dev/null || true
+S45_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/strangle_45_21.lock /usr/bin/timeout 600 /usr/bin/python3 strangle_45_21/strangle_45_21_bot.py >> ${TARGET_DIR}/strangle_45_21/logs/bot.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# STRANGLE-45-21" ; \
+  echo "*/5 9-15 * * 1-5 ${S45_CMD} # STRANGLE-45-21" ) | crontab -u "${USER_NAME}" -
+
 echo "1i. Adaptive Strangle start 09:35 IST Mon-Fri (entry 09:45; tag # ADAPTIVE-START)..."
 # 2 Dec 2026 (user): entry moved from 09:50 to 09:45, so the bot now starts at 09:35 instead of 09:39.
 # startup.sh (VM metadata copy) still writes a 09:39 line; it is replaced here on every boot, so no
@@ -113,7 +122,7 @@ PT_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a &&
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PNL-BY-MODE" ; \
   echo "50 15 * * 1-5 ${PT_CMD} # PNL-BY-MODE" ) | crontab -u "${USER_NAME}" -
 
-echo "1n. m.Stock test bot (paper only): credentials from the VM metadata, cron lines (tag # MSTOCK-TEST)..."
+echo "1o. m.Stock test bot (paper only): credentials from the VM metadata, cron lines (tag # MSTOCK-TEST)..."
 # GitHub secrets MSTOCK_API_KEY / MSTOCK_CLIENT_CODE / MSTOCK_PASSWORD / MSTOCK_TOTP_SECRET reach the VM metadata
 # through the "Deploy to VM" workflow. They go to their own file, readable by the bot user only (not config.env).
 # Until all four exist nothing m.Stock-related is scheduled. The test bot has no order code; it never trades.
