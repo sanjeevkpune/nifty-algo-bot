@@ -41,9 +41,10 @@ TERMINAL = {"complete", "rejected", "cancelled", "canceled"}
 TOKEN_ERRORS = ("Invalid Token", "AG8001", "AG8002", "AG8003", "Token Expired", "invalid token")
 RATE_ERRORS = ("exceeding access rate", "Access denied because of exceeding", "AB1004", "Too many requests")
 
-# Index tokens (AngelOne): NIFTY 50 on NSE, SENSEX on BSE, India VIX on NSE.
-SPOT = {"NIFTY": ("NSE", "99926000"), "SENSEX": ("BSE", "99919000")}
-FNO_EXCH = {"NIFTY": "NFO", "SENSEX": "BFO"}
+# Index tokens (AngelOne): NIFTY 50 and NIFTY BANK on NSE, SENSEX on BSE, India VIX on NSE.
+# BANKNIFTY was added 7 Dec 2026 for the SAHI BTST bot (sahi_btst/); the other bots only read their own index.
+SPOT = {"NIFTY": ("NSE", "99926000"), "SENSEX": ("BSE", "99919000"), "BANKNIFTY": ("NSE", "99926009")}
+FNO_EXCH = {"NIFTY": "NFO", "SENSEX": "BFO", "BANKNIFTY": "NFO"}
 VIX_TOKEN_DEFAULT = "99926017"
 
 
@@ -85,9 +86,11 @@ def tick(px: float) -> float:
 
 # ------------------------------------------------------------------ scrip master
 def load_index_master(today: datetime.date, state_dir: str, log=print) -> Dict:
-    """Slim scrip master for NIFTY + SENSEX: {"date", "options": [...], "futures": [...], "vix_token"}.
+    """Slim scrip master for the indices in FNO_EXCH (NIFTY, SENSEX, BANKNIFTY):
+    {"date", "names", "options": [...], "futures": [...], "vix_token"}.
     options/futures rows: {name, symbol, token, exch, strike, opt, expiry (iso), lot}.
-    Downloaded once a day; the second bot reads the cached copy."""
+    Downloaded once a day; the other bots read the cached copy. A cached copy written before an index was
+    added to FNO_EXCH (no "names", or a name missing) is downloaded again."""
     os.makedirs(state_dir, exist_ok=True)
     path = os.path.join(state_dir, f"ao_master_{today:%Y%m%d}.json")
     lock = open(path + ".lock", "w")
@@ -100,7 +103,10 @@ def load_index_master(today: datetime.date, state_dir: str, log=print) -> Dict:
         if os.path.exists(path):
             try:
                 with open(path) as f:
-                    return json.load(f)
+                    cached = json.load(f)
+                if set(cached.get("names") or ("NIFTY", "SENSEX")) >= set(FNO_EXCH):
+                    return cached
+                log("Cached scrip master lacks an index (e.g. BANKNIFTY): downloading it again")
             except Exception:
                 pass
         raw, err = None, None
@@ -120,7 +126,8 @@ def load_index_master(today: datetime.date, state_dir: str, log=print) -> Dict:
                     with open(old) as f:
                         return json.load(f)
             raise RuntimeError(f"AngelOne scrip master unavailable: {err}")
-        out = {"date": str(today), "options": [], "futures": [], "vix_token": VIX_TOKEN_DEFAULT}
+        out = {"date": str(today), "names": sorted(FNO_EXCH), "options": [], "futures": [],
+               "vix_token": VIX_TOKEN_DEFAULT}
         for r in raw:
             name, inst, exch = r.get("name"), r.get("instrumenttype"), r.get("exch_seg")
             if name == "INDIA VIX" and exch == "NSE":
@@ -213,6 +220,10 @@ def _read(path):
 
 # ------------------------------------------------------------------ broker
 class AngelBroker:
+    # Product of every order this helper places. INTRADAY for the Lemonn bots; a positional bot (SAHI BTST)
+    # sets PRODUCT = "CARRYFORWARD" (NRML) in its subclass so AngelOne's 15:25 square-off never touches it.
+    PRODUCT = "INTRADAY"
+
     def __init__(self, log=print, alert=None):
         self.smart = None
         self.log = log
@@ -368,7 +379,7 @@ class AngelBroker:
 
     def margin(self, positions: List[Tuple[str, str, int, str]]) -> Optional[float]:
         """positions [(exch, token, qty, BUY/SELL)] -> margin AngelOne would block (INTRADAY), or None."""
-        params = {"positions": [{"exchange": e, "qty": int(q), "price": 0, "productType": "INTRADAY",
+        params = {"positions": [{"exchange": e, "qty": int(q), "price": 0, "productType": self.PRODUCT,
                                  "token": str(t), "tradeType": s, "orderType": "MARKET"}
                                 for e, t, q, s in positions]}
         res = self._call("getMarginApi", params)
@@ -411,7 +422,7 @@ class AngelBroker:
               trigger=0.0) -> Optional[str]:
         params = {"variety": variety, "tradingsymbol": symbol, "symboltoken": str(token),
                   "transactiontype": side.upper(), "exchange": exch, "ordertype": ordertype,
-                  "producttype": "INTRADAY", "duration": "DAY", "price": f"{price:.2f}",
+                  "producttype": self.PRODUCT, "duration": "DAY", "price": f"{price:.2f}",
                   "squareoff": "0", "stoploss": "0", "quantity": str(int(qty))}
         if trigger:
             params["triggerprice"] = f"{trigger:.2f}"
@@ -533,7 +544,7 @@ class AngelBroker:
 
     def modify_sl(self, oid, exch, symbol, token, qty, trigger, limit) -> bool:
         params = {"variety": "STOPLOSS", "orderid": str(oid), "ordertype": "STOPLOSS_LIMIT",
-                  "producttype": "INTRADAY", "duration": "DAY", "price": f"{limit:.2f}",
+                  "producttype": self.PRODUCT, "duration": "DAY", "price": f"{limit:.2f}",
                   "triggerprice": f"{trigger:.2f}", "quantity": str(int(qty)), "tradingsymbol": symbol,
                   "symboltoken": str(token), "exchange": exch}
         res = self._call("modifyOrder", params)

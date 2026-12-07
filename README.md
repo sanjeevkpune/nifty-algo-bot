@@ -68,8 +68,12 @@ promise of future returns.
 | Lemonn v3 dual-session | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu | Intraday, 2 sessions | Paper | `lemonn_dual_session_v3_angelone.py` | ₹9.04L (Aug 23 - Oct 26) | 23.2% | −₹53k | 6 / 39 |
 | Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Paper | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
 | MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Paper | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
+| SAHI BTST option buying (best version) | NIFTY + SENSEX weekly, BANKNIFTY monthly, CE and PE | Overnight (BTST) | Paper, 1 lot each | `sahi_btst/sahi_btst_bot.py` | ₹61.6L at 5 lots, 3 indices (Jan 20 - Oct 26, user's 1-min data*) | — | −₹3.6L | 57-61% losing days |
 | ETF ki Dukan | 47 ETFs + 30 NIFTY 50 stocks, delivery | Positional | Paper (₹40L plan) | `etf_dukan/etf_dukan_bot.py` | ₹40L → ₹80.9L incl. withdrawals (Jan 21 - Nov 26) | 16.1% | −11.7% | — |
 | Hilega-Milega weekly swing | F&O stocks, delivery | Positional (~3 months) | Alerts + paper (₹40L) | `hilega_milega/hm_alerts.py`, `hm_paper.py` | weekly rule, 15 slots (2016 - 2026) | 14.9% CAGR | −26.7% | — |
+
+\* SAHI BTST was backtested on the user's own 1-minute option data (net of ₹20/order + GST + statutory charges and 0.5%
+slippage each side), not on Tradetron. At 1 lot expect about a fifth of it (a bit less, as brokerage weighs more).
 
 The ETF and Hilega-Milega numbers come from their own Python backtests (daily closes, delivery charges) and are not
 comparable rupee for rupee with the option strategies. Hilega-Milega's paper book takes every signal at ₹50k per buy,
@@ -147,6 +151,20 @@ so it will differ from the 15-slot backtest.
   (the spread is hedged). On holidays and key event days: no new entry or reversal; an open spread is held.
 * Code `macd_ha/macd_ha_bot.py` (AngelOne, NRML, cron every 5 min, `# MACD-HA`, see `macd_ha/README.md`); state `macd_ha/state/macd_ha_state.json`; its hourly P&L is read from `state/macd_v2_<date>.json`. **Tests:** `macd_ha/test_macd_ha.py`.
 
+### SAHI BTST option buying (paper)
+
+* **What:** momentum option buying, bought in the afternoon and sold the next morning, on NIFTY, BANKNIFTY and SENSEX,
+  CE and PE separately (1 lot each). At **9:25** the strike with a premium closest to **₹62.5** (must be ₹50-75, tie →
+  cheaper) on the nearest expiry (expiry day → next; BANKNIFTY nearest monthly).
+* **Entry:** buy when the premium reaches **1.3x** its 9:25 price, only **11:00-15:25**; both sides may trigger, no re-entry.
+* **Exit:** next trading day from 9:15 sell when the price is **15% below its high**, else at **10:30**. Stop loss **50%**
+  below the buy price until the exit (live: also a resting SL order at AngelOne on the buy day). Holidays only; event days
+  are not skipped.
+* Code `sahi_btst/sahi_btst_bot.py` (AngelOne, NRML only, start 09:07 + watchdog every 5 min, `# SAHI-BTST`, see
+  `sahi_btst/README.md`); state `sahi_btst/state/sahi_btst_state.json`, so the overnight buys survive the VM's nightly
+  stop; hourly P&L from `state/sahi_btst_<date>.json`. **Sheet:** `SAHI_BTST_Trades`, `SAHI_BTST_Daily`,
+  `SAHI_BTST_Picks`. **Tests:** `sahi_btst/test_sahi_btst.py`.
+
 ### ETF ki Dukan (paper, ₹40 lakh plan)
 
 * **What:** buy the weakest ETFs / NIFTY 50 stocks by RSI(14), sell into strength. Universe 47 ETFs (incl. GOLDBEES,
@@ -223,6 +241,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 09:35 start, 09:45 entry → exit 15:05 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
 | 09:00 → exit 15:20, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne | Paper unless `SNS_PAPER_MODE=0` (Bot settings workflow) | `sunshine_sunset/logs/paper.log` |
 | every 5 min 09:15-15:40 (cron, flock); roll 15:15 | MACD Heikin-Ashi monthly NIFTY credit spread, positional (NRML) | `macd_ha/macd_ha_bot.py` | AngelOne | Paper unless `MHA_PAPER_MODE=0` (Bot settings workflow) | `macd_ha/logs/bot.log` |
+| 09:07 → 15:38 + watchdog every 5 min (flock); picks 09:25, buys 11:00-15:25, next-day exits 09:15-10:30 | SAHI BTST option buying: NIFTY, BANKNIFTY, SENSEX, held overnight (NRML) | `sahi_btst/sahi_btst_bot.py` | AngelOne | Paper unless `SB_PAPER_MODE=0` (Bot settings workflow) | `sahi_btst/logs/bot.log` |
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
 | 14:45 (sells 15:00, buys 15:10) + watchdog every 5 min 14:50-15:15 | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
 | 10:15, 11:15 ... 15:15 | Hourly P&L of every option strategy with a trade today, paper and live, in one Telegram message | `hourly_pnl.py` | AngelOne prices | n/a | `hourly_pnl.log` |
@@ -236,8 +255,9 @@ Adaptive Strangle 15:05, Lemonn v3 afternoon 15:10, Lemonn v4 15:15, Sunshine & 
 is set once in `angelone_broker.py` (`AO_INTRADAY_SQUAREOFF`, default 15:25, AngelOne's time from 7 Dec 2026; change it in config.env if
 AngelOne moves it again). The Lemonn bots retry a failed exit until 1 minute before it (15:24), and from then on check AngelOne before
 buying back, so a leg AngelOne already squared off is booked, not bought again. The Adaptive watchdog now also runs at
-15:00 and 15:10. The MACD HA spread is the one positional bot: its orders are CARRYFORWARD (NRML), so the square-off
-does not touch them; its 15:15 monthly roll runs at the same minute as the Lemonn v4 exit (separate orders and strikes).
+15:00 and 15:10. The MACD HA spread and SAHI BTST are the positional bots: their orders are CARRYFORWARD (NRML), so the
+square-off does not touch them; MACD's 15:15 monthly roll runs at the same minute as the Lemonn v4 exit (separate orders and
+strikes). Each of the two takes the other's live CARRYFORWARD holdings off AngelOne's net before it sizes an exit.
 
 **Everything on AngelOne (2 Dec 2026):** `startup.sh` no longer schedules the Dhan bots; see [Retired](#retired).
 
@@ -250,11 +270,11 @@ The values are kept in the VM metadata key `bot-settings` (numbers only) and ove
 otherwise from the next boot. A bot that is already running keeps its settings until its next start.
 
 The crontab is written by `startup.sh` (plus `etf_dukan/setup_etf_dukan.sh` for the ETF line and `setup_vm_extras.sh`
-for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine & Sunset and MACD HA bots and the two Lemonn AngelOne bots) on every boot. Edit the schedule there, not on the VM.
+for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine & Sunset, MACD HA and SAHI BTST bots and the two Lemonn AngelOne bots) on every boot. Edit the schedule there, not on the VM.
 
 ### Many bots on one AngelOne account
 
-The Adaptive Strangle (live), Sunshine & Sunset, MACD HA spread, ETF ki Dukan, Hilega-Milega paper and the two Lemonn AngelOne bots all
+The Adaptive Strangle (live), Sunshine & Sunset, MACD HA spread, SAHI BTST, ETF ki Dukan, Hilega-Milega paper and the two Lemonn AngelOne bots all
 use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` for the Lemonn bots):
 
 * **One session:** `ao_session.py` logs in once at 09:05 and saves the session to `state/ao_session.json` (owner-only,
@@ -288,6 +308,7 @@ Run locks carry the boot id, so a pid number reused after the reboot is never ta
 | Lemonn v3 / v4 | Resume open legs, stops and exits from `state/` within 10 min. Refuse to resume (alert) if the paper/live mode changed. |
 | Sunshine & Sunset | Resumes open sessions; a session whose entry passed while the VM was down is skipped. |
 | MACD HA | Nothing lost: positional (NRML) and checks every 5 min. |
+| SAHI BTST | Back within 5 min from `sahi_btst/state`. Overnight buys are picked up every morning (the VM is off at night). Missed 9:25: the 9:25 prices are rebuilt from 1-minute candles. Restarted during the next-day exit: the high since 9:15 is rebuilt from candles, and an exit (trail or SL) that should have happened while it was down is done at once. A trigger crossed and lost while down is missed. |
 | ETF ki Dukan | Watchdog: starts the day if the VM was off at 14:45, or resumes a run that was cut short (at most twice); orders already sent are recovered; a finished day is never run again. |
 | Hilega-Milega, hourly P&L, daily summary | Only the slot inside the outage is missed. |
 | Shared AngelOne login | Booted after 09:05: the first bot logs in and shares it. |
@@ -359,6 +380,7 @@ dashboard/                  Strategy Desk: password-protected dashboard on port 
 hilega_milega/              Hilega-Milega weekly F&O alerts (alerts only, runs on GitHub, not the VM)
 sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle on AngelOne, paper or live (see its README)
 macd_ha/                    MACD Heikin-Ashi 2h monthly NIFTY credit spread, positional, paper or live (see its README)
+sahi_btst/                  SAHI BTST option buying on NIFTY / BANKNIFTY / SENSEX, overnight, paper or live (see its README)
 ```
 
 The bot scripts stay in the repository root on purpose: the crontab, the relative run-lock files

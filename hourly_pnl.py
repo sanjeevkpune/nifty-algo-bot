@@ -9,6 +9,7 @@ open legs, so it can never disturb a bot:
   Lemonn v3 / v4 on AngelOne   state/lemonn_ao_v3_<yyyymmdd>.json, state/lemonn_ao_v4_<yyyymmdd>.json
   Sunshine & Sunset            sunshine_sunset/state/sns_<yyyymmdd>.json
   MACD Heikin-Ashi v2          state/macd_v2_<yyyymmdd>.json (positional; written by that bot)
+  SAHI BTST option buying      state/sahi_btst_<yyyymmdd>.json (positional; written by that bot)
 
 Per strategy: realised today + open (mark-to-market at the last price) = total, before charges.
 Nothing is sent when no strategy has a trade today (quiet hours stay quiet).
@@ -106,11 +107,29 @@ def macd_book(day):
     return b
 
 
+def sahi_book(day):
+    """SAHI BTST option buys (state/sahi_btst_<yyyymmdd>.json, written by sahi_btst/sahi_btst_bot.py). Positional:
+    a buy from yesterday is still open in the morning, so the file's open P&L (net of charges) is used."""
+    st = read_json(os.path.join(HERE, "state", f"sahi_btst_{day:%Y%m%d}.json"))
+    if not st:
+        return None
+    legs = [{"exch": l.get("exch") or "NFO", "token": str(l.get("token", "")), "symbol": l.get("symbol"), "side": "BUY",
+             "qty": int(l.get("qty") or 0), "entry": float(l.get("entry_price") or 0), "last": l.get("ltp")}
+            for l in st.get("legs") or [] if l.get("active", True)]
+    if not legs and not st.get("realized_pnl"):
+        return None
+    b = {"name": "🚀 SAHI BTST", "mode": "PAPER" if st.get("paper", True) else "LIVE",
+         "realised": float(st.get("realized_pnl") or 0), "legs": legs}
+    if st.get("unrealized_pnl") is not None:
+        b["open_pnl"] = float(st["unrealized_pnl"])
+    return b
+
+
 def books(day):
     out = [adaptive_book(day),
            lemonn_book(day, f"lemonn_ao_v3_{day:%Y%m%d}.json", "🔷 Lemonn v3 Dual-Session"),
            lemonn_book(day, f"lemonn_ao_v4_{day:%Y%m%d}.json", "🟣 Lemonn v4 Sideways"),
-           sns_book(day), macd_book(day)]
+           sns_book(day), macd_book(day), sahi_book(day)]
     return [b for b in out if b and (b["legs"] or b["realised"])]
 
 

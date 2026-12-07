@@ -12,6 +12,7 @@ never disturb a bot:
   Hilega-Milega paper (AngelOne prices) hilega_milega/state/paper_state.json
   Sunshine & Sunset paper (AngelOne)    sunshine_sunset/state/sns_<yyyymmdd>.json
   MACD Heikin-Ashi credit spread         macd_ha/state/macd_ha_state.json (positional: open spread + realised)
+  SAHI BTST option buying                sahi_btst/state/sahi_btst_state.json (bought today, sold today, held overnight)
 plus the VM's disk use.
 
 Totals are REALISED P&L only, live and paper kept apart (never mixed with unrealised gains).
@@ -306,6 +307,40 @@ class Summary:
             self.ran += 1
         self.add(txt, real, mode)
 
+    # ---------------- SAHI BTST option buying (sahi_btst/sahi_btst_bot.py), positional overnight ----------------
+    def sahi_btst(self):
+        head = "🚀 SAHI BTST"
+        if os.environ.get("SB_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+            return
+        st = read_json(os.path.join(HERE, "sahi_btst", "state", "sahi_btst_state.json"))
+        mode = "LIVE" if os.environ.get("SB_PAPER_MODE", "1").strip() == "0" else "PAPER"
+        if not st:
+            self.add(f"{head} [{mode}]: no state yet (runs 09:07-15:38)")
+            return
+        mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
+        day = (st.get("days") or {}).get(self.day.isoformat())
+        if day is None:
+            self.issues.append("SAHI BTST bot did not run today (cron 09:07 + watchdog, see sahi_btst/logs/bot.log).")
+            day = {}
+        real = float(day.get("realised") or 0)
+        exited = [p for p in st.get("closed") or [] if str(p.get("exit_time") or "").startswith(self.day.isoformat())]
+        bought = [p for p in (st.get("positions") or []) + (st.get("closed") or [])
+                  if p.get("pick_date") == self.day.isoformat()]
+        picks = [f"{i} {o}" for i, ps in (day.get("picks") or {}).items() for o, s in ps.items()
+                 if s.get("status") in ("WATCH", "BOUGHT", "NO TRIGGER")]
+        parts = [f"{len(picks)} picks, {len(bought)} bought"]
+        if exited:
+            parts.append("sold " + ", ".join(f"{p['index']} {p['opt']} {p.get('exit_reason', '').split(' ')[0]}" for p in exited)
+                         + f" ({inr(real)})")
+        opn = st.get("positions") or []
+        if opn:
+            parts.append("holding overnight " + ", ".join(f"{p['index']} {p['opt']} {p['strike']:.0f} @ {p['entry']:.2f}"
+                                                         for p in opn))
+        txt = f"{head} [{mode}]: " + "; ".join(parts)
+        if exited or bought:
+            self.ran += 1
+        self.add(txt, real, mode)
+
     # ---------------- VM ----------------
     def vm(self):
         try:
@@ -405,6 +440,7 @@ def main():
     s.hm_paper()
     s.sns_paper()
     s.macd_ha()
+    s.sahi_btst()
     s.vm()
 
     if is_holiday(day):
