@@ -101,6 +101,7 @@ STATE_DIR = env("SB_STATE_DIR", os.path.join(HERE, "state"))
 STATE_FILE = os.path.join(STATE_DIR, "sahi_btst_state.json")
 SHARED_STATE = env("SB_SHARED_STATE_DIR", os.path.join(REPO, "state"))   # scrip master cache + hourly P&L export
 MACD_STATE = env("SB_MACD_STATE", os.path.join(REPO, "macd_ha", "state", "macd_ha_state.json"))
+S45_STATE = env("SB_S45_STATE", os.path.join(REPO, "strangle_45_21", "state", "s45_state.json"))
 SHEET_ID = env("SB_GSHEET_ID", env("GSHEET_ID_V2"))
 SA_FILE = env("SERVICE_ACCOUNT_FILE", os.path.join(REPO, "service_account.json"))
 if not os.path.isabs(SA_FILE):
@@ -258,7 +259,7 @@ def make_broker():
 
 
 def others_cf(today):
-    """{token: net qty} the MACD HA spread bot holds LIVE (the other CARRYFORWARD bot on NFO)."""
+    """{token: net qty} the MACD HA spread bot and the 45-21 DTE strangle bot hold LIVE (the other CARRYFORWARD bots on NFO)."""
     out = {}
     try:
         with open(MACD_STATE) as f:
@@ -267,6 +268,17 @@ def others_cf(today):
         if pos:
             out[str(pos["short"]["token"])] = out.get(str(pos["short"]["token"]), 0) - int(pos["qty"])
             out[str(pos["hedge"]["token"])] = out.get(str(pos["hedge"]["token"]), 0) + int(pos["qty"])
+    except Exception:
+        pass
+    try:   # the 45-21 DTE strangle bot (strangle_45_21/, from 7 Dec 2026): LIVE short CE + PE, NIFTY monthly
+        with open(S45_STATE) as f:
+            st = json.load(f)
+        pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
+        for n in ("ce", "pe"):
+            leg = (pos or {}).get(n) or {}
+            q = int(leg.get("qty") or 0) - int(leg.get("qty_closed") or 0)
+            if q and leg.get("token") is not None:
+                out[str(leg["token"])] = out.get(str(leg["token"]), 0) - q
     except Exception:
         pass
     return out
