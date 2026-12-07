@@ -63,6 +63,7 @@ SUITES = [
     ("ETF ki Dukan after a VM restart (watchdog, lock)", "etf_dukan/test_restart.py", 120),
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),
     ("SAHI BTST option buying", "sahi_btst/test_sahi_btst.py", 300),
+    ("m.Stock adapter + paper test bot", "mstock_test/test_mstock.py", 120),
 ]
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
 CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
@@ -254,7 +255,8 @@ def sanity(r):
         clean = open(os.path.join(HERE, "cleanup_logs.sh"), encoding="utf-8").read()
         daily = {"run_lock_*.json": "adaptive run locks", "lemonn_*_2*.json": "Lemonn state", "sns_2*.json": "Sunshine & Sunset state",
                  "sns_skip_*.flag": "Sunshine & Sunset skip flags", "macd_v2_2*.json": "MACD v2 P&L export",
-                 "sahi_btst_2*.json": "SAHI BTST P&L export",
+                 "sahi_btst_2*.json": "SAHI BTST P&L export", "mstock_paper_2*.json": "m.Stock test bot state",
+                 "ms_master_*.json": "m.Stock scrip master copies", "mstock_session_*.json": "m.Stock day tokens",
                  "ao_master_*.json": "scrip master copies", "test_report_*.txt": "test reports", "closes_*.json": "ETF price cache"}
         uncovered = [what for pat, what in daily.items() if pat not in clean]
         if unrotated or uncovered:
@@ -286,7 +288,7 @@ def sanity(r):
             old = [p for p in glob.glob(os.path.join(HERE, pat)) if (now - os.path.getmtime(p)) / 86400 > days + 2]
             if old:
                 bad.append(f"{len(old)} x {pat} older than {days} days")
-        big = [os.path.relpath(p, HERE) for d in ("", "etf_dukan/logs", "hilega_milega/logs", "sunshine_sunset/logs", "macd_ha/logs", "sahi_btst/logs", "dashboard")
+        big = [os.path.relpath(p, HERE) for d in ("", "etf_dukan/logs", "hilega_milega/logs", "sunshine_sunset/logs", "macd_ha/logs", "sahi_btst/logs", "mstock_test/logs", "dashboard")
                for p in glob.glob(os.path.join(HERE, d, "*.log")) if os.path.getsize(p) > 8e6]
         if big:
             warn.append("logs above 8 MB (rotation should cap them at 5 MB): " + ", ".join(big))

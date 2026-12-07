@@ -17,6 +17,9 @@
 #   1m. Crontab lines: SAHI BTST option buying (NIFTY / BANKNIFTY / SENSEX, paper unless the Bot settings workflow says
 #       live): start 09:07 IST Mon-Fri plus a watchdog every 5 min 09:00-15:55 with flock (tag "# SAHI-BTST"); one
 #       process runs the day, a crashed or VM-restarted one resumes from sahi_btst/state (overnight buys included)
+#   1n. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
+#       check 09:20 and test straddle 09:30 + watchdog every 10 min to 15:10 IST Mon-Fri (tag "# MSTOCK-TEST"), only once
+#       the four MSTOCK_* GitHub secrets exist
 #   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
@@ -109,6 +112,37 @@ echo "1l. Live and paper P&L of every bot, kept apart, to the V2 sheet tab 'P&L 
 PT_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 pnl_tracker.py >> ${TARGET_DIR}/pnl_tracker.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PNL-BY-MODE" ; \
   echo "50 15 * * 1-5 ${PT_CMD} # PNL-BY-MODE" ) | crontab -u "${USER_NAME}" -
+
+echo "1n. m.Stock test bot (paper only): credentials from the VM metadata, cron lines (tag # MSTOCK-TEST)..."
+# GitHub secrets MSTOCK_API_KEY / MSTOCK_CLIENT_CODE / MSTOCK_PASSWORD / MSTOCK_TOTP_SECRET reach the VM metadata
+# through the "Deploy to VM" workflow. They go to their own file, readable by the bot user only (not config.env).
+# Until all four exist nothing m.Stock-related is scheduled. The test bot has no order code; it never trades.
+MS_META="http://metadata.google.internal/computeMetadata/v1/instance/attributes"
+ms_meta() { curl -sf -H "Metadata-Flavor: Google" "${MS_META}/$1" 2>/dev/null || true; }
+MS_ENV=/etc/trade-config/mstock.env
+MS_KEY=$(ms_meta mstock-api-key); MS_CLIENT=$(ms_meta mstock-client-code)
+MS_PASS=$(ms_meta mstock-password); MS_TOTP=$(ms_meta mstock-totp-secret)
+if [ -n "${MS_KEY}" ] && [ -n "${MS_CLIENT}" ] && [ -n "${MS_PASS}" ] && [ -n "${MS_TOTP}" ]; then
+    mkdir -p /etc/trade-config
+    umask 077
+    printf 'MSTOCK_API_KEY=%s\nMSTOCK_CLIENT_CODE=%s\nMSTOCK_PASSWORD=%s\nMSTOCK_TOTP_SECRET=%s\n' \
+        "${MS_KEY}" "${MS_CLIENT}" "${MS_PASS}" "${MS_TOTP}" > "${MS_ENV}"
+    umask 022
+    chown "${USER_NAME}" "${MS_ENV}" 2>/dev/null || true
+    chmod 600 "${MS_ENV}"
+    mkdir -p "${TARGET_DIR}/mstock_test/logs" "${TARGET_DIR}/mstock_test/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/mstock_test" 2>/dev/null || true
+    MS_CHECK_CMD="cd ${TARGET_DIR} && /usr/bin/timeout 300 /usr/bin/python3 mstock_test/mstock_check.py --telegram >> ${TARGET_DIR}/mstock_test/logs/check.log 2>&1"
+    MS_BOT_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/mstock_test.lock /usr/bin/python3 mstock_test/mstock_paper_straddle.py >> ${TARGET_DIR}/mstock_test/logs/bot.log 2>&1"
+    ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MSTOCK-TEST" ; \
+      echo "20 9 * * 1-5 ${MS_CHECK_CMD} # MSTOCK-TEST" ; \
+      echo "30 9 * * 1-5 ${MS_BOT_CMD} # MSTOCK-TEST" ; \
+      echo "*/10 10-14 * * 1-5 ${MS_BOT_CMD} # MSTOCK-TEST" ; \
+      echo "0-10/10 15 * * 1-5 ${MS_BOT_CMD} # MSTOCK-TEST" ) | crontab -u "${USER_NAME}" -
+    echo "  m.Stock settings written, test bot scheduled"
+else
+    crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MSTOCK-TEST" | crontab -u "${USER_NAME}" -
+    echo "  m.Stock secrets not set: nothing scheduled"
+fi
 
 echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) taken out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
 # startup.sh no longer writes their lines; this only cleans up a crontab from before 2 Dec 2026. The files stay in the repo.
