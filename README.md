@@ -23,7 +23,7 @@ a Google Sheet and a password-protected dashboard.
 
  cron (IST) ──► 09:00 market_calendar_sync.py     holidays + key event days → sheet tab "Market Calendar"
                09:05 ao_session.py login          ONE AngelOne session, reused by every bot (state/ao_session.json)
-               09:08 ... 15:08 option bots        each: holiday / key-event check → filters → orders → stops → exit
+               09:08 ... 15:20 option bots        each: holiday / key-event check → filters → orders → stops → exit
                10:15 ... 15:15 hourly_pnl.py      one Telegram with every strategy's P&L (paper and live)
                14:45 ETF ki Dukan                 3:00 pm sell, 3:10 pm buys (delivery)
                09:25 / 15:30 Hilega-Milega paper  weekly-signal swing book (AngelOne prices, no orders)
@@ -51,8 +51,8 @@ Key ideas, in one place:
   funds free), every stop / exit, an **hourly P&L** of all open trades (10:15-15:15), and the **15:45 daily summary**.
 * **Crash-safe.** Each bot saves its state after every change and a watchdog cron line restarts it; on restart it
   reconciles with AngelOne's positions and resumes (or squares off orphaned legs).
-* **Exits before AngelOne's 15:10 auto square-off,** 3 minutes apart: Adaptive 15:00, Lemonn v3 15:03, Lemonn v4 15:06,
-  Sunshine & Sunset 15:08.
+* **Afternoon exits (7 Dec 2026), 5 minutes apart:** Adaptive 15:05, Lemonn v3 15:10, Lemonn v4 15:15,
+  Sunshine & Sunset 15:20, all before AngelOne's intraday auto square-off (15:25 assumed, `AO_INTRADAY_SQUAREOFF`).
 
 ## The strategies
 
@@ -86,7 +86,7 @@ so it will differ from the 15-slot backtest.
   with the cost). Live: skipped if free funds are below the margin of the whole hedged position (× 1.05). The hedges
   stay on through rolls; exits buy back the shorts first, then sell the hedges. `ADAPTIVE_HEDGE=0` = old naked
   strangle; `ADAPTIVE_HEDGE_MAX_PREMIUM` (default 5).
-* **When:** every weekday, bot starts 09:35, entry **09:45** (5 min grace), exit **15:00**.
+* **When:** every weekday, bot starts 09:35, entry **09:45** (5 min grace), exit **15:05**.
 * **Filters (no trade):** opening gap > 0.6%; 09:15-09:45 range > 140 pts; weekend, NSE holiday, key event day; late
   start, missing contract or margin shortfall (logged as SKIPPED).
 * **Risk:** hard stop when the total loss reaches 40% of the premium collected. **Backup stop at AngelOne (live):** a
@@ -106,7 +106,7 @@ so it will differ from the 15-slot backtest.
   sell the straddle; otherwise any hedge bought is sold back and there is no trade that day. Exits close the short
   legs first, then the hedges. `AO_V4_HEDGE=0` = old naked straddle; `AO_V4_HEDGE_MAX_PREMIUM` (default 5).
 * **When:** only 0 to 3 NSE trading days before the weekly expiry (with the Tuesday expiry: Thu, Fri, Mon, Tue). Entry
-  10:00-10:05, time exit **15:06**.
+  10:00-10:05, time exit **15:15**.
 * **Filters:** opening gap ≤ 0.5%; 09:15-09:59 range ≤ 140 pts; at least 2 of 4 sideways signs (India VIX ≤ previous
   close +3%, NIFTY future within 0.25% of VWAP, ATM straddle decaying, ADX low); not a holiday or key event day.
 * **Risk:** combined stop when CE + PE is 40% above the entry premium (checked every ~2 s) + backup exchange stop per leg.
@@ -119,7 +119,7 @@ so it will differ from the 15-slot backtest.
 * **What:** NIFTY on Mon/Tue/Fri, SENSEX on Wed/Thu, nearest weekly expiry.
   Morning 09:50-10:00: premium-matched OTM2 short strangle. Afternoon (NIFTY 14:16-14:30, SENSEX 13:35-13:45):
   synthetic-future ATM short straddle.
-* **Exits:** morning 14:15 (NIFTY) / 13:30 (SENSEX); afternoon **15:03**.
+* **Exits:** morning 14:15 (NIFTY) / 13:30 (SENSEX); afternoon **15:10**.
 * **Filters:** whole day skipped if the index opens > 0.5% from the previous close, or on a holiday / key event day;
   morning skipped if the 09:15-09:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX); afternoon skipped if both
   morning legs were stopped or the morning lost ≥ ₹12,000.
@@ -132,7 +132,7 @@ so it will differ from the 15-slot backtest.
 * **What:** Lemonn's hedged ATM straddle, user's "expiry day + day before" version: NIFTY Mon/Tue, SENSEX Wed/Thu, only
   when the weekly expiry is today or the next trading day.
 * **When:** hedges (≤ ₹5 OTM) 09:21 then ATM straddle 09:22, morning exit 10:16 (NIFTY) / 10:30 (SENSEX); afternoon hedges
-  + straddle 14:27 (NIFTY) / 13:35 (SENSEX), exit **15:08**.
+  + straddle 14:27 (NIFTY) / 13:35 (SENSEX), exit **15:20**.
 * **Risk:** 50% stop per short leg (only that leg closes); SENSEX day trailing stop (lock ₹750/lot at ₹2,000/lot profit,
   +₹10 per further ₹20). Hedges are confirmed filled before the straddle is sold.
 * **Skips:** Fridays, holidays, key event days (one Telegram note). Details: `sunshine_sunset/README.md`.
@@ -218,10 +218,10 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | Time | Bot | File | Broker | Mode | Log |
 |---|---|---|---|---|---|
 | 09:05 login, 15:45 logout | One AngelOne session shared by every AngelOne bot | `ao_session.py` | AngelOne | n/a | `ao_session.log` |
-| 09:08 → exit 15:06 + watchdog every 10 min | NIFTY sideways ATM straddle (Lemonn v4) | `lemonn_nifty_sideways_v4_angelone.py` | AngelOne | Paper unless `AO_V4_PAPER_MODE=0` | `lemonn_ao_v4.log` |
-| 09:12 → afternoon exit 15:03 + watchdog every 10 min | NIFTY + SENSEX dual-session strangle (Lemonn v3) | `lemonn_dual_session_v3_angelone.py` | AngelOne | Paper unless `AO_V3_PAPER_MODE=0` | `lemonn_ao_v3.log` |
-| 09:35 start, 09:45 entry → exit 15:00 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
-| 09:00 → exit 15:08, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne | Paper unless `SNS_PAPER_MODE=0` (Bot settings workflow) | `sunshine_sunset/logs/paper.log` |
+| 09:08 → exit 15:15 + watchdog every 10 min | NIFTY sideways ATM straddle (Lemonn v4) | `lemonn_nifty_sideways_v4_angelone.py` | AngelOne | Paper unless `AO_V4_PAPER_MODE=0` | `lemonn_ao_v4.log` |
+| 09:12 → afternoon exit 15:10 + watchdog every 10 min | NIFTY + SENSEX dual-session strangle (Lemonn v3) | `lemonn_dual_session_v3_angelone.py` | AngelOne | Paper unless `AO_V3_PAPER_MODE=0` | `lemonn_ao_v3.log` |
+| 09:35 start, 09:45 entry → exit 15:05 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
+| 09:00 → exit 15:20, Mon-Thu (cron every 5 min, flock) | Sunshine & Sunset: NIFTY Mon/Tue, SENSEX Wed/Thu, expiry day + day before only | `sunshine_sunset/sns_paper.py` | AngelOne | Paper unless `SNS_PAPER_MODE=0` (Bot settings workflow) | `sunshine_sunset/logs/paper.log` |
 | every 5 min 09:15-15:40 (cron, flock); roll 15:15 | MACD Heikin-Ashi monthly NIFTY credit spread, positional (NRML) | `macd_ha/macd_ha_bot.py` | AngelOne | Paper unless `MHA_PAPER_MODE=0` (Bot settings workflow) | `macd_ha/logs/bot.log` |
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
 | 14:45 (sells 15:00, buys 15:10) + watchdog every 5 min 14:50-15:15 | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
@@ -230,11 +230,14 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 15:45 | Daily summary of all bots to Telegram (reads the bots' files only), plus a warning when tomorrow is a holiday or key event day | `daily_summary.py` | none | n/a | `daily_summary.log` |
 | 09:00 daily, logrotate hourly | Disk housekeeping | `cleanup_logs.sh`, `bot_logrotate.conf` | none | n/a | `cleanup.log` |
 
-**Option exits (2 Dec 2026):** AngelOne squares off intraday positions at 15:10, so the option bots exit one after
-another before it: Adaptive Strangle 15:00, Lemonn v3 afternoon 15:03, Lemonn v4 15:06, Sunshine & Sunset 15:08. From
-15:09 the Lemonn bots check AngelOne before buying back, so a leg AngelOne already squared off is booked, not bought again.
-The MACD HA spread is the one positional bot: its orders are CARRYFORWARD (NRML), so the 15:10 square-off does not
-touch them and its 15:15 monthly roll does not clash with the 15:00-15:08 exits.
+**Option exits (7 Dec 2026, replaces the 2 Dec 15:00-15:08 rule):** from 7 Dec NSE F&O trades until 15:45 and
+brokers moved their intraday auto square-off later (AngelOne was 15:10). The option bots exit one after another:
+Adaptive Strangle 15:05, Lemonn v3 afternoon 15:10, Lemonn v4 15:15, Sunshine & Sunset 15:20. AngelOne's square-off time
+is set once in `angelone_broker.py` (`AO_INTRADAY_SQUAREOFF`, default 15:25; put the confirmed time in config.env if it
+differs). The Lemonn bots retry a failed exit until 1 minute before it (15:24), and from then on check AngelOne before
+buying back, so a leg AngelOne already squared off is booked, not bought again. The Adaptive watchdog now also runs at
+15:00 and 15:10. The MACD HA spread is the one positional bot: its orders are CARRYFORWARD (NRML), so the square-off
+does not touch them; its 15:15 monthly roll runs at the same minute as the Lemonn v4 exit (separate orders and strikes).
 
 **Everything on AngelOne (2 Dec 2026):** `startup.sh` no longer schedules the Dhan bots; see [Retired](#retired).
 
