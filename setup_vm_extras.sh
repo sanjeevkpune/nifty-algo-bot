@@ -14,6 +14,9 @@
 #   1i. Crontab line: Adaptive Strangle start at 09:35 IST Mon-Fri (entry 09:45), replacing startup.sh's 09:39 line
 #   1h. Crontab line: MACD Heikin-Ashi monthly credit spread (paper unless the Bot settings workflow says live), every
 #       5 min 09:00-15:55 IST Mon-Fri with flock (tag "# MACD-HA"); each run is one short check, positions are NRML
+#   1m. Crontab lines: SAHI BTST option buying (NIFTY / BANKNIFTY / SENSEX, paper unless the Bot settings workflow says
+#       live): start 09:07 IST Mon-Fri plus a watchdog every 5 min 09:00-15:55 with flock (tag "# SAHI-BTST"); one
+#       process runs the day, a crashed or VM-restarted one resumes from sahi_btst/state (overnight buys included)
 #   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
@@ -64,6 +67,13 @@ mkdir -p "${TARGET_DIR}/macd_ha/logs" "${TARGET_DIR}/macd_ha/state" && chown -R 
 MHA_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/macd_ha.lock /usr/bin/python3 macd_ha/macd_ha_bot.py >> ${TARGET_DIR}/macd_ha/logs/bot.log 2>&1"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MACD-HA" ; \
   echo "*/5 9-15 * * 1-5 ${MHA_CMD} # MACD-HA" ) | crontab -u "${USER_NAME}" -
+
+echo "1m. SAHI BTST option buying cron lines (start 09:07 + watchdog every 5 min 9:00-15:55 IST, Mon-Fri, tag # SAHI-BTST)..."
+mkdir -p "${TARGET_DIR}/sahi_btst/logs" "${TARGET_DIR}/sahi_btst/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/sahi_btst" 2>/dev/null || true
+SB_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/sahi_btst.lock /usr/bin/python3 sahi_btst/sahi_btst_bot.py >> ${TARGET_DIR}/sahi_btst/logs/bot.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# SAHI-BTST" ; \
+  echo "07 9 * * 1-5 ${SB_CMD} # SAHI-BTST" ; \
+  echo "*/5 9-15 * * 1-5 ${SB_CMD} # SAHI-BTST" ) | crontab -u "${USER_NAME}" -
 
 echo "1i. Adaptive Strangle start 09:35 IST Mon-Fri (entry 09:45; tag # ADAPTIVE-START)..."
 # 2 Dec 2026 (user): entry moved from 09:50 to 09:45, so the bot now starts at 09:35 instead of 09:39.

@@ -14,8 +14,8 @@
 #                    paper/live and lots for every bot, KEY=number lines. It wins over the values above and over
 #                    the defaults startup.sh writes into config.env (PAPER_MODE, NUM_LOTS, DHAN_PAPER_MODE, ...,
 #                    SNS_PAPER_MODE, SNS_LOTS for the Sunshine & Sunset bot, AO_V3_* / AO_V4_* for the Lemonn
-#                    bots on AngelOne, MHA_PAPER_MODE / MHA_LOTS for the MACD Heikin-Ashi credit spread bot;
-#                    missing = paper, 5 lots).
+#                    bots on AngelOne, MHA_PAPER_MODE / MHA_LOTS for the MACD Heikin-Ashi credit spread bot,
+#                    SB_PAPER_MODE / SB_LOTS for the SAHI BTST option-buying bot; missing = paper, 5 lots (SAHI: 1 lot)).
 # AngelOne login, Telegram and the Google service account are the ones startup.sh already writes
 # (/etc/trade-config/config.env and <trading-bot>/service_account.json).
 set -u
@@ -38,7 +38,8 @@ if [ -z "${BOT_SETTINGS}" ]; then
     echo "None saved yet: startup.sh defaults stay."
 elif [ -f "${CONF}" ]; then
     for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS SNS_PAPER_MODE SNS_LOTS \
-               AO_V3_PAPER_MODE AO_V3_NUM_LOTS AO_V4_PAPER_MODE AO_V4_NUM_LOTS MHA_PAPER_MODE MHA_LOTS; do
+               AO_V3_PAPER_MODE AO_V3_NUM_LOTS AO_V4_PAPER_MODE AO_V4_NUM_LOTS MHA_PAPER_MODE MHA_LOTS \
+               SB_PAPER_MODE SB_LOTS; do
         VAL=$(setting "${KEY}")
         [ -n "${VAL}" ] || continue
         # Replace the line in place (some bots read config.env themselves and keep the FIRST value).

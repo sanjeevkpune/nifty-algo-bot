@@ -160,6 +160,22 @@
    "5 lots = 325 qty. Margin about ₹3.5-5L.",
    "Filter cut whipsaw flips but also cut profit.",
    "Tradetron backtest ttbt-999475714261130"
+  ],
+  [
+   "sahi_btst",
+   "SAHI BTST momentum option buying (best version)",
+   "YouTube (SAHI podcast, pPwnJt68Y9o)",
+   "VM bot, AngelOne paper, 1 lot per index (sahi_btst/sahi_btst_bot.py, cron 09:07 + watchdog, NRML orders; added 7 Dec 2026)",
+   "NIFTY and SENSEX nearest weekly expiry, BANKNIFTY nearest monthly; on expiry day the next expiry. CE and PE separately: the strike whose premium is closest to ₹62.5 at 9:25, only if ₹50-75 (tie: cheaper).",
+   "Overnight (buy today, sell next morning), NRML",
+   "Every trading day.",
+   "Buy when the premium reaches 1.3x its 9:25 price, only 11:00-15:25. Both sides may trigger the same day; no re-entry.",
+   "Next trading day: from 9:15 sell when the price falls 15% from its high, else at 10:30.",
+   "50% below the buy price, active until the exit (also the next morning; a gap below it sells at market).",
+   "NSE holidays only; key event days are not skipped.",
+   "Backtest at 5 lots (bot runs 1 lot each: NIFTY 65, BANKNIFTY and SENSEX per scrip master). Option buying: premium only, about ₹50k capital per lot per index.",
+   "Backtested on the user's own 1-minute option data (Jan 2020 - Oct 2026; SENSEX from Aug 2023; BANKNIFTY weekly until Nov 2024 then monthly), net of ₹20/order + GST + statutory + 0.5% slippage each side: 3 indices ₹61.6L net, out-of-sample 2025-26 ₹8.2L, worst DD -₹3.6L. 57-61% losing days; a few big winners carry it; edge smaller since 2023.",
+   "SAHI rules doc https://claude.ai/artifact/RwFXJk39C2fiBUYXyB1tK9 + local backtest (SAHI_BTST_Variants.xlsx on D:)"
   ]
  ],
  "strat_bt": [

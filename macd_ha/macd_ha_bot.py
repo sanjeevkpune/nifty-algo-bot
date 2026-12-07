@@ -24,7 +24,8 @@ Strategy (Lemonn video IwuAxmV_ilM, the user's v2 of 30 Nov 2026, same rules as 
 Orders: CARRYFORWARD (NRML), so AngelOne's 3:10 pm intraday square-off never touches them and the 15:15 roll does
 not clash with the other bots' 3:00-3:08 exits. Live: hedge first, confirmed COMPLETE and in AngelOne's position
 book, then the short; exit buys the short back first, then sells the hedge. Every exit order is sized from the
-bot's own quantity (no other bot trades CARRYFORWARD on NFO, and the bot never closes more than it opened).
+bot's own quantity (the SAHI BTST bot's live CARRYFORWARD buys are taken off AngelOne's net, and the bot never
+closes more than it opened).
 Before the hedge, AngelOne's margin for the spread (getMarginApi, CARRYFORWARD) is checked against the funds.
 Paper fills: buy at the best ask, sell at the best bid (LTP if no depth).
 
@@ -413,7 +414,8 @@ def make_broker():
             return str(res).strip() if res else None
 
         def cf_positions(self):
-            """Net CARRYFORWARD quantity per NFO token (only this bot trades CARRYFORWARD there), or None."""
+            """Net CARRYFORWARD quantity per NFO token held by THIS bot, or None. The SAHI BTST bot (sahi_btst/, from
+            7 Dec 2026) also buys CARRYFORWARD NIFTY / BANKNIFTY options: its live holdings are taken off."""
             for i in range(3):
                 res = self._call("position")
                 if isinstance(res, dict) and res.get("status"):
@@ -423,11 +425,26 @@ def make_broker():
                             continue
                         t = str(p.get("symboltoken"))
                         out[t] = out.get(t, 0) + int(float(p.get("netqty") or 0))
+                    for t, q in sahi_live_holdings().items():
+                        if t in out:
+                            out[t] -= q
                     return out
                 time.sleep(1 + i)
             return None
 
     return MhaBroker(log=log, alert=lambda m: tg(f"{TAG}: {m}", loud=True))
+
+
+def sahi_live_holdings():
+    """{token: qty} of the SAHI BTST bot's open LIVE option buys (CARRYFORWARD, same account)."""
+    st = _read_json(os.path.join(REPO, "sahi_btst", "state", "sahi_btst_state.json")) or {}
+    if str(st.get("mode", "PAPER")).upper() != "LIVE":
+        return {}
+    out = {}
+    for p in st.get("positions") or []:
+        if p.get("exch") == FNO:
+            out[str(p["token"])] = out.get(str(p["token"]), 0) + int(p.get("qty") or 0) - int(p.get("qty_sold") or 0)
+    return out
 
 
 def load_candles(broker, today, now):

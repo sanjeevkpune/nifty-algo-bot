@@ -267,6 +267,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
       <button class="tab" data-t="hmp">Hilega-Milega paper</button>
       <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
       <button class="tab" data-t="mha">MACD HA spread</button>
+      <button class="tab" data-t="sb">SAHI BTST</button>
       <button class="tab" data-t="backtests">Backtests</button>
       <button class="tab" data-t="compare">Backtest comparison</button>
     </nav>
@@ -282,7 +283,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="panel"><h3>Holidays and key event days</h3><div class="tw"><table id="ov-cal"></table></div>
       <p class="muted">On an NSE holiday no bot trades. On a key event day (RBI rate decision, Union Budget, election results, US Fed decision) the option bots do not trade and send one Telegram note; ETF ki Dukan and Hilega-Milega carry on. From etf_dukan/nse_holidays.txt and market_events.txt in the repo (also copied to the "Market Calendar" tab of the V2 sheet every morning).</p></div>
     <div class="panel"><h3>All strategies</h3><div class="tw"><table id="ov-table"></table></div>
-      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges; the MACD HA spread is realised plus its open spread, net of charges. Click a card to open its tab, and any column header to sort.</p></div>
+      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges; the MACD HA spread and SAHI BTST are realised plus their open positions, net of charges. Click a card to open its tab, and any column header to sort.</p></div>
   </section>
 
   <section id="etf" hidden>
@@ -352,6 +353,19 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="sns-pct-note"></p><div class="chart" id="sns-pct"></div></div>
     <div class="panel"><h3>Entries, newest first</h3><div class="tw"><table id="sns-trades"></table></div></div>
     <div class="panel"><h3>Days</h3><div class="tw"><table id="sns-daily"></table></div></div>
+  </section>
+
+  <section id="sb" hidden>
+    <div class="banner" id="bn-sb"></div>
+    <div class="grid" id="sb-cards"></div>
+    <details class="pb" id="pb-sb" open></details>
+    <div class="panel"><h3>Realised P&amp;L by day (bars) and total P&amp;L incl. open buys (line)</h3><div class="chart" id="sb-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of capital (about ₹50k per lot per index)</h3><p class="muted pctnote" id="sb-pct-note"></p><div class="chart" id="sb-pct"></div></div>
+    <div class="panel"><h3>Trades, newest first</h3><div class="tw"><table id="sb-trades"></table></div>
+      <p class="muted">Bought when the premium reaches 1.3x its 9:25 price (11:00-15:25), sold the next trading day: 15% off the high from 9:15, else 10:30. Stop loss 50% below the buy price, also overnight.</p></div>
+    <div class="panel"><h3>9:25 picks, newest first</h3><div class="tw"><table id="sb-picks"></table></div>
+      <p class="muted">For each index the CE and PE with a premium closest to ₹62.5, only if it is ₹50-75 (else skipped). WATCH = waiting for the trigger, BOUGHT, NO TRIGGER = never reached it by 15:25.</p></div>
+    <div class="panel"><h3>Days</h3><div class="tw"><table id="sb-daily"></table></div></div>
   </section>
 
   <section id="mha" hidden>
@@ -445,6 +459,7 @@ const STRAT = {
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
   sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
   mha: {name: 'MACD Heikin-Ashi credit spread', c: '#e11d48', icon: 'spread'},
+  sb: {name: 'SAHI BTST option buying', c: '#84cc16', icon: 'bolt'},
   backtests: {name: 'Backtests', c: '#64748b', icon: 'lab'},
   compare: {name: 'Backtest comparison', c: '#0ea5e9', icon: 'lab'},
   sys: {name: 'Desk', c: '#94a3b8'},
@@ -677,7 +692,7 @@ function playbook(id) {
 const SERIES = {
   etf: (d) => (d.etf.nav || []).map((r) => r.net_worth), v4: (d) => d.v4.days.map((r) => r.cum), v3: (d) => d.v3.days.map((r) => r.cum),
   adaptive: (d) => d.adaptive.days.map((r) => r.cum), hmp: (d) => ((d.hmp || {}).curve || []).map((r) => r.total), sns: (d) => ((d.sns || {}).days || []).map((r) => r.cum),
-  mha: (d) => ((d.mha || {}).days || []).map((r) => r.cum)};
+  mha: (d) => ((d.mha || {}).days || []).map((r) => r.cum), sb: (d) => ((d.sb || {}).days || []).map((r) => r.cum)};
 function overview(d) {
   const S0 = Object.fromEntries(d.strategies.map((s) => [s.id, s]));
   $('ov-cards').replaceChildren(...d.strategies.map((s) => {
@@ -972,6 +987,24 @@ function render() {
       table('mha-bt-years', [Object.fromEntries([['label', 'Net ₹']].concat(bt.years.map((y) => [y.year, y.pnl])))], [['label', '']].concat(bt.years.map((y) => [y.year, y.year, 'r'])));
       $('mha-bt-note').textContent = (p.notes || '') + ' Same numbers as the Backtests tab (id macd_v2).';
     } else { $('mha-bt-cards').replaceChildren(el('p', 'muted', 'The macd_v2 backtest row is not in the Strategy Backtests 5L tab.')); }
+  }
+  if (vis('sb')) {
+    const m = d.sb || {summary: {}, days: [], trades: [], daily: [], picks: []}, ms = m.summary || {};
+    banner('sb', S.sb ? S.sb.mode : 'Paper', ['AngelOne', 'NIFTY · BANKNIFTY · SENSEX', 'NRML (overnight)', 'mode and lots: Bot settings workflow']); playbook('sb');
+    cards('sb-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Realised', ms.realised, 'rs', 1], ['Open buys P&L', ms.open_pnl, 'rs', 1],
+      ['Open buys now', ms.open_now, 'n'], ['Trades closed / winning', (ms.trades ?? 0) + ' / ' + (ms.wins ?? 0)], ['Average net per trade', ms.avg_net, 'rs', 1],
+      ['Exits by reason', ms.exits], ['Picks today', ms.picks_today, 'n'], ['Premium in open buys', ms.capital, 'rs']]);
+    chart('sb-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: 'SAHI BTST P&L', empty: 'No days logged yet. The bot picks strikes at 9:25 and buys from 11:00.'});
+    pctChart(d, 'sb');
+    table('sb-trades', m.trades, [['bought_ist', 'Bought'], ['index', 'Index'], ['side', 'Side'], ['symbol', 'Symbol'], ['expiry', 'Expiry'],
+      ['9_25_price', '9:25', 'p'], ['trigger', 'Trigger', 'p'], ['buy_price', 'Buy', 'p'], ['sl', 'SL', 'p'], ['qty', 'Qty', 'n'], ['status', 'Status'],
+      ['exit_ist', 'Sold'], ['exit_price', 'Sell', 'p'], ['exit_reason', 'Exit reason'], ['next_day_high', 'Next-day high', 'p'], ['last_price', 'Last', 'p'],
+      ['charges', 'Charges ₹', 'r'], ['net_p_l', 'Net P&L ₹', 'r'], ['mode', 'Mode'], ['note', 'Note']], 'No trades yet.');
+    table('sb-picks', m.picks, [['date', 'Date'], ['index', 'Index'], ['side', 'Side'], ['expiry', 'Expiry'], ['strike', 'Strike', 'n'], ['9_25_price', '9:25 price', 'p'],
+      ['trigger', 'Trigger', 'p'], ['status', 'Status'], ['detail', 'Detail'], ['mode', 'Mode']], 'No picks yet.');
+    table('sb-daily', m.daily, [['date', 'Date'], ['picks', 'Picks', 'n'], ['triggered_today', 'Bought', 'n'], ['exited_today', 'Sold', 'n'], ['open_now', 'Open', 'n'],
+      ['realised_today', 'Realised today ₹', 'r'], ['open_p_l', 'Open P&L ₹', 'r'], ['realised_total', 'Realised total ₹', 'r'], ['total_p_l', 'Total ₹', 'r'],
+      ['capital_in_open_buys', 'Premium held ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
   }
   if (vis('backtests')) {
     const bt = d.backtests; banner('backtests', null, ['5 lots · ₹12 lakh']);

@@ -12,6 +12,11 @@
       "sys"
     ],
     [
+      "09:07",
+      "SAHI BTST wakes: yesterday's buys are managed from 9:15",
+      "sb"
+    ],
+    [
       "09:08",
       "Lemonn v4 wakes and starts watching the open",
       "v4"
@@ -42,6 +47,11 @@
       "hmp"
     ],
     [
+      "09:25",
+      "SAHI BTST picks CE/PE nearest ₹62.5 for NIFTY, BANKNIFTY, SENSEX",
+      "sb"
+    ],
+    [
       "09:35",
       "Adaptive strangle wakes",
       "adaptive"
@@ -65,6 +75,16 @@
       "10:16",
       "Sunshine & Sunset morning exit (NIFTY; SENSEX 10:30)",
       "sns"
+    ],
+    [
+      "10:30",
+      "SAHI BTST sells yesterday's buys still open (trail 15% from 9:15 before that)",
+      "sb"
+    ],
+    [
+      "11:00",
+      "SAHI BTST buy window opens (premium at 1.3x its 9:25 price, until 15:25)",
+      "sb"
     ],
     [
       "12:00",
@@ -1022,6 +1042,13 @@
       "entry": "When a 2h candle confirms (checks 9:15-15:25)",
       "exit": "Confirmed opposite signal; monthly roll at 3:15 pm",
       "holding": "Positional, days to weeks"
+    },
+    {
+      "id": "sb",
+      "days": "Mon-Fri, every trading day",
+      "entry": "Pick 9:25; buy at 1.3x, 11:00-15:25",
+      "exit": "Next day: 15% off the high from 9:15, else 10:30; SL 50%",
+      "holding": "Overnight (BTST)"
     }
   ],
   "mha": {
@@ -1142,6 +1169,134 @@
         "title": "Backtest (5 lots, ₹12L)",
         "items": [
           "Oct 2021-Oct 2026: ₹5.99L net, about 9.8% a year, 23 losing months of 61, worst month-end drawdown ₹1.11L (Tradetron, template 999573930)."
+        ]
+      }
+    ]
+  },
+  "sb": {
+    "tagline": "Momentum option buying, bought in the afternoon and sold the next morning (BTST). NIFTY, BANKNIFTY and SENSEX, CE and PE each, from the SAHI podcast idea with the user's best-tested changes.",
+    "style": "Overnight · option buying",
+    "facts": [
+      [
+        "Prices",
+        "AngelOne: paper unless set live in Bot settings"
+      ],
+      [
+        "Size",
+        "1 lot per index (Bot settings workflow)"
+      ],
+      [
+        "Indices",
+        "NIFTY weekly, BANKNIFTY monthly, SENSEX weekly"
+      ],
+      [
+        "Orders",
+        "NRML (CARRYFORWARD), held overnight"
+      ],
+      [
+        "Bot",
+        "sahi_btst/sahi_btst_bot.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Day 1: pick and buy",
+        "steps": [
+          [
+            "09:07",
+            "Bot starts (watchdog every 5 min)"
+          ],
+          [
+            "09:25",
+            "Pick CE and PE nearest ₹62.5 (₹50-75)"
+          ],
+          [
+            "11:00",
+            "Buy window opens: premium at 1.3x its 9:25 price"
+          ],
+          [
+            "15:25",
+            "Last buy; untriggered picks expire"
+          ],
+          [
+            "15:38",
+            "Bot stops; buys held overnight with SL"
+          ]
+        ]
+      },
+      {
+        "label": "Day 2: exit",
+        "steps": [
+          [
+            "09:15",
+            "Track the option's high; SL still on"
+          ],
+          [
+            "any time",
+            "Sell when 15% below the high"
+          ],
+          [
+            "10:30",
+            "Sell whatever is left"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "What it trades",
+        "items": [
+          "NIFTY, BANKNIFTY and SENSEX options, CE and PE separately: up to 6 buys a day.",
+          "Expiry: the nearest one; on its expiry day the next one. BANKNIFTY has only monthly expiries, so the nearest monthly."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Pick at 9:25, buy from 11:00",
+        "items": [
+          "At 9:25 pick the strike whose premium is closest to ₹62.5. It must be ₹50-75, else that side is skipped today. Tie: the cheaper (further OTM) one.",
+          "Buy when the premium reaches 1.3x its 9:25 price, only between 11:00 and 15:25. Both sides may trigger the same day; no re-entry.",
+          "If the VM restarts after 9:25, the 9:25 prices are rebuilt from AngelOne's 1-minute candles."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "50% below the buy price, active until the exit, also the next morning. A gap below it at 9:15 sells at market.",
+          "Live: a resting SL order at AngelOne on the buy day (cancelled, confirmed, before any other exit); the bot also watches the price."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit next trading day",
+        "items": [
+          "From 9:15 the bot tracks the option's high and sells when the price falls 15% from it.",
+          "Otherwise it sells at 10:30. Live: only the bot's own quantity is sold."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "No-trade days",
+        "items": [
+          "NSE holidays only. Key event days are not skipped: the 50% SL and the next-morning exit cap the risk."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing and costs",
+        "items": [
+          "1 lot each; lot sizes are read from AngelOne's scrip master every day (NIFTY 65). Premium about ₹5k-6k per NIFTY buy.",
+          "Capital about ₹50k per lot per index (premium + drawdown). Paper fills at the best bid/ask; P&L after ₹20 per order and taxes."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Backtest (user's 1-minute data, 5 lots, net)",
+        "items": [
+          "2020-2026, 3 indices together: ₹61.6L net, out-of-sample 2025-26 ₹8.2L, worst drawdown −₹3.6L. About 57-61% of days lose: the profit comes from a few big winners.",
+          "1 lot is about one fifth of that, a little less because the ₹20 brokerage per order weighs more: roughly ₹11-12L over the 6 years, worst drawdown about −₹75k."
         ]
       }
     ]
