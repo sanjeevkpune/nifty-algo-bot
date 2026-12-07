@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
 """
-45 -> 21 DTE NIFTY monthly short straddle on AngelOne  --  PAPER by default (no orders); LIVE only when
+45 -> 21 DTE NIFTY monthly short strangle on AngelOne  --  PAPER by default (no orders); LIVE only when
 S45_PAPER_MODE=0, which the "Bot settings (paper/live, lots)" workflow sets when LIVE is typed in its confirm box.
 
-Strategy (Omm, YouTube B94U_N10-R8; base version, as backtested 7 Dec 2026 on the user's 1-min data and on
-Tradetron template 999644754):
+Strategy (Omm, YouTube B94U_N10-R8, made defensive: the user picked this version on 7 Dec 2026 from a variant
+search on the user's 1-min data, 5 lots 2020-2026: Rs 19.74L net, max drawdown -Rs 3.23L, worst trade -Rs 1.75L,
+no losing year; the base ATM straddle made Rs 19.23L with a -Rs 4.99L drawdown):
   * Instrument: NIFTY monthly options (the last expiry of each month in AngelOne's scrip master).
-  * Entry: at 15:15 on the first trading day with 45 calendar days or fewer to a monthly expiry, sell 1 ATM CE +
-    1 ATM PE of that expiry (ATM = strike nearest NIFTY spot, 50-point steps). If that day is missed (VM off, event
-    day, funds short), the entry is taken at 15:15 on a later day while the expiry is still 38 days or more away;
-    after that the cycle is skipped.
+  * Entry: at 15:15 on the first trading day with 45 calendar days or fewer to a monthly expiry, sell 1 CE at the
+    strike nearest spot x 1.03 and 1 PE at the strike nearest spot x 0.97 (50-point steps; S45_WIDTH_PCT=3) of that
+    expiry. The entry credit (CE + PE premium) is recorded. If that day is missed (VM off, event day, funds short),
+    the entry is taken at 15:15 on a later day while the expiry is still 38 days or more away; after that the cycle
+    is skipped.
+  * Stop: once a day at 15:15 (from the day after the entry), if the open loss is 1.5x the entry credit or more
+    (CE + PE now >= 2.5x the credit; S45_SL_X=1.5), both legs are bought back and the bot waits for the next cycle.
   * Exit: buy back both legs at 15:15 on the first trading day with 21 calendar days or fewer to the expiry. If the
     bot was down then, it exits at once on its next run.
-  * No stop loss, no target, no IV-Rank filter (the base version). One straddle at a time, one per monthly cycle.
+  * No profit target, no hedges, no IV-Rank filter. One strangle at a time, one per monthly cycle.
   * Size: S45_LOTS (default 1 lot). Margin about Rs 2.2L per lot (unhedged); AngelOne's own figure is used.
-  * Key event days (market_events.event_on): no NEW straddle that day (it moves to the next day in the 45-38 DTE
-    window). An open straddle is held and its 21-DTE exit still happens on an event day (positional, like MACD HA).
+  * Key event days (market_events.event_on): no NEW strangle that day (it moves to the next day in the 45-38 DTE
+    window). An open strangle is held and its 21-DTE exit still happens on an event day (positional, like MACD HA).
   * NSE holidays: nothing.
 
 Orders: CARRYFORWARD (NRML), so AngelOne's 15:25 intraday square-off never touches them. Marketable LIMIT orders
@@ -24,26 +28,26 @@ re-priced after each confirmed cancel (angelone_broker.trade). Live entry: Angel
 cannot be sold, the first is bought back. Every exit order is sized from the bot's OWN quantity: the other positional
 bots' live CARRYFORWARD holdings (MACD HA spread, SAHI BTST) are taken off AngelOne's net, and the bot never buys back
 more than it sold. A strike that another live bot holds (Adaptive Strangle, MACD HA, SAHI BTST) is not used: the
-nearest free strike 50 or 100 points away is taken instead and the trade note says so.
+nearest free strike 50 or 100 points away (same option type) is taken instead and the trade note says so.
 
-Funds pre-check: on an entry day, from 09:30 the bot asks AngelOne for the margin of the straddle it would sell and
+Funds pre-check: on an entry day, from 09:30 the bot asks AngelOne for the margin of the strangle it would sell and
 compares it with the funds. If they are short (paper too, as a heads-up) Telegram rings, so money can be added before
 15:15. Live: at 15:15 the entry is skipped (tried again the next day in the window) if the funds are still short.
 
-Runs from cron every 5 minutes 09:00-15:55 Mon-Fri (setup_vm_extras.sh, tag # STRADDLE-45-21) with flock
-/tmp/straddle_45_21.lock. Each run is one short check and exits, so the VM's nightly stop and any restart lose
-nothing: the open straddle lives in the state file and is checked against AngelOne's position book every morning.
+Runs from cron every 5 minutes 09:00-15:55 Mon-Fri (setup_vm_extras.sh, tag # STRANGLE-45-21) with flock
+/tmp/strangle_45_21.lock. Each run is one short check and exits, so the VM's nightly stop and any restart lose
+nothing: the open strangle lives in the state file and is checked against AngelOne's position book every morning.
 AngelOne login is the shared session (ao_session.py); this bot never logs in or out by itself.
 
 Output:
-  * straddle_45_21/state/s45_state.json   the open straddle, closed trades, realised P&L by day, the last mark.
+  * strangle_45_21/state/s45_state.json   the open strangle, closed trades, realised P&L by day, the last mark.
   * state/s45_<yyyymmdd>.json              today's legs for the hourly P&L message (repo-level state folder).
-  * Google Sheet GSHEET_ID_V2: S45_Trades (one row per straddle), S45_Daily (one row per day).
+  * Google Sheet GSHEET_ID_V2: S45_Trades (one row per strangle), S45_Daily (one row per day).
   * Telegram: entry (with the margin needed), exit, funds short, skipped entries, event-day note, position mismatch.
 
-Usage:  python3 straddle_45_21/straddle_45_21_bot.py           one check now (what cron runs)
-        python3 straddle_45_21/straddle_45_21_bot.py plan      print the next entry / exit dates (scrip master only)
-        python3 straddle_45_21/straddle_45_21_bot.py status    print the state file
+Usage:  python3 strangle_45_21/strangle_45_21_bot.py           one check now (what cron runs)
+        python3 strangle_45_21/strangle_45_21_bot.py plan      print the next entry / exit dates (scrip master only)
+        python3 strangle_45_21/strangle_45_21_bot.py status    print the state file
 """
 import datetime as dt
 import json
@@ -70,7 +74,7 @@ def _load_env(path):
         pass
 
 
-for _p in ("/etc/trade-config/config.env", os.path.join(HERE, "straddle_45_21.env")):
+for _p in ("/etc/trade-config/config.env", os.path.join(HERE, "strangle_45_21.env")):
     _load_env(_p)
 
 
@@ -83,7 +87,7 @@ ENABLED = env("S45_ENABLED", "1").lower() not in ("0", "false", "no")
 PAPER = env("S45_PAPER_MODE", "1").lower() not in ("0", "false", "no")
 LOTS = int(env("S45_LOTS", "1"))
 MODE = "PAPER" if PAPER else "LIVE"
-TAG = f"📐 45-21 Straddle {MODE}"
+TAG = f"📐 45-21 Strangle {MODE}"
 
 ENTRY_DTE = int(env("S45_ENTRY_DTE", "45"))               # calendar days to the monthly expiry
 ENTRY_MIN_DTE = int(env("S45_ENTRY_MIN_DTE", "38"))       # last chance for a missed entry
@@ -95,6 +99,8 @@ DAY_FROM = env("S45_DAY_FROM", "09:15")
 CATCHUP_FROM = env("S45_CATCHUP_FROM", "09:20")           # a missed exit is done from here
 LAST_RUN = env("S45_LAST_RUN", "15:40")                   # after this the bot does nothing (AngelOne logout 15:45)
 STRIKE_STEP = int(env("S45_STRIKE_STEP", "50"))
+WIDTH_PCT = float(env("S45_WIDTH_PCT", "3"))              # CE at spot x (1 + 3%), PE at spot x (1 - 3%)
+SL_X = float(env("S45_SL_X", "1.5"))                      # close when the open loss >= 1.5 x the entry credit (0 = off)
 MAX_ENTRY_TRIES = int(env("S45_MAX_ENTRY_TRIES", "3"))    # failed live entries per day before waiting for tomorrow
 FUNDS_BUFFER = float(env("S45_FUNDS_BUFFER", "1.05"))     # funds must cover margin x this
 SKIP_EVENT_DAYS = env("S45_SKIP_EVENT_DAYS", env("SKIP_EVENT_DAYS", "1")).lower() not in ("0", "false", "no")
@@ -198,7 +204,7 @@ def exit_day(expiry, opened):
 
 
 def entry_expiry(today, monthlies, traded):
-    """The monthly expiry the straddle should be sold in today (38-45 calendar days away, not traded yet), or None."""
+    """The monthly expiry the strangle should be sold in today (38-45 calendar days away, not traded yet), or None."""
     for e in monthlies:
         dte = (e - today).days
         if ENTRY_MIN_DTE <= dte <= ENTRY_DTE and e.isoformat() not in traded:
@@ -215,8 +221,22 @@ def next_entry(today, monthlies, traded):
     return None, None
 
 
-def atm(spot):
-    return int(round(spot / STRIKE_STEP) * STRIKE_STEP)
+def nearest(x):
+    return int(round(x / STRIKE_STEP) * STRIKE_STEP)
+
+
+def target_strikes(spot):
+    """(CE strike, PE strike): nearest spot x (1 + width) and spot x (1 - width)."""
+    return nearest(spot * (1 + WIDTH_PCT / 100.0)), nearest(spot * (1 - WIDTH_PCT / 100.0))
+
+
+def stop_hit(pos):
+    """True when the open loss (premium only, before charges) is SL_X times the entry credit or more."""
+    if SL_X <= 0:
+        return False
+    credit = (pos["ce"]["entry"] or 0) + (pos["pe"]["entry"] or 0)
+    now_px = (pos["ce"].get("last") or pos["ce"]["entry"] or 0) + (pos["pe"].get("last") or pos["pe"]["entry"] or 0)
+    return credit > 0 and now_px - credit >= SL_X * credit
 
 
 # ------------------------------------------------------------------ money
@@ -234,8 +254,8 @@ def leg_charges(qty, sell_px, buy_px):
     return total
 
 
-def straddle_money(pos):
-    """(gross, charges, net) of the straddle: closed legs at their exit, open legs at their last price."""
+def strangle_money(pos):
+    """(gross, charges, net) of the strangle: closed legs at their exit, open legs at their last price."""
     gross = ch = 0.0
     for leg in (pos["ce"], pos["pe"]):
         q = int(leg.get("qty") or 0)
@@ -249,7 +269,7 @@ def straddle_money(pos):
 
 def open_pnl(state):
     pos = (state or {}).get("position")
-    return round(straddle_money(pos)[2], 2) if pos else 0.0
+    return round(strangle_money(pos)[2], 2) if pos else 0.0
 
 
 # ------------------------------------------------------------------ other bots on the same AngelOne account
@@ -282,11 +302,11 @@ def others_cf():
 
 def busy_tokens(today):
     """Tokens a LIVE position of another bot sits on (MACD HA, SAHI BTST and the Adaptive Strangle, which closes by
-    AngelOne's net per symbol). The straddle never sells one of them."""
+    AngelOne's net per symbol). The strangle never sells one of them."""
     out = {t for t, q in others_cf().items() if q}
     try:
         import angelone_broker as ab
-        out |= set(ab.others_symbols(today, "straddle_45_21", SHARED_STATE))
+        out |= set(ab.others_symbols(today, "strangle_45_21", SHARED_STATE))
     except Exception:
         pass
     return out
@@ -303,7 +323,7 @@ def make_broker():
         def login(self):
             import ao_session
             if ao_session.SHARED:
-                self.smart = ao_session.connect("straddle_45_21", log=self.log, timeout=15)
+                self.smart = ao_session.connect("strangle_45_21", log=self.log, timeout=15)
                 return
             super().login()
 
@@ -326,8 +346,8 @@ def make_broker():
 
 
 # ------------------------------------------------------------------ Google Sheet
-TRADE_HEAD = ["Trade id", "Mode", "Expiry", "Lots", "Qty", "Opened", "DTE at entry", "Spot at entry", "Strike",
-              "CE symbol", "CE sold", "PE symbol", "PE sold", "Credit per unit", "Credit ₹", "Margin ₹",
+TRADE_HEAD = ["Trade id", "Mode", "Expiry", "Lots", "Qty", "Opened", "DTE at entry", "Spot at entry", "Strikes",
+              "CE symbol", "CE sold", "PE symbol", "PE sold", "Credit per unit", "Credit ₹", "Stop at CE+PE", "Margin ₹",
               "Margin source", "Funds at entry ₹", "Status", "Closed", "DTE at exit", "CE bought back",
               "PE bought back", "Exit reason", "Gross P&L ₹", "Charges ₹", "Net P&L ₹", "Days held", "CE last",
               "PE last", "Note"]
@@ -342,7 +362,7 @@ def _clean(vals):
 
 
 def trade_row(p):
-    gross, ch, net = straddle_money(p)
+    gross, ch, net = strangle_money(p)
     closed = p.get("closed_at") is not None
     held, dte_exit = "", ""
     try:
@@ -356,7 +376,8 @@ def trade_row(p):
     credit = (ce["entry"] or 0) + (pe["entry"] or 0)
     return _clean([p["id"], p.get("mode", MODE), p["expiry"], p["lots"], p["qty"], p["opened_at"][:16].replace("T", " "),
                    p.get("dte_entry"), r2(p.get("spot")), p.get("strike"), ce["symbol"], r2(ce["entry"]), pe["symbol"],
-                   r2(pe["entry"]), r2(credit), r2(credit * p["qty"]), r2(p.get("margin")), p.get("margin_src", ""),
+                   r2(pe["entry"]), r2(credit), r2(credit * p["qty"]),
+                   r2((1 + SL_X) * credit) if SL_X > 0 else "", r2(p.get("margin")), p.get("margin_src", ""),
                    r2(p.get("funds")), "CLOSED" if closed else p.get("status", "OPEN"),
                    p["closed_at"][:16].replace("T", " ") if closed else "", dte_exit, r2(ce.get("exit")),
                    r2(pe.get("exit")), p.get("reason", ""), r2(gross), r2(ch), r2(net), held, r2(ce.get("last")),
@@ -427,7 +448,7 @@ def load_state():
         save_json(os.path.join(STATE_DIR, f"s45_state_{old.lower()}.json"), st)
         if old == "LIVE" and st.get("position"):
             p = st["position"]
-            tg(f"🚨 {TAG}: the bot is now PAPER but the LIVE straddle {p['ce']['symbol']} / {p['pe']['symbol']} is "
+            tg(f"🚨 {TAG}: the bot is now PAPER but the LIVE strangle {p['ce']['symbol']} / {p['pe']['symbol']} is "
                "still open at AngelOne. The bot no longer manages it: close it by hand or switch back to live.", loud=True)
         st = _read_json(os.path.join(STATE_DIR, f"s45_state_{MODE.lower()}.json"))
         log(f"mode changed {old} -> {MODE}")
@@ -514,18 +535,22 @@ class Bot:
 
     # ---- strike + margin
     def pick_strike(self, expiry, spot):
-        """(strike, ce, pe, note): ATM, or the nearest strike 50 / 100 away whose CE and PE no other live bot holds."""
+        """(label, ce, pe, note): CE nearest spot x 1.03, PE nearest spot x 0.97; a strike another live bot holds is
+        swapped for the nearest free one 50 / 100 points away (same option type)."""
         busy = busy_tokens(self.today) if not PAPER else set()
-        base = atm(spot)
-        for k in sorted({base + i * STRIKE_STEP for i in (0, -1, 1, -2, 2)}, key=lambda s: (abs(s - spot), s)):
-            ce, pe = self.contract(expiry, k, "CE"), self.contract(expiry, k, "PE")
-            if not (ce and pe):
-                continue
-            if str(ce["token"]) in busy or str(pe["token"]) in busy:
-                continue
-            note = "" if k == base else f"ATM {base} is held by another live bot: used {k}"
-            return k, ce, pe, note
-        return None, None, None, ""
+        out, notes = {}, []
+        for opt, base in zip(("CE", "PE"), target_strikes(spot)):
+            for k in sorted({base + i * STRIKE_STEP for i in (0, -1, 1, -2, 2)}, key=lambda x: (abs(x - base), x)):
+                c = self.contract(expiry, k, opt)
+                if c and str(c["token"]) not in busy:
+                    out[opt] = c
+                    if k != base:
+                        notes.append(f"{opt} {base} is held by another live bot: used {k}")
+                    break
+        if len(out) < 2:
+            return None, None, None, ""
+        label = f"{out['CE']['strike']:.0f} CE / {out['PE']['strike']:.0f} PE"
+        return label, out["CE"], out["PE"], "; ".join(notes)
 
     def margin_for(self, ce, pe, qty):
         v = self.broker.margin([(FNO, ce["token"], qty, "SELL"), (FNO, pe["token"], qty, "SELL")])
@@ -557,19 +582,19 @@ class Bot:
         funds = self.funds()
         short = funds is not None and margin * FUNDS_BUFFER > funds
         self.st["precheck"][key] = {"margin": round(margin, 0), "src": src, "funds": funds, "short": short,
-                                    "strike": k, "time": self.now.isoformat(timespec="seconds")}
+                                    "strikes": k, "time": self.now.isoformat(timespec="seconds")}
         dte = (expiry - self.today).days
         if short:
-            self.say(f"⚠️ {TAG}: FUNDS SHORT for today's 15:15 entry. Straddle {k} {expiry:%d %b} ({LOTS} lot = {qty}) "
+            self.say(f"⚠️ {TAG}: FUNDS SHORT for today's 15:15 entry. Strangle {k} {expiry:%d %b} ({LOTS} lot = {qty}) "
                      f"needs {inr(margin)} margin ({src}); AngelOne funds {inr(funds)}. "
                      + ("Add funds before 15:15 or the entry waits for tomorrow." if not PAPER else
                         "Paper mode: no real order, this is a heads-up for going live."), loud=True)
         else:
-            self.say(f"{TAG}: entry today at 15:15: sell NIFTY {expiry:%d %b} ATM straddle ({dte} days to expiry, "
+            self.say(f"{TAG}: entry today at 15:15: sell NIFTY {expiry:%d %b} strangle {WIDTH_PCT:g}% out ({dte} days to expiry, "
                      f"about {k} now). Margin {inr(margin)} ({src}), funds {inr(funds)}: OK.", loud=False)
 
     # ---- open
-    def open_straddle(self, expiry):
+    def open_strangle(self, expiry):
         today, exp = self.today, expiry.isoformat()
         tries = self.st["entry_tries"].get(today.isoformat(), 0)
         if tries >= MAX_ENTRY_TRIES:
@@ -581,7 +606,7 @@ class Bot:
         k, ce, pe, note = self.pick_strike(exp, spot)
         if not ce:
             self.st["entry_tries"][today.isoformat()] = tries + 1
-            self.say(f"⚠️ {TAG}: no free CE+PE contract near ATM {atm(spot)} for {exp} in AngelOne's scrip master; "
+            self.say(f"⚠️ {TAG}: no free CE+PE contract near {target_strikes(spot)} for {exp} in AngelOne's scrip master; "
                      "trying again next run.")
             return False
         qty = LOTS * (ce.get("lot") or self.lot)
@@ -591,7 +616,7 @@ class Bot:
             if not PAPER:
                 self.st["entry_tries"][today.isoformat()] = MAX_ENTRY_TRIES
                 last = (expiry - today).days <= ENTRY_MIN_DTE
-                self.say(f"⚠️ {TAG}: straddle NOT sold: margin {inr(margin)} ({msrc}) is more than the funds "
+                self.say(f"⚠️ {TAG}: strangle NOT sold: margin {inr(margin)} ({msrc}) is more than the funds "
                          f"{inr(funds)}. " + ("This was the last day for this cycle: it is skipped." if last else
                                               "Trying again tomorrow at 15:15."), loud=True)
                 return False
@@ -599,14 +624,14 @@ class Bot:
         pos = {"id": f"S45-{exp}", "mode": MODE, "status": "OPENING", "expiry": exp, "lots": LOTS, "qty": qty,
                "opened_at": self.now.isoformat(timespec="seconds"), "dte_entry": (expiry - today).days, "spot": spot,
                "strike": k, "margin": round(margin, 0), "margin_src": msrc, "funds": funds, "note": note,
-               "ce": {"symbol": ce["symbol"], "token": str(ce["token"]), "strike": k, "entry": None, "qty": 0},
-               "pe": {"symbol": pe["symbol"], "token": str(pe["token"]), "strike": k, "entry": None, "qty": 0}}
+               "ce": {"symbol": ce["symbol"], "token": str(ce["token"]), "strike": ce["strike"], "entry": None, "qty": 0},
+               "pe": {"symbol": pe["symbol"], "token": str(pe["token"]), "strike": pe["strike"], "entry": None, "qty": 0}}
         self.st["position"] = pos
         self.save()
         return self.complete_entry()
 
     def complete_entry(self):
-        """Sell whatever part of the straddle is not sold yet (also after a crash mid-entry)."""
+        """Sell whatever part of the strangle is not sold yet (also after a crash mid-entry)."""
         pos = self.st["position"]
         q = pos["qty"]
         for name in ("ce", "pe"):
@@ -652,12 +677,14 @@ class Bot:
         out_day = exit_day(exp, self.today)
         pos["exit_on"] = out_day.isoformat()
         self.st["traded"].append(pos["expiry"])
-        self.say(f"{TAG}: STRADDLE SOLD\n"
+        self.say(f"{TAG}: STRANGLE SOLD\n"
                  f"Sell {ce['symbol']} @ {ce['entry']:.2f} + {pe['symbol']} @ {pe['entry']:.2f} ({LOTS} lot = {q})\n"
                  f"Credit {credit:.2f} per unit = {inr(credit * q)} · spot {pos['spot']:,.1f} · expiry {exp:%d %b} "
                  f"({pos['dte_entry']} days)\n"
                  f"Margin needed: Rs {pos['margin']:,.0f} ({pos['margin_src']}) · funds {inr(pos.get('funds'))}\n"
-                 f"Exit: {out_day:%a %d %b} at {TRADE_TIME} (21 days to expiry). No stop loss."
+                 f"Exit: {out_day:%a %d %b} at {TRADE_TIME} (21 days to expiry). Stop: checked daily at {TRADE_TIME}, "
+                 f"closes if the loss reaches {SL_X:g}x the credit ({inr(SL_X * credit * q)}, CE+PE at "
+                 f"{(1 + SL_X) * credit:.2f}). No target."
                  + (f"\nNote: {pos['note']}" if pos.get("note") else ""), loud=not PAPER or bool(note))
         if note:
             self.say(f"🚨 {TAG}: {note}. CHECK ANGELONE.", loud=True)
@@ -666,7 +693,7 @@ class Bot:
         return True
 
     def unwind_entry(self, why):
-        """The straddle could not be completed: buy back what was sold and stay flat (the cycle may retry tomorrow)."""
+        """The strangle could not be completed: buy back what was sold and stay flat (the cycle may retry tomorrow)."""
         pos = self.st["position"]
         left = []
         for name in ("ce", "pe"):
@@ -682,15 +709,16 @@ class Bot:
                 left.append(f"{leg['symbol']} {q - got}")
         self.st["position"] = None
         self.save()
-        self.say(f"❌ {TAG}: straddle NOT opened ({why})."
+        self.say(f"❌ {TAG}: strangle NOT opened ({why})."
                  + (f" Could NOT buy back: {', '.join(left)}. CHECK ANGELONE." if left else
                     " What was sold has been bought back. Trying again tomorrow at 15:15 if still 38+ days to expiry."),
                  loud=True)
 
     # ---- close
-    def close_straddle(self, reason):
+    def close_strangle(self, reason):
         pos = self.st["position"]
         pos["status"] = "CLOSING"
+        pos.setdefault("reason", reason)
         oth = others_cf() if not PAPER else {}
         held = self.broker.cf_positions() if not PAPER else None
         problems = []
@@ -729,15 +757,15 @@ class Bot:
                      loud=True)
             return False
         pos["closed_at"] = self.now.isoformat(timespec="seconds")
-        pos["reason"] = reason
+        pos["reason"] = pos.get("reason") or reason
         pos["status"] = "CLOSED"
-        gross, ch, net = straddle_money(pos)
+        gross, ch, net = strangle_money(pos)
         day = self.st["days"].setdefault(self.today.isoformat(), {"realised": 0.0})
         day["realised"] = round(float(day.get("realised") or 0) + net, 2)
         self.st["closed"].append(pos)
         self.st["position"] = None
         ce, pe = pos["ce"], pos["pe"]
-        self.say(f"{TAG}: STRADDLE CLOSED ({reason})\n"
+        self.say(f"{TAG}: STRANGLE CLOSED ({reason})\n"
                  f"Buy back {ce['symbol']} @ {ce['exit']:.2f} (sold {ce['entry']:.2f}) · {pe['symbol']} @ "
                  f"{pe['exit']:.2f} (sold {pe['entry']:.2f})\n"
                  f"Net P&L {inr(net)} (gross {inr(gross)}, charges {inr(ch)})"
@@ -746,8 +774,8 @@ class Bot:
         if not PAPER:
             try:
                 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
-                live_ledger.record("45-21 DTE straddle", f"NIFTY {pos['strike']} straddle {pos['expiry']}",
-                                   pos["qty"], gross, ch, reason, ref=f"s45-{pos['opened_at']}-{pos['strike']}")
+                live_ledger.record("45-21 DTE strangle", f"NIFTY {pos['strike']} strangle {pos['expiry']}",
+                                   pos["qty"], gross, ch, reason, ref=f"s45-{pos['opened_at']}-{pos['ce']['symbol']}")
             except Exception as e:
                 log(f"live ledger: {e}")
         return True
@@ -772,7 +800,7 @@ class Bot:
             if mine != int(leg.get("qty") or 0):
                 bad.append(f"{leg['symbol']}: bot {leg['qty']} short, AngelOne {mine}")
         if bad:
-            self.say(f"🚨 {TAG}: AngelOne's positions do not match the open straddle ({'; '.join(bad)}). The bot will "
+            self.say(f"🚨 {TAG}: AngelOne's positions do not match the open strangle ({'; '.join(bad)}). The bot will "
                      "still buy back only what is really short at the exit. CHECK ANGELONE.", loud=True)
 
     def mark(self):
@@ -783,7 +811,7 @@ class Bot:
             for n in ("ce", "pe"):
                 if px.get(pos[n]["token"]):
                     pos[n]["last"] = px[pos[n]["token"]]
-        gross, ch, net = straddle_money(pos) if pos else (0.0, 0.0, 0.0)
+        gross, ch, net = strangle_money(pos) if pos else (0.0, 0.0, 0.0)
         self.st["mark"] = {"time": self.now.isoformat(timespec="seconds"), "pnl": round(net, 2), "gross": round(gross, 2),
                            "ltp_ce": pos["ce"].get("last") if pos else None, "ltp_pe": pos["pe"].get("last") if pos else None}
 
@@ -807,16 +835,29 @@ class Bot:
             due = dt.date.fromisoformat(pos.get("exit_on") or exit_day(exp, dt.date.fromisoformat(pos["opened_at"][:10])).isoformat())
             dte = (exp - today).days
             if pos.get("status") == "CLOSING" and now >= at(today, CATCHUP_FROM):
-                if self.close_straddle(pos.get("reason") or f"EXIT {dte} DTE (retry)"):
+                if self.close_strangle(pos.get("reason") or f"EXIT {dte} DTE (retry)"):
                     actions.append("exit")
             elif today == due and trade_time:
-                if self.close_straddle(f"EXIT {dte} DTE at {TRADE_TIME}"):
+                if self.close_strangle(f"EXIT {dte} DTE at {TRADE_TIME}"):
                     actions.append("exit")
+            elif (trade_time and today < due and today > dt.date.fromisoformat(pos["opened_at"][:10])
+                  and not self.st["notes"].get(f"stop check {today}")):
+                self.mark()
+                self.st["notes"][f"stop check {today}"] = True
+                credit = pos["ce"]["entry"] + pos["pe"]["entry"]
+                now_px = (pos["ce"].get("last") or 0) + (pos["pe"].get("last") or 0)
+                if stop_hit(pos):
+                    if self.close_strangle(f"STOP: CE+PE {now_px:.2f} vs credit {credit:.2f} "
+                                           f"(loss >= {SL_X:g}x credit)"):
+                        actions.append("stop exit")
+                else:
+                    log(f"stop check {TRADE_TIME}: CE+PE {now_px:.2f}, credit {credit:.2f}, stop at "
+                        f"{(1 + SL_X) * credit:.2f}: held")
             elif today > due and now >= at(today, CATCHUP_FROM):
-                if self.close_straddle(f"EXIT {dte} DTE, late: the {due:%d %b} exit was missed"):
+                if self.close_strangle(f"EXIT {dte} DTE, late: the {due:%d %b} exit was missed"):
                     actions.append("late exit")
             elif today == due and self.once(f"exit day {today}"):
-                self.say(f"{TAG}: exit day: the straddle {pos['strike']} {exp:%d %b} is bought back at {TRADE_TIME} "
+                self.say(f"{TAG}: exit day: the strangle {pos['strike']} {exp:%d %b} is bought back at {TRADE_TIME} "
                          f"({dte} days to expiry). Open P&L now {inr(open_pnl(self.st))}.", loud=False)
 
         # 2. entry when flat
@@ -828,7 +869,7 @@ class Bot:
             last_day = (exp - today).days <= ENTRY_MIN_DTE
             if ev:
                 if self.once(f"event {today}"):
-                    self.say(f"📅 {TAG}: {ev}. No new straddle today; the {exp:%d %b} entry moves to the next trading "
+                    self.say(f"📅 {TAG}: {ev}. No new strangle today; the {exp:%d %b} entry moves to the next trading "
                              f"day ({(exp - today).days} days to expiry now, entry allowed down to {ENTRY_MIN_DTE})."
                              + (" Today was the last day: this cycle is SKIPPED." if last_day else ""))
                 actions.append("entry skipped (event day)")
@@ -837,14 +878,14 @@ class Bot:
             elif now >= at(today, PRECHECK_FROM) and not trade_time:
                 self.precheck(exp)
             elif trade_time and now <= at(today, ENTRY_UNTIL):
-                if self.open_straddle(exp):
+                if self.open_strangle(exp):
                     actions.append("entry")
             elif now > at(today, ENTRY_UNTIL) and last_day and self.st["entry_tries"].get(today.isoformat()):
                 self.st["traded"].append(exp.isoformat())
-                self.say(f"⚠️ {TAG}: the {exp:%d %b} straddle could not be sold by its last day; this cycle is skipped.",
+                self.say(f"⚠️ {TAG}: the {exp:%d %b} strangle could not be sold by its last day; this cycle is skipped.",
                          loud=True)
         elif pos and self.events(today) and SKIP_EVENT_DAYS and self.once(f"event {today}"):
-            self.say(f"📅 {TAG}: {self.events(today)}. The open straddle is held (positional); its exit day is unchanged.")
+            self.say(f"📅 {TAG}: {self.events(today)}. The open strangle is held (positional); its exit day is unchanged.")
 
         # 3. mark, files, sheet
         self.mark()
@@ -872,7 +913,7 @@ class Bot:
         real_today = float((st["days"].get(today) or {}).get("realised") or 0)
         real_total = realised_total(st)
         open_p = float(mk.get("pnl") or 0) if pos else 0.0
-        posn = f"NIFTY {pos['strike']} straddle" if pos else "Flat"
+        posn = f"NIFTY {pos['strike']} strangle" if pos else "Flat"
         dte = (dt.date.fromisoformat(pos["expiry"]) - self.today).days if pos else None
         pre = st["precheck"].get(today) or {}
         note = pos.get("note", "") if pos else ""
@@ -898,7 +939,7 @@ class Bot:
                 if leg.get("qty") and leg.get("entry") is not None and leg.get("exit") is None:
                     legs.append({"symbol": leg["symbol"], "token": leg["token"], "qty": leg["qty"], "side": "SELL",
                                  "entry_price": leg["entry"], "ltp": leg.get("last"), "active": True})
-        out = {"bot": "straddle_45_21", "name": "45-21 DTE straddle", "date": self.today.isoformat(), "paper": PAPER,
+        out = {"bot": "strangle_45_21", "name": "45-21 DTE strangle", "date": self.today.isoformat(), "paper": PAPER,
                "mode": MODE, "exch": FNO, "product": PRODUCT, "legs": legs,
                "realized_pnl": round(float((self.st["days"].get(self.today.isoformat()) or {}).get("realised") or 0), 2),
                "unrealized_pnl": open_pnl(self.st) if pos and pos.get("ce", {}).get("entry") is not None else 0.0,

@@ -52,6 +52,11 @@
       "sb"
     ],
     [
+      "09:30",
+      "45-21 strangle: on an entry day, funds pre-check against AngelOne's margin",
+      "s45"
+    ],
+    [
       "09:35",
       "Adaptive strangle wakes",
       "adaptive"
@@ -125,6 +130,11 @@
       "15:15",
       "MACD HA spread: monthly roll when 7 days or less to expiry (NRML, not hit by the intraday square-off)",
       "mha"
+    ],
+    [
+      "15:15",
+      "45-21 strangle: entry (≤45 DTE), daily 1.5x-credit stop check, or exit (≤21 DTE); NRML",
+      "s45"
     ],
     [
       "15:20",
@@ -1049,6 +1059,13 @@
       "entry": "Pick 9:25; buy at 1.3x, 11:00-15:25",
       "exit": "Next day: 15% off the high from 9:15, else 10:30; SL 50%",
       "holding": "Overnight (BTST)"
+    },
+    {
+      "id": "s45",
+      "days": "NIFTY monthly cycle: entry on the first day ≤45 days to expiry",
+      "entry": "3:15 pm: CE spot +3%, PE spot −3%",
+      "exit": "3:15 pm first day ≤21 days left; daily 3:15 pm stop at 1.5x credit",
+      "holding": "Positional, about 3 weeks"
     }
   ],
   "mha": {
@@ -1297,6 +1314,123 @@
         "items": [
           "2020-2026, 3 indices together: ₹61.6L net, out-of-sample 2025-26 ₹8.2L, worst drawdown −₹3.6L. About 57-61% of days lose: the profit comes from a few big winners.",
           "1 lot is about one fifth of that, a little less because the ₹20 brokerage per order weighs more: roughly ₹11-12L over the 6 years, worst drawdown about −₹75k."
+        ]
+      }
+    ]
+  },
+  "s45": {
+    "tagline": "Sell a NIFTY monthly strangle 3% out of the money about 45 days before expiry and buy it back at 21 days, with a 1.5x-credit stop checked once a day. The defensive version of Omm's 45-21 DTE straddle, picked by the user on 7 Dec 2026.",
+    "style": "Positional · short strangle (weeks)",
+    "facts": [
+      [
+        "Prices",
+        "AngelOne: paper unless set live in Bot settings"
+      ],
+      [
+        "Size",
+        "1 lot (65 qty), Bot settings workflow"
+      ],
+      [
+        "Index",
+        "NIFTY monthly expiry"
+      ],
+      [
+        "Margin",
+        "≈ ₹2.2L per lot unhedged (AngelOne's figure is logged at entry)"
+      ],
+      [
+        "Orders",
+        "NRML (CARRYFORWARD), held for about 3 weeks"
+      ],
+      [
+        "Bot",
+        "strangle_45_21/strangle_45_21_bot.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "One monthly cycle",
+        "steps": [
+          [
+            "Entry day 09:30",
+            "Funds pre-check: margin vs AngelOne funds (alert if short)"
+          ],
+          [
+            "Entry day 15:15",
+            "Sell CE at spot +3% and PE at spot −3% (≤45 days to expiry)"
+          ],
+          [
+            "Each day 15:15",
+            "Stop check: loss ≥ 1.5x credit → buy both back"
+          ],
+          [
+            "≤21 days 15:15",
+            "Buy both back (normal exit)"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "What it trades",
+        "items": [
+          "NIFTY monthly options (the last expiry of the month). One strangle at a time, one per monthly cycle.",
+          "CE at the strike nearest spot x 1.03, PE nearest spot x 0.97 (50-point steps). If another live bot holds one of those strikes, the nearest free one 50-100 points away is used."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Entry at 3:15 pm",
+        "items": [
+          "First trading day with 45 calendar days or fewer to the monthly expiry. The entry credit (CE + PE premium) is recorded.",
+          "Missed (VM off, event day, funds short)? It is taken at 3:15 pm on a later day while the expiry is still 38+ days away; after that the cycle is skipped."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "Checked once a day at 3:15 pm, from the day after the entry: if the open loss is 1.5x the entry credit or more (CE + PE at 2.5x the credit), both legs are bought back and the bot waits for the next cycle.",
+          "No intraday stop and no hedges (the backtest checked only at 3:15 pm)."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit",
+        "items": [
+          "3:15 pm on the first trading day with 21 calendar days or fewer to the expiry. If the VM was off then, at 9:20 am the next morning.",
+          "Live: only the bot's own quantity is bought back (MACD HA and SAHI BTST live holdings are taken off AngelOne's net)."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "None: the 50% and 75% targets never fired before 21 DTE in the backtest."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "No-trade days",
+        "items": [
+          "NSE holidays. Key event days: no NEW strangle (the entry moves to the next day in the 45-38 DTE window); an open strangle is held and its exit or stop still happens."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing and funds",
+        "items": [
+          "1 lot (S45_LOTS). On an entry day the bot asks AngelOne for the margin from 9:30 and rings Telegram if the funds are short. Live: at 3:15 pm it does not sell if they are still short.",
+          "Paper fills at the best bid/ask; P&L after ₹20 per order, STT, exchange, SEBI, stamp and GST."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Backtest (user's 1-minute data, 5 lots, net)",
+        "items": [
+          "2020-2026, 78 cycles: ₹19.74L net, worst drawdown −₹3.23L, worst trade −₹1.75L, no losing year; the stop fired 3 times. The plain ATM straddle made ₹19.23L with a −₹4.99L drawdown.",
+          "1 lot is about a fifth of that: roughly ₹3.9L over the 6+ years, worst drawdown about −₹65k."
         ]
       }
     ]

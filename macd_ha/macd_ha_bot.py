@@ -24,8 +24,8 @@ Strategy (Lemonn video IwuAxmV_ilM, the user's v2 of 30 Nov 2026, same rules as 
 Orders: CARRYFORWARD (NRML), so AngelOne's 3:10 pm intraday square-off never touches them and the 15:15 roll does
 not clash with the other bots' 3:00-3:08 exits. Live: hedge first, confirmed COMPLETE and in AngelOne's position
 book, then the short; exit buys the short back first, then sells the hedge. Every exit order is sized from the
-bot's own quantity (the SAHI BTST bot's live CARRYFORWARD buys are taken off AngelOne's net, and the bot never
-closes more than it opened).
+bot's own quantity (the SAHI BTST bot's live CARRYFORWARD buys and the 45-21 DTE strangle's live shorts are taken
+off AngelOne's net, and the bot never closes more than it opened).
 Before the hedge, AngelOne's margin for the spread (getMarginApi, CARRYFORWARD) is checked against the funds.
 Paper fills: buy at the best ask, sell at the best bid (LTP if no depth).
 
@@ -425,7 +425,7 @@ def make_broker():
                             continue
                         t = str(p.get("symboltoken"))
                         out[t] = out.get(t, 0) + int(float(p.get("netqty") or 0))
-                    for t, q in sahi_live_holdings().items():
+                    for t, q in list(sahi_live_holdings().items()) + list(s45_live_holdings().items()):
                         if t in out:
                             out[t] -= q
                     return out
@@ -444,6 +444,20 @@ def sahi_live_holdings():
     for p in st.get("positions") or []:
         if p.get("exch") == FNO:
             out[str(p["token"])] = out.get(str(p["token"]), 0) + int(p.get("qty") or 0) - int(p.get("qty_sold") or 0)
+    return out
+
+
+def s45_live_holdings():
+    """{token: signed qty} of the 45-21 DTE strangle bot's open LIVE short legs (CARRYFORWARD, same account, from
+    7 Dec 2026): negative = short. Taken off AngelOne's net like SAHI's buys."""
+    st = _read_json(env("MHA_S45_STATE", os.path.join(REPO, "strangle_45_21", "state", "s45_state.json"))) or {}
+    pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
+    out = {}
+    for n in ("ce", "pe"):
+        leg = (pos or {}).get(n) or {}
+        q = int(leg.get("qty") or 0) - int(leg.get("qty_closed") or 0)
+        if q and leg.get("token") is not None:
+            out[str(leg["token"])] = out.get(str(leg["token"]), 0) - q
     return out
 
 

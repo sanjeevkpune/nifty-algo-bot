@@ -268,6 +268,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
       <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
       <button class="tab" data-t="mha">MACD HA spread</button>
       <button class="tab" data-t="sb">SAHI BTST</button>
+      <button class="tab" data-t="s45">45-21 Strangle</button>
       <button class="tab" data-t="backtests">Backtests</button>
       <button class="tab" data-t="compare">Backtest comparison</button>
     </nav>
@@ -283,7 +284,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="panel"><h3>Holidays and key event days</h3><div class="tw"><table id="ov-cal"></table></div>
       <p class="muted">On an NSE holiday no bot trades. On a key event day (RBI rate decision, Union Budget, election results, US Fed decision) the option bots do not trade and send one Telegram note; ETF ki Dukan and Hilega-Milega carry on. From etf_dukan/nse_holidays.txt and market_events.txt in the repo (also copied to the "Market Calendar" tab of the V2 sheet every morning).</p></div>
     <div class="panel"><h3>All strategies</h3><div class="tw"><table id="ov-table"></table></div>
-      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges; the MACD HA spread and SAHI BTST are realised plus their open positions, net of charges. Click a card to open its tab, and any column header to sort.</p></div>
+      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges; the MACD HA spread, SAHI BTST and the 45-21 strangle are realised plus their open positions, net of charges. Click a card to open its tab, and any column header to sort.</p></div>
   </section>
 
   <section id="etf" hidden>
@@ -366,6 +367,17 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="panel"><h3>9:25 picks, newest first</h3><div class="tw"><table id="sb-picks"></table></div>
       <p class="muted">For each index the CE and PE with a premium closest to ₹62.5, only if it is ₹50-75 (else skipped). WATCH = waiting for the trigger, BOUGHT, NO TRIGGER = never reached it by 15:25.</p></div>
     <div class="panel"><h3>Days</h3><div class="tw"><table id="sb-daily"></table></div></div>
+  </section>
+
+  <section id="s45" hidden>
+    <div class="banner" id="bn-s45"></div>
+    <div class="grid" id="s45-cards"></div>
+    <details class="pb" id="pb-s45" open></details>
+    <div class="panel"><h3>Realised P&amp;L by day (bars) and total P&amp;L incl. the open strangle (line)</h3><div class="chart" id="s45-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="s45-pct-note"></p><div class="chart" id="s45-pct"></div></div>
+    <div class="panel"><h3>Strangles, newest first</h3><div class="tw"><table id="s45-trades"></table></div>
+      <p class="muted">Sold at 3:15 pm on the first day the NIFTY monthly expiry is 45 days or fewer away: CE nearest spot +3%, PE nearest spot −3%. Bought back at 3:15 pm on the first day with 21 days or fewer left, or earlier at a 3:15 pm check when the loss is 1.5x the credit (CE + PE at 2.5x the credit). NRML, no hedges.</p></div>
+    <div class="panel"><h3>Days</h3><div class="tw"><table id="s45-daily"></table></div></div>
   </section>
 
   <section id="mha" hidden>
@@ -460,6 +472,7 @@ const STRAT = {
   sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
   mha: {name: 'MACD Heikin-Ashi credit spread', c: '#e11d48', icon: 'spread'},
   sb: {name: 'SAHI BTST option buying', c: '#84cc16', icon: 'bolt'},
+  s45: {name: '45-21 DTE NIFTY Strangle', c: '#0d9488', icon: 'wave'},
   backtests: {name: 'Backtests', c: '#64748b', icon: 'lab'},
   compare: {name: 'Backtest comparison', c: '#0ea5e9', icon: 'lab'},
   sys: {name: 'Desk', c: '#94a3b8'},
@@ -692,7 +705,8 @@ function playbook(id) {
 const SERIES = {
   etf: (d) => (d.etf.nav || []).map((r) => r.net_worth), v4: (d) => d.v4.days.map((r) => r.cum), v3: (d) => d.v3.days.map((r) => r.cum),
   adaptive: (d) => d.adaptive.days.map((r) => r.cum), hmp: (d) => ((d.hmp || {}).curve || []).map((r) => r.total), sns: (d) => ((d.sns || {}).days || []).map((r) => r.cum),
-  mha: (d) => ((d.mha || {}).days || []).map((r) => r.cum), sb: (d) => ((d.sb || {}).days || []).map((r) => r.cum)};
+  mha: (d) => ((d.mha || {}).days || []).map((r) => r.cum), sb: (d) => ((d.sb || {}).days || []).map((r) => r.cum),
+  s45: (d) => ((d.s45 || {}).days || []).map((r) => r.cum)};
 function overview(d) {
   const S0 = Object.fromEntries(d.strategies.map((s) => [s.id, s]));
   $('ov-cards').replaceChildren(...d.strategies.map((s) => {
@@ -987,6 +1001,24 @@ function render() {
       table('mha-bt-years', [Object.fromEntries([['label', 'Net ₹']].concat(bt.years.map((y) => [y.year, y.pnl])))], [['label', '']].concat(bt.years.map((y) => [y.year, y.year, 'r'])));
       $('mha-bt-note').textContent = (p.notes || '') + ' Same numbers as the Backtests tab (id macd_v2).';
     } else { $('mha-bt-cards').replaceChildren(el('p', 'muted', 'The macd_v2 backtest row is not in the Strategy Backtests 5L tab.')); }
+  }
+  if (vis('s45')) {
+    const m = d.s45 || {summary: {}, days: [], trades: [], daily: []}, ms = m.summary || {};
+    banner('s45', S.s45 ? S.s45.mode : 'Paper', ['AngelOne', 'NIFTY monthly', 'NRML (positional, weeks)', 'mode and lots: Bot settings workflow']); playbook('s45');
+    cards('s45-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Realised', ms.realised, 'rs', 1], ['Open strangle P&L', ms.open_pnl, 'rs', 1],
+      ['Position now', ms.open_now], ['Expiry · days left', ms.expiry ? String(ms.expiry).slice(5) + ' · ' + ms.dte + 'd' : null], ['Next step', ms.next],
+      ['Credit / stop at CE+PE', ms.credit ? ms.credit + ' / ' + (ms.stop_at || '—') : null], ['Closed / winning / stopped', (ms.closed ?? 0) + ' / ' + (ms.wins ?? 0) + ' / ' + (ms.stops ?? 0)],
+      ['Margin', ms.margin, 'rs'], ['AngelOne funds', ms.funds, 'rs']]);
+    chart('s45-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: '45-21 strangle P&L', empty: 'No days logged yet. The bot checks every 5 minutes; it trades only at 3:15 pm.'});
+    pctChart(d, 's45');
+    table('s45-trades', m.trades, [['opened', 'Opened'], ['expiry', 'Expiry'], ['dte_at_entry', 'DTE in', 'n'], ['strikes', 'Strikes'], ['ce_sold', 'CE sold', 'p'],
+      ['pe_sold', 'PE sold', 'p'], ['credit_per_unit', 'Credit / unit', 'p'], ['stop_at_ce_pe', 'Stop at CE+PE', 'p'], ['credit', 'Credit ₹', 'r'], ['margin', 'Margin ₹', 'r'],
+      ['status', 'Status'], ['closed', 'Closed'], ['dte_at_exit', 'DTE out', 'n'], ['ce_bought_back', 'CE back', 'p'], ['pe_bought_back', 'PE back', 'p'],
+      ['exit_reason', 'Exit reason'], ['charges', 'Charges ₹', 'r'], ['net_p_l', 'Net P&L ₹', 'r'], ['days_held', 'Days', 'n'], ['ce_last', 'CE last', 'p'],
+      ['pe_last', 'PE last', 'p'], ['mode', 'Mode'], ['note', 'Note']], 'No strangles yet.');
+    table('s45-daily', m.daily, [['date', 'Date'], ['position', 'Position'], ['expiry', 'Expiry'], ['dte', 'DTE', 'n'], ['spot', 'Spot', 'p'],
+      ['ce_last', 'CE', 'p'], ['pe_last', 'PE', 'p'], ['open_p_l', 'Open P&L ₹', 'r'], ['realised_today', 'Realised today ₹', 'r'], ['realised_total', 'Realised total ₹', 'r'],
+      ['total_p_l', 'Total ₹', 'r'], ['margin', 'Margin ₹', 'r'], ['funds', 'Funds ₹', 'r'], ['lots', 'Lots', 'n'], ['next_step', 'Next step'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
   }
   if (vis('sb')) {
     const m = d.sb || {summary: {}, days: [], trades: [], daily: [], picks: []}, ms = m.summary || {};
