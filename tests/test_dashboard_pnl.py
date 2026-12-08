@@ -4,8 +4,16 @@
 Built from the 3 Dec 2026 sheet rows, the day Lemonn v4, Sunshine & Sunset and MACD HA went live: the old header
 dropped from about Rs 47.7k to Rs 23.6k because the paper profit of bots that went live vanished from it.
 No network, no sheet: build() gets the rows directly; the intraday state-file reader is replaced by a stub.
-Run:  python3 test_dashboard_pnl.py        (exit code 0 = all passed)
+Run:  python3 tests/test_dashboard_pnl.py        (exit code 0 = all passed)
 """
+# Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
+# folder, exactly as when this file sat in the root. run_all_tests.py runs it from there too.
+import os as _os
+import sys as _sys
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _REPO not in _sys.path:
+    _sys.path.insert(0, _REPO)
+_os.chdir(_REPO)
 import datetime as dt
 import os
 import sys
@@ -13,7 +21,7 @@ import sys
 os.environ["DASH_DEMO"] = "0"
 for k in ("GSHEET_ID_V2", "EKD_GSHEET_ID"):
     os.environ[k] = ""                       # never a real sheet
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard"))
+sys.path.insert(0, os.path.join(_REPO, "dashboard"))
 import server  # noqa: E402
 
 DAY = dt.date(2026, 12, 3)
@@ -82,7 +90,7 @@ check("4e SnS live 3 Dec: 5,572.70 / 5,11,008 = 1.09%; paper 2 Dec 0.78%",
       pc("sns", "2026-12-03", "Live").get("pct") == 1.09 and pc("sns", "2026-12-02", "Paper").get("pct") == 0.78)
 check("4f MACD live 3 Dec: 3,593.87 / 1,31,895 = 2.72% (its own LIVE book)", pc("mha", "2026-12-03", "Live").get("pct") == 2.72)
 check("4g HM paper % of Rs 40L capital", pc("hmp", "2026-12-03", "Paper").get("pct") == round(3286 / 4000000 * 100, 2))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _REPO)
 import pnl_tracker  # noqa: E402
 tr = {r[1]: r for r in pnl_tracker.rows_for(d, "2026-12-03")}
 check("5a 'P&L by mode' row: SnS live today 5,572.70 on 5,11,007.76 margin = 1.09%, live/paper totals apart",
@@ -118,6 +126,14 @@ S3 = {s["id"]: s for s in d3["strategies"]}
 check("3a flat SnS with a row for today -> sheet's net 5,572.70, not the state file's gross 5,830.20",
       S3["sns"]["today"] == 5572.7 and S3["sns"]["today_src"] == "sheet" and S3["sns"]["live_pnl"] == 5572.7)
 check("2e header live today = 2,500 + 6,730.20 + 4,000", abs(d["live_today"] - 13230.2) < 0.01, f"{d['live_today']}")
+
+# 4. DASH_ALLOW_IPS (8 Dec 2026 review): empty = everyone may try the password; set = only those addresses
+nets = server.parse_allow("203.0.113.7, 49.36.0.0/16, not-an-ip")
+check("4a allow-list parses IPs and ranges, skips junk", len(nets) == 2)
+check("4b listed IP and range allowed, others refused", server.ip_allowed("203.0.113.7", nets)
+      and server.ip_allowed("49.36.12.9", nets) and not server.ip_allowed("8.8.8.8", nets))
+check("4c empty list = old behaviour (all allowed); localhost always allowed", server.ip_allowed("8.8.8.8", [])
+      and server.ip_allowed("127.0.0.1", nets))
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

@@ -51,7 +51,13 @@ elif [ -f "${CONF}" ]; then
         fi
         echo "  ${KEY}=${VAL}"
     done
-    chmod 644 "${CONF}"
+fi
+# 8 Dec 2026 review: config.env holds the AngelOne PIN and TOTP secret. startup.sh writes it world-readable (644);
+# here it becomes readable by the bot user only (every bot, cron line, the dashboard and the test workflow run as
+# that user; root still reads it). Runs on every boot right after startup.sh writes the file.
+if [ -f "${CONF}" ]; then
+    chown "${USER_NAME}:${USER_NAME}" "${CONF}" 2>/dev/null || true
+    chmod 600 "${CONF}"
 fi
 
 # Optional separate SmartAPI app key for the Lemonn v3/v4 AngelOne bots (GitHub secret LEMONN_AO_API_KEY, pushed

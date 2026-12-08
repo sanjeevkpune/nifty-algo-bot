@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Offline tests for ao_session.py (the one AngelOne session shared by every bot). No network, no login:
-a fake SmartConnect counts logins and can reject a token.  Run:  python3 test_ao_session.py"""
+a fake SmartConnect counts logins and can reject a token.  Run:  python3 tests/test_ao_session.py"""
+# Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
+# folder, exactly as when this file sat in the root. run_all_tests.py runs it from there too.
+import os as _os
+import sys as _sys
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _REPO not in _sys.path:
+    _sys.path.insert(0, _REPO)
+_os.chdir(_REPO)
 import datetime as dt
 import os
 import sys
@@ -55,7 +63,7 @@ class FakeSmart:
 
 
 sys.modules["SmartApi"] = types.SimpleNamespace(SmartConnect=FakeSmart)
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _REPO)
 import ao_session as S  # noqa: E402
 
 S.time.sleep = lambda s: None
