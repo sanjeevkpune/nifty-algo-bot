@@ -842,10 +842,10 @@ class LemonnV4AngelBot:
         if not have:
             ws.append_row(list(header))
             have = list(header)
-        for h in header:
-            if h not in have:
-                ws.update_cell(1, len(have) + 1, h)
-                have.append(h)
+        missing = [h for h in header if h not in have]
+        if missing:
+            ab.add_header_cells(ws, len(have) + 1, missing)
+            have.extend(missing)
         vals = dict(zip(header, row))
         ws.append_row([vals.get(h, "") for h in have], value_input_option="USER_ENTERED")
 

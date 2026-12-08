@@ -167,7 +167,7 @@ RANGES = {  # name: (sheet, range)
     "etf_capital": ("etf", "Capital!A3:B16"),
     "adaptive_log": ("v2", "Sheet1!A1:S3000"),        # S = Margin_Used (from 3 Dec 2026)
     "v3_legs": ("v2", "AO_Dual_v3!A1:N5000"),         # M = Source, N = Margin ₹ (from 3 Dec 2026)        # AngelOne copy (Dhan bots off since 2 Dec 2026)
-    "v4_daily": ("v2", "AO_v4_Daily!A1:W3000"),        # AngelOne copy
+    "v4_daily": ("v2", "AO_v4_Daily!A1:AB3000"),        # AngelOne copy
     "tt_backtests": ("v2", "'Tradetron Backtests'!A1:M100"),
     "tt_v4_monthly": ("v2", "'Tradetron v4 Monthly'!A1:C200"),
     "etf_bt": ("v2", "'ETF Backtest'!A1:E30"),
