@@ -14,7 +14,9 @@ backtested on the user's 1-minute options data (2020-2026, 3 indices, 5 lots net
     Rs 61.6L -> Rs 98.4L, DD -3.6L -> -5.3L. SB_PREMIUM_PCT=0 goes back to the fixed Rs target.) Expiry: the nearest one;
     on its expiry day the next one. BANKNIFTY has only monthly expiries now, so it uses the nearest monthly.
   * Entry: buy when the premium reaches 1.3x its 09:25 price, only between 11:00 and 15:25. Both sides may trigger
-    the same day. One entry per side per day, no re-entry.
+    the same day. One entry per side per day, no re-entry. If the premium is already above the trigger at 11:00 the
+    bot buys at the 11:00 price: the backtest does the same (fill = max(trigger, bar open)); the user checked this on
+    8 Dec 2026 and kept it (those trades made Rs 37.5L of the 98.4L; caps / fresh-cross-only rules all earned less).
   * Stop loss 50% below the buy price, active until the exit (also the next morning; a gap below it sells at
     market at 09:15).
   * Exit on the next trading day: from 09:15 track the option's high; sell when it falls 15% from that high,
@@ -45,6 +47,7 @@ Usage:  python3 sahi_btst/sahi_btst_bot.py           run the day (what cron runs
 """
 import datetime as dt
 import json
+import math
 import os
 import signal
 import sys
@@ -105,6 +108,9 @@ STOP_AT = env("SB_STOP_AT", "15:38")                      # process ends (AngelO
 POLL = float(env("SB_POLL_SECS", "2"))
 SCAN_PCT = {"NIFTY": 6.0, "BANKNIFTY": 8.0, "SENSEX": 6.0}
 EXCHANGE_SL = env("SB_EXCHANGE_SL", "1") not in ("0", "false", "no")
+# limit of the resting SL-limit sell, this % below its trigger. NSE allows at most 20% (Rs 10 when the trigger is
+# <= Rs 50); 20% exactly was refused on 8 Dec 2026 (NIFTY trigger 81, limit 64.80), so stay well inside it.
+SL_LIMIT_PCT = min(float(env("SB_SL_LIMIT_PCT", "10")), 15.0)
 SL_CHECK_SECS = float(env("SB_SL_CHECK_SECS", "15"))      # live: how often the resting SL order's status is read
 EXIT_SETTLE_SECS = int(env("SB_EXIT_SETTLE_SECS", "15"))  # exit day: ignore LTP before 09:15:15 (still yesterday's close)
 DAILY_EVERY = int(env("SB_DAILY_ROW_MIN", "15"))          # minutes between Daily-tab refreshes
@@ -153,6 +159,16 @@ def inr(x):
 
 def tick(px):
     return round(round(max(0.05, px) / 0.05) * 0.05, 2)
+
+
+def sl_limit(trigger):
+    """Limit price for the resting SL-limit SELL: SL_LIMIT_PCT below the trigger, rounded UP to the tick so the gap
+    never exceeds it, and never more than Rs 9.5 below a trigger of Rs 50 or less (NSE: Rs 10 max there)."""
+    gap = trigger * SL_LIMIT_PCT / 100.0
+    if trigger <= 50:
+        gap = min(gap, 9.5)
+    px = math.ceil(round((trigger - gap) / 0.05, 6)) * 0.05
+    return round(max(0.05, min(px, trigger)), 2)
 
 
 def tg(text, loud=None):
@@ -665,7 +681,7 @@ class Bot:
 
     # ---- exchange SL (live, same day only)
     def place_exchange_sl(self, p):
-        limit = tick(p["sl"] * 0.8)
+        limit = sl_limit(p["sl"])
         oid = self.broker.place(p["exch"], p["symbol"], p["token"], "SELL", p["qty"], price=limit,
                                 ordertype="STOPLOSS_LIMIT", variety="STOPLOSS", trigger=p["sl"])
         if oid:
