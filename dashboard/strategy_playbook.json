@@ -48,7 +48,7 @@
     ],
     [
       "09:25",
-      "SAHI BTST picks CE/PE nearest ₹62.5 for NIFTY, BANKNIFTY, SENSEX",
+      "SAHI BTST picks CE/PE nearest 0.36% of spot for NIFTY, BANKNIFTY, SENSEX",
       "sb"
     ],
     [
@@ -1225,7 +1225,7 @@
           ],
           [
             "09:25",
-            "Pick CE and PE nearest ₹62.5 (₹50-75)"
+            "Pick CE and PE nearest 0.36% of spot (±20%)"
           ],
           [
             "11:00",
@@ -1272,7 +1272,7 @@
         "kind": "entry",
         "title": "Pick at 9:25, buy from 11:00",
         "items": [
-          "At 9:25 pick the strike whose premium is closest to ₹62.5. It must be ₹50-75, else that side is skipped today. Tie: the cheaper (further OTM) one.",
+          "At 9:25 pick the strike whose premium is closest to 0.36% of the index spot (about NIFTY ₹94, BANKNIFTY ₹209, SENSEX ₹306). It must be within ±20% of that, else that side is skipped today. Tie: the cheaper (further OTM) one.",
           "Buy when the premium reaches 1.3x its 9:25 price, only between 11:00 and 15:25. Both sides may trigger the same day; no re-entry.",
           "If the VM restarts after 9:25, the 9:25 prices are rebuilt from AngelOne's 1-minute candles."
         ]
@@ -1312,8 +1312,8 @@
         "kind": "note",
         "title": "Backtest (user's 1-minute data, 5 lots, net)",
         "items": [
-          "2020-2026, 3 indices together: ₹61.6L net, out-of-sample 2025-26 ₹8.2L, worst drawdown −₹3.6L. About 57-61% of days lose: the profit comes from a few big winners.",
-          "1 lot is about one fifth of that, a little less because the ₹20 brokerage per order weighs more: roughly ₹11-12L over the 6 years, worst drawdown about −₹75k."
+          "2020-2026, 3 indices together: ₹98.4L net (NIFTY 31.5L, BANKNIFTY 43.8L, SENSEX 23.0L), out-of-sample 2025-26 ₹27.7L, worst drawdown −₹5.3L, no losing year, 23 of 82 months lost. About 57-61% of days lose: the profit comes from a few big winners.",
+          "1 lot is about one fifth of that, a little less because the ₹20 brokerage per order weighs more: roughly ₹18-19L over the 6 years, worst drawdown about −₹1.1L."
         ]
       }
     ]
