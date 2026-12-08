@@ -303,13 +303,17 @@ import tempfile
 class _NotFound(Exception):
     pass
 class FakeWS:
-    def __init__(self, title):
+    def __init__(self, title, cols=26):
         self.title, self.rows = title, []
+        self.col_count = cols                 # like a real tab: no room past its grid (PR #44 grows it first)
+    def add_cols(self, n):
+        self.col_count += n
     def row_values(self, i):
         return self.rows[i - 1] if len(self.rows) >= i else []
     def append_row(self, r):
         self.rows.append(r)
     def update_cell(self, r, c, v):
+        assert c <= self.col_count, "exceeds grid limits"
         while len(self.rows[r - 1]) < c:
             self.rows[r - 1].append("")
         self.rows[r - 1][c - 1] = v
@@ -325,7 +329,7 @@ class FakeSH:
                 return w
         raise _NotFound(title)
     def add_worksheet(self, title, rows, cols):
-        self.tabs.append(FakeWS(title))
+        self.tabs.append(FakeWS(title, int(cols)))
         return self.tabs[-1]
 tmp = tempfile.mkdtemp()
 sa = os.path.join(tmp, "sa.json"); open(sa, "w").write("{}")
@@ -347,6 +351,7 @@ old_hdr = ["Date", "Timestamp", "Strategy_Version", "Session_Status", "Nifty_Spo
            "Initial_CE_Symbol", "Initial_PE_Symbol", "Initial_Combined_Premium", "Final_CE_Symbol", "Final_PE_Symbol",
            "Active_Qty", "Rolled_Status", "Exit_Reason", "Gross_PnL", "Charges", "Net_PnL"]
 sh.tabs[1].rows.append(list(old_hdr))
+sh.tabs[1].col_count = len(old_hdr)     # the old tab is only 18 columns wide: the bot must grow it first
 bot_mod.gspread = types.SimpleNamespace(
     service_account=lambda filename: types.SimpleNamespace(open_by_key=lambda k: sh),
     exceptions=types.SimpleNamespace(WorksheetNotFound=_NotFound))
