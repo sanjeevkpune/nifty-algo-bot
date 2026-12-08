@@ -298,8 +298,9 @@ def t3_v3_live_stop_and_survivor():
     bot = v3.LemonnDualAngelBot(broker=br)
     bot.run()
     st = json.load(open(bot.state_path))
-    m = [l for l in st["legs"] if l["session"] == "MORNING_OTM2"]
-    a = [l for l in st["legs"] if l["session"] == "AFTERNOON_ATM"]
+    # short legs only (each session also has its two hedges since 8 Dec 2026; test_v3_hedges.py covers them)
+    m = [l for l in st["legs"] if l["session"] == "MORNING_OTM2" and not l["is_hedge"]]
+    a = [l for l in st["legs"] if l["session"] == "AFTERNOON_ATM" and not l["is_hedge"]]
     ce = [l for l in m if l["opt_type"] == "CE"][0]
     pe = [l for l in m if l["opt_type"] == "PE"][0]
     check("v3 live: morning CE stopped at the exchange", ce["exit_reason"] == "50%_SL_HIT", ce)
@@ -309,10 +310,11 @@ def t3_v3_live_stop_and_survivor():
     check("v3 live: afternoon traded", len(a) == 2, a)
     check("v3 live: all flat at the end", all(v == 0 for v in fake.net.values()), fake.net)
     row = bot._row(bot.legs[0])
-    check("v3 sheet row: Source + the session's margin in the last two columns (Margin ₹)",
-          len(row) == len(v3.LEG_HEADER) == 14 and row[12] == "AngelOne"
-          and isinstance(row[13], (int, float)) and row[13] > 0
-          and row[13] == bot.info.get(f"{bot.legs[0].session}_margin"), row[-3:])
+    H = v3.LEG_HEADER
+    check("v3 sheet row: Source + the session's margin (Margin ₹)",
+          len(row) == len(H) and row[H.index("Source")] == "AngelOne"
+          and isinstance(row[H.index("Margin ₹")], (int, float)) and row[H.index("Margin ₹")] > 0
+          and row[H.index("Margin ₹")] == bot.info.get(f"{bot.legs[0].session}_margin"), row[-6:])
     check("v3 live: phase done", st["phase"] == "done")
     v3.tg = TG3
 

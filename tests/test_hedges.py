@@ -237,6 +237,10 @@ def a6_roll_keeps_hedge():
 class FakeWS:
     def __init__(self, header):
         self.rows = [list(header)]
+        self.col_count = len(header)          # like a real tab: ab.add_header_cells grows it first
+
+    def add_cols(self, n):
+        self.col_count += n
 
     def row_values(self, i):
         return list(self.rows[i - 1]) if len(self.rows) >= i else []
