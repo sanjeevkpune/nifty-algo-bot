@@ -8,6 +8,7 @@ The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dh
 
   * Mon / Tue / Fri -> NIFTY  (NFO, strike step 50,  ORB limit 140 pts)
     Wed / Thu       -> SENSEX (BFO, strike step 100, ORB limit 450 pts)
+    ... but never on that index's own expiry day (see EXPIRY DAYS SKIPPED): normally NIFTY Mon + Fri, SENSEX Wed.
     Nearest weekly expiry, AO_V3_NUM_LOTS lots (default 5), intraday.
   * EXPIRY DAYS SKIPPED (8 Dec 2026, user): no session on the traded index's own weekly expiry day (NIFTY Tuesday,
     SENSEX Thursday, or the day a holiday moved it to; the real date from the scrip master). Telegram says so.

@@ -67,7 +67,7 @@ promise of future returns.
 |---|---|---|---|---|---|---|---|---|
 | Adaptive Strangle (V4.4) | NIFTY next-week options | Intraday | Bot settings | `adaptive_strangle_v2.py` | ₹3.91L (Oct 23 - Oct 26) | 10.6% | −₹28k | 11 / 37 |
 | Lemonn v4 sideways straddle | NIFTY weekly, 0-3 days to expiry | Intraday | Bot settings | `lemonn_nifty_sideways_v4_angelone.py` | ₹10.99L (Oct 21 - Oct 26) | 18.0% | −₹1.36L | 17 / 61 |
-| Lemonn v3 dual-session | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu (expiry days skipped) | Intraday, 2 sessions | Bot settings | `lemonn_dual_session_v3_angelone.py` | ₹9.04L (Aug 23 - Oct 26) | 23.2% | −₹53k | 6 / 39 |
+| Lemonn v3 dual-session (₹5 hedges, expiry days skipped) | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu, never on the index's expiry day | Intraday, 2 sessions, hedged | Bot settings | `lemonn_dual_session_v3_angelone.py` | ₹1.66L (Aug 23 - Oct 26, user's 1-min data**) | 4.2% | −₹1.49L | 19 / 39 |
 | Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Bot settings | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
 | MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Bot settings | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
 | 45-21 DTE NIFTY Strangle (3% OTM, 1.5x credit stop) | NIFTY monthly, short CE + PE | Positional (~3 weeks) | Bot settings | `strangle_45_21/strangle_45_21_bot.py` | ₹19.7L at 5 lots (Dec 19 - Oct 26, user's 1-min data*) | 23.8% | −₹3.23L MTM | 21 / 83 |
@@ -77,6 +77,11 @@ promise of future returns.
 
 \* SAHI BTST and the 45-21 strangle were backtested on the user's own 1-minute option data (net of ₹20/order + GST + statutory charges and 0.5%
 slippage each side), not on Tradetron. At 1 lot expect about a fifth of it (a bit less, as brokerage weighs more).
+
+\*\* Lemonn v3 as it runs from 9 Dec 2026 (₹5 hedges bought first, expiry days skipped), on the user's own 1-minute option data,
+net of ₹20/order + GST, STT and exchange charges, 0.3% slippage per short-leg side (backtest 8 Dec 2026). Same run, other rules:
+trading expiry days too ₹74.5k (DD −₹1.70L); Sep 2025 - Oct 2026 only (today's Tue/Thu expiries): −₹3k with expiry days,
++₹82k without (DD −₹80k → −₹51k). The older Tradetron mirror (no hedges, expiry days traded, Tradetron fills) showed ₹9.04L.
 
 The ETF and Hilega-Milega numbers come from their own Python backtests (daily closes, delivery charges) and are not
 comparable rupee for rupee with the option strategies. Hilega-Milega's paper book takes every signal at ₹50k per buy,
@@ -123,9 +128,14 @@ so it will differ from the 15-slot backtest.
 
 ### Lemonn v3 dual-session
 
-* **What:** NIFTY on Mon/Tue/Fri, SENSEX on Wed/Thu, nearest weekly expiry.
+* **Rules as they run from 9 Dec 2026:** ₹5 hedges bought first (PR #45), a hedge sold as soon as its own short leg
+  is stopped and no trade on expiry days (PR #50). Paper / live and lots: Bot settings workflow.
+* **What:** NIFTY on Mon/Tue/Fri, SENSEX on Wed/Thu, nearest weekly expiry, but never on that index's own expiry day
+  (so in a normal week NIFTY trades Mon + Fri and SENSEX Wed).
   Morning 09:50-10:00: premium-matched OTM2 short strangle. Afternoon (NIFTY 14:16-14:30, SENSEX 13:35-13:45):
   synthetic-future ATM short straddle. Both sessions are **hedged**.
+* **Backtest (8 Dec 2026, user's 1-min data, 5 lots, all costs):** Aug 2023 - Oct 2026 +₹1.66L, drawdown −₹1.49L,
+  19 / 39 losing months. Expiry days were the loss: since Sep 2025 they made −₹85k (34% winning days).
 * **Hedges first (from 8 Dec 2026, same rule as Lemonn v4 / Adaptive):** in each session the bot buys the OTM CE
   beyond the short CE and the OTM PE beyond the short PE, each the strike nearest the short at **₹5 or less**, confirms
   both are filled in full (live: shown in AngelOne positions as this bot's own share), and only then sells; otherwise
