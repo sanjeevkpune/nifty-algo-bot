@@ -7,14 +7,14 @@ The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (deleted 8 Dec 2026; git h
 (Tradetron "Nifty Sideways-Day ATM Straddle Seller v4", template 999505270):
 
   * NIFTY weekly options (nearest expiry), AO_V4_NUM_LOTS lots (default 5), intraday, one trade a day.
-  * Entry 10:00-10:05, only if ALL of these hold:
+  * Entry 10:20-10:25 (moved from 10:00 on 8 Dec 2026, user), only if ALL of these hold:
       - opening gap vs previous close <= 0.5%
-      - 09:15-09:59 NIFTY range <= 140 points
+      - 09:15-10:19 NIFTY range <= 140 points (opening range = 09:15 up to the entry)
       - 0 to 3 NSE trading days to the weekly expiry
       - at least 2 of these 4 "sideways" signs:
           1. India VIX <= previous close + 3%
           2. NIFTY current-month future within 0.25% of its VWAP (AngelOne FULL quote avgPrice)
-          3. ATM straddle premium at 10:00 below the same strike's premium at 09:20
+          3. ATM straddle premium at 10:20 below the same strike's premium at 09:20
           4. 5-minute ADX(14) of NIFTY below 20
   * HEDGED (3 Dec 2026, user, same as Sunshine & Sunset): first BUY one OTM CE and one OTM PE (the strike
     nearest the ATM whose premium is Rs 5 or less, AO_V4_HEDGE_MAX_PREMIUM), CONFIRM both are filled in full
@@ -107,7 +107,10 @@ VWAP_BAND = 0.0025
 ADX_PERIOD, ADX_MAX = 14, 20.0
 COMBINED_SL = 1.40
 REF_TIME, REF_LAST = (9, 20), (9, 30)
-ENTRY, ENTRY_LAST, EXIT = (10, 0), (10, 5), (15, 15)  # 7 Dec 2026 (user)
+ENTRY, ENTRY_LAST, EXIT = (10, 20), (10, 25), (15, 15)  # entry 10:20 from 8 Dec 2026, exit 15:15 from 7 Dec (user)
+ENTRY_HHMM = f"{ENTRY[0]:02d}:{ENTRY[1]:02d}"
+ENTRY_LAST_HHMM = f"{ENTRY_LAST[0]:02d}:{ENTRY_LAST[1]:02d}"
+ORB_LAST_HHMM = (datetime.datetime(2000, 1, 1, *ENTRY) - datetime.timedelta(minutes=1)).strftime("%H:%M")  # 10:19
 
 HOLIDAY_FILE = os.path.join(HERE, "etf_dukan", "nse_holidays.txt")
 
@@ -372,7 +375,7 @@ class LemonnV4AngelBot:
         ltp = self.broker.ltp(EXCH, [ce["token"], pe["token"]])
         return ltp.get(ce["token"], 0.0), ltp.get(pe["token"], 0.0)
 
-    # ---------------- the 10:00 decision
+    # ---------------- the entry-time (10:20) decision
     def check_gap(self) -> bool:
         o = self.spot_ohlc()
         op, pc = float(o.get("open") or 0), float(o.get("close") or 0)
@@ -397,8 +400,9 @@ class LemonnV4AngelBot:
 
     def evaluate(self) -> bool:
         I, d = self.info, self.today
-        bars = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_MINUTE", at_ist(d, 9, 15), at_ist(d, 10, 0))
-        bars = [b for b in bars if at_ist(d, 9, 15) <= b["t"] <= at_ist(d, 9, 59)]
+        entry_at = at_ist(d, *ENTRY)
+        bars = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_MINUTE", at_ist(d, 9, 15), entry_at)
+        bars = [b for b in bars if at_ist(d, 9, 15) <= b["t"] < entry_at]   # 09:15 up to the last bar before entry
         if bars:
             I["orb_pts"] = round(max(b["h"] for b in bars) - min(b["l"] for b in bars), 2)
         else:
@@ -429,7 +433,7 @@ class LemonnV4AngelBot:
                 s3 = (c + p) < I["straddle_920"]
         # 4. 5-minute ADX(14) of NIFTY, last closed bar
         b5 = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "FIVE_MINUTE", at_ist(d - datetime.timedelta(days=7), 9, 15),
-                                 at_ist(d, 10, 0))
+                                 entry_at)
         b5 = [b for b in b5 if b["t"] + datetime.timedelta(minutes=5) <= now_ist()]
         a = adx([b["h"] for b in b5], [b["l"] for b in b5], [b["c"] for b in b5], ADX_PERIOD) if b5 else None
         I["adx"] = round(a, 2) if a is not None else None
@@ -440,14 +444,14 @@ class LemonnV4AngelBot:
                   "orb": I["orb_pts"] <= MAX_ORB_PTS, "dte": I["dte"] <= MAX_DTE, "score": I["score"] >= MIN_SCORE}
         ok = all(checks.values())
         mk = lambda b: "✅" if b else "❌"
-        tg("🧭 NIFTY v4 10:00 check\n"
+        tg(f"🧭 NIFTY v4 {ENTRY_HHMM} check\n"
            f"{mk(checks['gap'])} Gap {I.get('gap_pct')}% (max {MAX_GAP_PCT}%)\n"
-           f"{mk(checks['orb'])} 09:15-09:59 range {I['orb_pts']} pts (max {MAX_ORB_PTS:.0f})\n"
+           f"{mk(checks['orb'])} 09:15-{ORB_LAST_HHMM} range {I['orb_pts']} pts (max {MAX_ORB_PTS:.0f})\n"
            f"{mk(checks['dte'])} {I['dte']} trading day(s) to expiry {self.expiry} (max {MAX_DTE})\n"
            f"{mk(checks['score'])} Sideways score {I['score']}/4 (need {MIN_SCORE}):\n"
            f"   {mk(s1)} VIX {I.get('vix')} vs prev {I.get('vix_prev')}\n"
            f"   {mk(s2)} Future vs VWAP {I.get('fut_vwap_pct')}%\n"
-           f"   {mk(s3)} Straddle {I.get('straddle_1000')} vs 09:20 {I.get('straddle_920')}\n"
+           f"   {mk(s3)} Straddle {ENTRY_HHMM} {I.get('straddle_1000')} vs 09:20 {I.get('straddle_920')}\n"
            f"   {mk(s4)} ADX(14, 5m) {I.get('adx')}\n"
            f"➡️ {'TRADE' if ok else 'NO TRADE today'}")
         I["decision"] = "TRADE" if ok else "SKIP: " + ", ".join(k for k, v in checks.items() if not v)
@@ -820,6 +824,8 @@ class LemonnV4AngelBot:
     # ---------------- sheet
     TRADES_HEADER = ["Date", "Index", "Session", "Leg", "Side", "Symbol", "Qty", "Entry", "Exit",
                      "Reason", "Leg_PnL", "Paper"]
+    # Column names "Range 09:15-09:59" / "Straddle 10:00" (and state key straddle_1000) kept on purpose for the
+    # existing AO_v4_Daily rows; from 8 Dec 2026 they hold the 09:15-10:19 range and the 10:20 straddle.
     HEADER = ["Date", "Gap %", "Range 09:15-09:59", "Days to expiry", "VIX", "VIX prev", "Fut vs VWAP %",
               "Straddle 09:20", "Straddle 10:00", "ADX 5m", "Score", "Decision", "Strike", "Combined entry",
               "Stop level", "Entry time", "Exit time", "Exit reason", "Day P&L (before charges)", "Lots", "Paper",
@@ -927,8 +933,8 @@ class LemonnV4AngelBot:
                 self.capture_ref_straddle()
             wait_until(at_ist(self.today, *ENTRY))
             if now_ist() > at_ist(self.today, *ENTRY_LAST):
-                self.info["decision"] = "SKIP: started after 10:05"
-                return self.finish("started after the 10:00-10:05 window")
+                self.info["decision"] = f"SKIP: started after {ENTRY_LAST_HHMM}"
+                return self.finish(f"started after the {ENTRY_HHMM}-{ENTRY_LAST_HHMM} window")
             if not self.evaluate():
                 return self.finish("filters not met")
             if not self.deploy():
