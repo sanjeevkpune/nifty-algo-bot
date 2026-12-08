@@ -69,7 +69,7 @@ promise of future returns.
 | Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Paper | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
 | MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Paper | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
 | 45-21 DTE NIFTY Strangle (3% OTM, 1.5x credit stop) | NIFTY monthly, short CE + PE | Positional (~3 weeks) | Paper, 1 lot | `strangle_45_21/strangle_45_21_bot.py` | ₹19.7L at 5 lots (Dec 19 - Oct 26, user's 1-min data*) | 23.8% | −₹3.23L MTM | 21 / 83 |
-| SAHI BTST option buying (best version) | NIFTY + SENSEX weekly, BANKNIFTY monthly, CE and PE | Overnight (BTST) | Paper, 1 lot each | `sahi_btst/sahi_btst_bot.py` | ₹61.6L at 5 lots, 3 indices (Jan 20 - Oct 26, user's 1-min data*) | — | −₹3.6L | 57-61% losing days |
+| SAHI BTST option buying (best version) | NIFTY + SENSEX weekly, BANKNIFTY monthly, CE and PE | Overnight (BTST) | Paper, 1 lot each | `sahi_btst/sahi_btst_bot.py` | ₹98.4L at 5 lots, 3 indices (Jan 20 - Oct 26, user's 1-min data*) | — | −₹5.3L | 57-61% losing days |
 | ETF ki Dukan | 47 ETFs + 30 NIFTY 50 stocks, delivery | Positional | Paper (₹40L plan) | `etf_dukan/etf_dukan_bot.py` | ₹40L → ₹80.9L incl. withdrawals (Jan 21 - Nov 26) | 16.1% | −11.7% | — |
 | Hilega-Milega weekly swing | F&O stocks, delivery | Positional (~3 months) | Alerts + paper (₹40L) | `hilega_milega/hm_alerts.py`, `hm_paper.py` | weekly rule, 15 slots (2016 - 2026) | 14.9% CAGR | −26.7% | — |
 
@@ -170,8 +170,8 @@ so it will differ from the 15-slot backtest.
 ### SAHI BTST option buying (paper)
 
 * **What:** momentum option buying, bought in the afternoon and sold the next morning, on NIFTY, BANKNIFTY and SENSEX,
-  CE and PE separately (1 lot each). At **9:25** the strike with a premium closest to **₹62.5** (must be ₹50-75, tie →
-  cheaper) on the nearest expiry (expiry day → next; BANKNIFTY nearest monthly).
+  CE and PE separately (1 lot each). At **9:25** the strike with a premium closest to **0.36% of spot** (±20%; NIFTY ≈ ₹94,
+  BANKNIFTY ≈ ₹209, SENSEX ≈ ₹306; tie → cheaper) on the nearest expiry (expiry day → next; BANKNIFTY nearest monthly).
 * **Entry:** buy when the premium reaches **1.3x** its 9:25 price, only **11:00-15:25**; both sides may trigger, no re-entry.
 * **Exit:** next trading day from 9:15 sell when the price is **15% below its high**, else at **10:30**. Stop loss **50%**
   below the buy price until the exit (live: also a resting SL order at AngelOne on the buy day). Holidays only; event days

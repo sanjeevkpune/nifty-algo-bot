@@ -3,7 +3,8 @@
 
     python3 sahi_btst/test_sahi_btst.py
 
-Covers: expiry choice (expiry day -> next), the Rs 50-75 band and tie rule, the next-day exit rules, a full paper
+Covers: expiry choice (expiry day -> next), the 0.36%-of-spot premium target with its +-20% band (and the old fixed
+Rs 50-75 band when SB_PREMIUM_PCT=0), the tie rule, the next-day exit rules, a full paper
 day (9:25 picks for NIFTY / BANKNIFTY / SENSEX, 1.3x trigger only from 11:00, same-day SL), the next morning
 (trail 15% off the high, 10:30 time exit, gap below the SL), a VM restart in the morning (high rebuilt from candles,
 an exit missed while down), a late start (9:25 prices from candles), and the LIVE order path (every order
@@ -159,7 +160,24 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(B.choose_expiry(dt.date(2026, 12, 10), e), dt.date(2026, 12, 17))   # expiry day -> next
         self.assertIsNone(B.choose_expiry(dt.date(2026, 12, 24), e))
 
+    def test_pct_of_spot_target(self):
+        self.assertEqual(B.premium_target(26000), (93.6, 74.88, 112.32))
+        self.assertEqual(B.premium_target(85000), (306.0, 244.8, 367.2))
+        # BANKNIFTY 58,000 -> target 208.8, band 167.04-250.56
+        self.assertEqual(B.pick_side({58000: 300.0, 58800: 215.0, 59000: 190.0, 59500: 120.0}, 58000), (58800, 215.0))
+        self.assertIsNone(B.pick_side({58000: 400.0, 59500: 120.0}, 58000))
+        self.assertEqual(B.pick_side({100: 98.6, 150: 88.6}, 26000), (150, 88.6))   # tie 5 away -> cheaper
+        # the old fixed band is back with SB_PREMIUM_PCT=0
+        old = B.PREMIUM_PCT
+        try:
+            B.PREMIUM_PCT = 0
+            self.assertEqual(B.premium_target(26000), (62.5, 50.0, 75.0))
+            self.assertEqual(B.pick_side({100: 70.0, 150: 58.0}, 26000), (150, 58.0))
+        finally:
+            B.PREMIUM_PCT = old
+
     def test_band_and_tie(self):
+        # no spot -> the fixed Rs 62.5 / 50-75 settings
         self.assertEqual(B.pick_side({100: 49.9, 150: 80.0}), None)
         self.assertEqual(B.pick_side({100: 70.0, 150: 58.0, 200: 40}), (150, 58.0))
         self.assertEqual(B.pick_side({100: 65.0, 150: 60.0}), (150, 60.0))      # tie at 2.5 away -> cheaper
@@ -200,7 +218,8 @@ class PaperDayTests(unittest.TestCase):
             for opt in ("CE", "PE"):
                 s = ps[opt]
                 self.assertEqual(s["status"], "WATCH", (idx, opt, s))
-                self.assertTrue(50 <= s["ref"] <= 75)
+                tgt = SPOTS[idx] * 0.0036
+                self.assertTrue(0.8 * tgt <= s["ref"] <= 1.2 * tgt, (idx, opt, s["ref"], tgt))
                 self.assertAlmostEqual(s["trigger"], B.tick(s["ref"] * 1.3))
         self.assertEqual(picks["SENSEX"]["CE"]["expiry"], "2026-12-10")
         self.assertEqual(picks["BANKNIFTY"]["PE"]["expiry"], "2026-12-29")
@@ -300,14 +319,16 @@ class PaperDayTests(unittest.TestCase):
     def test_late_start_uses_925_candle_and_band_skip(self):
         sm = FakeSmart()
         bot = new_bot(sm)
-        # every candle at 9:24 printed 61.0 for the strikes the bot asks about
+        # every candle at 9:24 printed ~0.35% of spot for the strikes the bot asks about
+        c = {idx: round(SPOTS[idx] * 0.0035, 1) for idx in SPOTS}
         for r in master()["options"]:
-            sm.bars[r["token"]] = [(t(D1, "09:24"), 61, 61, 61, 61.0)]
+            v = c[r["name"]]
+            sm.bars[r["token"]] = [(t(D1, "09:24"), v, v, v, v)]
         bot.step(t(D1, "09:40"))
-        for ps in bot.day(D1)["picks"].values():
+        for idx, ps in bot.day(D1)["picks"].items():
             for s in ps.values():
                 self.assertEqual(s["status"], "WATCH")
-                self.assertEqual(s["ref"], 61.0)
+                self.assertEqual(s["ref"], c[idx])
         reset()
         sm = FakeSmart()
         SPOTS["NIFTY"] = 26000.0
@@ -317,7 +338,7 @@ class PaperDayTests(unittest.TestCase):
         bot.step(t(D1, "09:25"))
         s = bot.day(D1)["picks"]["NIFTY"]["PE"]
         self.assertEqual(s["status"], "SKIP")
-        self.assertIn("no premium in 50-75", s["detail"])
+        self.assertIn("no premium in 75-112 (target 94)", s["detail"])
 
     def test_mode_switch_parks_state(self):
         sm = FakeSmart()
