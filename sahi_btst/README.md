@@ -80,7 +80,7 @@ file, and the dashboard's *Indices today* card.
 `SB_PAPER_MODE` (1), `SB_LOTS` (1), `SB_INDEX_SET` (7; set by the Bot settings workflow, see below), `SB_ENABLED` (1), `SB_INDICES` (NIFTY,BANKNIFTY,SENSEX; used only when `SB_INDEX_SET` is not set), `SB_PREMIUM_PCT` (0.36, % of spot),
 `SB_BAND_PCT` (20), `SB_TARGET_PREMIUM` / `SB_PREMIUM_MIN` / `SB_PREMIUM_MAX` (62.5 / 50 / 75, used only when `SB_PREMIUM_PCT=0`), `SB_TRIGGER_X` (1.3), `SB_SL_PCT` (50), `SB_TRAIL_PCT` (15),
 `SB_PICK_AT` (09:25), `SB_ENTRY_FROM` / `SB_ENTRY_UNTIL` (11:00 / 15:25), `SB_EXIT_FROM` / `SB_EXIT_BY` (09:15 / 10:30),
-`SB_STOP_AT` (15:38), `SB_POLL_SECS` (2), `SB_EXCHANGE_SL` (1).
+`SB_STOP_AT` (15:38), `SB_POLL_SECS` (2), `SB_EXCHANGE_SL` (1), `SB_SL_LIMIT_PCT` (10: the SL order's limit is this % below its trigger; NSE allows at most 20%, capped at 15).
 
 ## Commands
 
