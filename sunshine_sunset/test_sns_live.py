@@ -222,5 +222,29 @@ am = st["sessions"]["AM"]
 check(am["status"] == "SKIPPED" and "Adaptive Strangle" in am["note"], "ATM held by the live Strangle -> session skipped")
 check(all(v == 0 for v in sm.pos.values()), "hedges sold back, flat")
 
+# 8 Dec 2026 review: another bot (v3/v4) was just stopped out on the shared strike but has not saved its state yet.
+# AngelOne net minus its (stale) state reads "S&S is flat". S&S must NOT mark its short closed on that read.
+class StubBroker(P.Broker):
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def trade(self, exch, symbol, token, side, qty, attempts=5):
+        self.sent.append((side, qty))
+        return 100.0, qty, ""
+
+
+sb = StubBroker()
+reads = iter([0, 0])                                     # stale: still flat after the re-check
+ok, avg, prob = sb.flatten("NFO", "NIFTYX", "T1", 195, "SELL", own_open=lambda: next(reads), others_hold=lambda: True)
+check(not ok and not sb.sent and "another bot" in prob, "flat read on a shared strike: not marked closed, no order")
+sb = StubBroker()
+reads = iter([0, 195, 0])                                # other bot saved its state during the pause -> close 195
+ok, avg, prob = sb.flatten("NFO", "NIFTYX", "T1", 195, "SELL", own_open=lambda: next(reads), others_hold=lambda: True)
+check(ok and sb.sent == [("BUY", 195)], "after the re-check the own short is bought back")
+sb = StubBroker()
+ok, avg, prob = sb.flatten("NFO", "NIFTYX", "T1", 195, "SELL", own_open=lambda: 0, others_hold=lambda: False)
+check(ok and not sb.sent, "nobody else on the strike: a flat read is trusted as before")
+
 print("\nALL PASSED" if not check.failed else "\nSOME TESTS FAILED")
 sys.exit(1 if check.failed else 0)

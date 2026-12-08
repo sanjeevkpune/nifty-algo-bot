@@ -180,13 +180,18 @@ def load_index_master(today: datetime.date, state_dir: str, log=print) -> Dict:
 
 
 # ------------------------------------------------------------------ other bots on the same account
-def others_expected(today: datetime.date, exch: str, me: str, state_dir: str) -> Dict[str, int]:
+def others_expected(today: datetime.date, exch: str, me: str, state_dir: str,
+                    root: Optional[str] = None) -> Dict[str, int]:
     """Net quantity per token that the OTHER bots on this AngelOne account say they hold right now
-    (live positions only; a paper bot holds nothing at the broker). Sources:
+    (live INTRADAY positions only; a paper bot holds nothing at the broker). Sources:
       state/lemonn_ao_v3_<date>.json, state/lemonn_ao_v4_<date>.json   (these bots, minus `me`)
       run_lock_<date>_live.json                                        (Adaptive Strangle, NFO)
-      sunshine_sunset/state/sns_<yyyymmdd>.json                        (Sunshine & Sunset, when live)
+      sunshine_sunset/state/sns_<yyyymmdd>.json                        (Sunshine & Sunset, when live, unless me="sns")
+    root: folder holding run_lock_*.json and sunshine_sunset/ (default: this repo). The one copy of this logic:
+    Sunshine & Sunset uses it too since 8 Dec 2026 (it had its own copy). The carry-forward bots (MACD, SAHI,
+    45-21) trade NRML, which AngelOne books apart from INTRADAY, so they are not in this sum.
     Unreadable files are skipped (the caller says so on Telegram)."""
+    root = root or HERE
     out: Dict[str, int] = {}
 
     def add(tok, side, qty):
@@ -202,12 +207,12 @@ def others_expected(today: datetime.date, exch: str, me: str, state_dir: str) ->
             if d.get("active"):
                 add(d.get("token"), d.get("side"), d.get("qty") or 0)
     if exch == "NFO":
-        st = _read(os.path.join(HERE, f"run_lock_{today}_live.json"))
+        st = _read(os.path.join(root, f"run_lock_{today}_live.json"))
         if st and not st.get("paper", False):
             for d in st.get("legs") or []:
                 if d.get("active"):
                     add(d.get("token"), d.get("side"), d.get("qty") or 0)
-    st = _read(os.path.join(HERE, "sunshine_sunset", "state", f"sns_{today:%Y%m%d}.json"))
+    st = None if me == "sns" else _read(os.path.join(root, "sunshine_sunset", "state", f"sns_{today:%Y%m%d}.json"))
     if st and str(st.get("mode", "PAPER")).upper() == "LIVE" and st.get("exch") == exch:
         for s in (st.get("sessions") or {}).values():
             for d in (s.get("legs") or {}).values():

@@ -149,7 +149,7 @@ jobs:
                   set -e
                   C=/etc/trade-config/config.env
                   if sudo grep -q '^SB_INDEX_SET=' \$C; then sudo sed -i 's/^SB_INDEX_SET=.*/SB_INDEX_SET=${SB_SET}/' \$C; else echo 'SB_INDEX_SET=${SB_SET}' | sudo tee -a \$C >/dev/null; fi
-                  sudo chmod 644 \$C
+                  sudo chown ${VM_USER}:${VM_USER} \$C && sudo chmod 600 \$C
                   grep '^SB_INDEX_SET=' \$C"; then
               if [ "$HHMM" -lt 0925 ]; then
                 echo "when=SAHI BTST index choice applied on the VM now (${HHMM} IST): used for today's 9:25 picks." >> "$GITHUB_OUTPUT"

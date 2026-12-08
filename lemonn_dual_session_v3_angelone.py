@@ -3,8 +3,8 @@
 lemonn_dual_session_v3_angelone.py  (v1.0)
 NIFTY + SENSEX dual-session options selling bot on AngelOne SmartAPI.
 
-The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dhan, which stays as it
-is). Same rules (Tradetron "Lemonn Dual Session NIFTY+SENSEX Final", template 999489342):
+The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dhan, deleted 8 Dec
+2026; git history has it). Same rules (Tradetron "Lemonn Dual Session NIFTY+SENSEX Final", template 999489342):
 
   * Mon / Tue / Fri -> NIFTY  (NFO, strike step 50,  ORB limit 140 pts)
     Wed / Thu       -> SENSEX (BFO, strike step 100, ORB limit 450 pts)

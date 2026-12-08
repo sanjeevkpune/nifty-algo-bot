@@ -3,7 +3,7 @@
 lemonn_nifty_sideways_v4_angelone.py  (v1.0)
 NIFTY intraday sideways-day ATM short straddle on AngelOne SmartAPI.
 
-The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (which stays as it is). Same rules
+The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (deleted 8 Dec 2026; git history has it). Same rules
 (Tradetron "Nifty Sideways-Day ATM Straddle Seller v4", template 999505270):
 
   * NIFTY weekly options (nearest expiry), AO_V4_NUM_LOTS lots (default 5), intraday, one trade a day.
