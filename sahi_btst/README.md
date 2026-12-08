@@ -19,7 +19,7 @@ going live, or more lots while live, needs `LIVE` typed in the confirm box).
 |---|---|
 | Indices | NIFTY (weekly), BANKNIFTY (monthly only now), SENSEX (weekly). CE and PE separately: up to 6 buys a day |
 | Expiry | the nearest one; on its expiry day the next one |
-| 09:25 pick | per index and side, the strike whose LTP is closest to ₹62.5. It must be ₹50-75, else that side is skipped today. Tie: the cheaper one (further OTM) |
+| 09:25 pick | per index and side, the strike whose LTP is closest to **0.36% of the index spot**, within **±20%** of that target, else that side is skipped today. Today that is about NIFTY ₹94 (₹75-112), BANKNIFTY ₹209 (₹167-250), SENSEX ₹306 (₹245-367). Tie: the cheaper one (further OTM). Changed 8 Dec 2026 from a fixed ₹62.5 (₹50-75), which was far out of the money on BANKNIFTY monthlies and SENSEX |
 | Entry | buy when the premium reaches **1.3x** its 9:25 price, only **11:00-15:25**. Both sides may trigger the same day. One buy per side per day, no re-entry |
 | Stop loss | **50%** below the buy price, active until the exit, including the next morning. A gap below it sells at market at 9:15 |
 | Exit | next trading day: from 09:15 track the option's high; sell when the price is **15% below that high**, else at **10:30** |
@@ -65,10 +65,20 @@ STT on the sell, exchange, SEBI, stamp and GST.
 * `state/sahi_btst_<yyyymmdd>.json` for the hourly P&L message and the dashboard's "today"; the 15:45 daily summary
   and the dashboard tab **SAHI BTST** read the state file and the sheet.
 
+## Choosing the indices
+
+Bot settings workflow → **SAHI BTST: which indices to trade**: All three, any one, any two, or None (no new buys).
+It is stored as `SB_INDEX_SET` = 1 NIFTY + 2 BANKNIFTY + 4 SENSEX (7 = all). The bot reads it again from
+`config.env` just before the 9:25 picks, and the workflow writes that one line on a running VM even during market
+hours, so a change made **before 9:25 counts the same day**; after 9:25 it counts from the next day. Positions
+already open are always exited the next morning, whatever the choice. While live, adding an index needs `LIVE`
+typed in the confirm box. Today's choice shows in the picks message, the `indices` field of the day in the state
+file, and the dashboard's *Indices today* card.
+
 ## Settings (config.env, all optional)
 
-`SB_PAPER_MODE` (1), `SB_LOTS` (1), `SB_ENABLED` (1), `SB_INDICES` (NIFTY,BANKNIFTY,SENSEX), `SB_TARGET_PREMIUM` (62.5),
-`SB_PREMIUM_MIN` / `SB_PREMIUM_MAX` (50 / 75), `SB_TRIGGER_X` (1.3), `SB_SL_PCT` (50), `SB_TRAIL_PCT` (15),
+`SB_PAPER_MODE` (1), `SB_LOTS` (1), `SB_INDEX_SET` (7; set by the Bot settings workflow, see below), `SB_ENABLED` (1), `SB_INDICES` (NIFTY,BANKNIFTY,SENSEX; used only when `SB_INDEX_SET` is not set), `SB_PREMIUM_PCT` (0.36, % of spot),
+`SB_BAND_PCT` (20), `SB_TARGET_PREMIUM` / `SB_PREMIUM_MIN` / `SB_PREMIUM_MAX` (62.5 / 50 / 75, used only when `SB_PREMIUM_PCT=0`), `SB_TRIGGER_X` (1.3), `SB_SL_PCT` (50), `SB_TRAIL_PCT` (15),
 `SB_PICK_AT` (09:25), `SB_ENTRY_FROM` / `SB_ENTRY_UNTIL` (11:00 / 15:25), `SB_EXIT_FROM` / `SB_EXIT_BY` (09:15 / 10:30),
 `SB_STOP_AT` (15:38), `SB_POLL_SECS` (2), `SB_EXCHANGE_SL` (1).
 

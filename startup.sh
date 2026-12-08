@@ -15,7 +15,7 @@ echo "=== Installing Python Dependencies ==="
 # Using --break-system-packages for Ubuntu 24.04 compliance
 sudo pip3 install --break-system-packages \
     requests pandas urllib3 gspread google-auth \
-    pyotp SmartApi-python pandas_market_calendars dhanhq
+    pyotp SmartApi-python pandas_market_calendars
     
 # Fix for fatal: $HOME not set when running as root during GCP boot
 export HOME=/root
@@ -93,10 +93,6 @@ TELEGRAM_CHAT_ID=$(curl -sf -H "$HEADER" "$META_URL/telegram-chat")
 GSHEET_ID_V2=$(curl -sf -H "$HEADER" "$META_URL/gsheet-v2")
 GCP_SA_B64=$(curl -sf -H "$HEADER" "$META_URL/gcp-sa-b64")
 
-# Dhan secrets: only for the retired Dhan bots (not scheduled); kept so they can be tested by hand
-DHAN_CLIENT_ID=$(curl -sf -H "$HEADER" "$META_URL/dhan-client-id")
-DHAN_PIN=$(curl -sf -H "$HEADER" "$META_URL/dhan-pin")
-DHAN_TOTP_SECRET=$(curl -sf -H "$HEADER" "$META_URL/dhan-totp-secret")
 
 # Decode Google Service Account JSON into the trading directory
 if [ -n "$GCP_SA_B64" ]; then
@@ -114,13 +110,6 @@ TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
 TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
 GSHEET_ID_V2=${GSHEET_ID_V2}
 
-
-# Dhan
-DHAN_CLIENT_ID=${DHAN_CLIENT_ID}
-DHAN_PIN=${DHAN_PIN}
-DHAN_TOTP_SECRET=${DHAN_TOTP_SECRET}
-DHAN_NUM_LOTS=5
-DHAN_PAPER_MODE=1
 
 # --- COMPLETE BOT CONFIGURATION VARIABLES ---
 PAPER_MODE=0
@@ -142,7 +131,6 @@ POLL_SECS=1.5
 DATA_FAIL_ALERT_SECS=15
 DATA_FAIL_EXIT_SECS=60
 MIN_REQUIRED_MARGIN=0.0
-MARKET_HOLIDAYS=2026-11-10
 BROKERAGE_PER_ORDER=20.0
 STT_SELL_PCT=0.0015
 EXCHANGE_PCT=0.000355299
@@ -150,7 +138,9 @@ EXIT_BLIND_IF_POSITIONS_UNAVAILABLE=0
 POSITION_READ_TRIES=4
 FLAT_VERIFY_ROUNDS=3
 EOF
-chmod 644 /etc/trade-config/config.env
+# Holds the AngelOne PIN and TOTP secret: readable by the bot user only (8 Dec 2026 review; was 644)
+chown ${USER_NAME}:${USER_NAME} /etc/trade-config/config.env
+chmod 600 /etc/trade-config/config.env
 
 chown -R ${USER_NAME}:${USER_NAME} $TARGET_DIR
 chmod +x /home/kumar_sanjeev_pune/trading-bot/cleanup_logs.sh

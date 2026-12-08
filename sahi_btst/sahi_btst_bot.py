@@ -5,9 +5,13 @@ LIVE only when SB_PAPER_MODE=0, which the "Bot settings (paper/live, lots)" work
 
 Strategy: the "best version" the user picked on 7 Dec 2026 from the SAHI podcast idea (YouTube pPwnJt68Y9o),
 backtested on the user's 1-minute options data (2020-2026, 3 indices, 5 lots net: Rs 61.6L, DD -3.6L):
-  * Indices NIFTY, BANKNIFTY, SENSEX, 1 lot each (SB_LOTS). Every trading day.
-  * 09:25: for each index pick the CE and the PE (separately) whose LTP is closest to Rs 62.5; it must be within
-    Rs 50-75, else that side is skipped today. Tie -> the cheaper one (further OTM). Expiry: the nearest one;
+  * Indices NIFTY, BANKNIFTY, SENSEX, 1 lot each (SB_LOTS). Every trading day. Which indices are traded is set in
+    the "Bot settings" workflow (SB_INDEX_SET); a change made before 9:25 counts the same day.
+  * 09:25: for each index pick the CE and the PE (separately) whose LTP is closest to 0.36% of the index spot
+    (NIFTY 26,000 -> Rs 94, BANKNIFTY 58,000 -> Rs 209, SENSEX 85,000 -> Rs 306); it must be within +-20% of that
+    target, else that side is skipped today. Tie -> the cheaper one (further OTM). (Changed 8 Dec 2026 from a fixed
+    Rs 62.5 / Rs 50-75, which sat far out of the money on BANKNIFTY monthlies and SENSEX; backtest 5 lots net
+    Rs 61.6L -> Rs 98.4L, DD -3.6L -> -5.3L. SB_PREMIUM_PCT=0 goes back to the fixed Rs target.) Expiry: the nearest one;
     on its expiry day the next one. BANKNIFTY has only monthly expiries now, so it uses the nearest monthly.
   * Entry: buy when the premium reaches 1.3x its 09:25 price, only between 11:00 and 15:25. Both sides may trigger
     the same day. One entry per side per day, no re-entry.
@@ -81,7 +85,15 @@ MODE = "PAPER" if PAPER else "LIVE"
 TAG = f"🚀 SAHI BTST {MODE}"
 
 INDICES = [x.strip().upper() for x in env("SB_INDICES", "NIFTY,BANKNIFTY,SENSEX").split(",") if x.strip()]
-TARGET = float(env("SB_TARGET_PREMIUM", "62.5"))
+# Which indices to trade, set from the "Bot settings" workflow as a number (numbers only in the VM metadata):
+# 1 NIFTY + 2 BANKNIFTY + 4 SENSEX, so 7 = all three, 5 = NIFTY + SENSEX, 0 = none (no new buys; open positions
+# are still exited the next morning). Read again from config.env just before the 9:25 picks, so a change made
+# before 9:25 counts the same day. Not set -> SB_INDICES.
+INDEX_BITS = {"NIFTY": 1, "BANKNIFTY": 2, "SENSEX": 4}
+CONFIG_ENV = env("SB_CONFIG_ENV", "/etc/trade-config/config.env")
+PREMIUM_PCT = float(env("SB_PREMIUM_PCT", "0.36"))         # target premium = this % of spot; 0 = fixed Rs below
+BAND_PCT = float(env("SB_BAND_PCT", "20"))                  # allowed +-% around the %-of-spot target
+TARGET = float(env("SB_TARGET_PREMIUM", "62.5"))            # used only when SB_PREMIUM_PCT=0
 BAND_LO, BAND_HI = float(env("SB_PREMIUM_MIN", "50")), float(env("SB_PREMIUM_MAX", "75"))
 TRIGGER_X = float(env("SB_TRIGGER_X", "1.3"))
 SL_PCT = float(env("SB_SL_PCT", "50"))
@@ -179,14 +191,53 @@ def choose_expiry(today, expiries):
     return future[0] if future else None
 
 
-def pick_side(prices):
-    """prices {strike: ltp} for one side -> (strike, ltp) closest to TARGET within [BAND_LO, BAND_HI], tie -> cheaper.
-    None when no strike is in the band."""
+def indices_from_mask(mask):
+    """1 NIFTY + 2 BANKNIFTY + 4 SENSEX -> list in that order; None for a value that isn't 0-7."""
+    try:
+        m = int(str(mask).strip())
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= m <= 7:
+        return None
+    return [k for k, b in INDEX_BITS.items() if m & b]
+
+
+def todays_indices():
+    """The indices for today's picks: SB_INDEX_SET from config.env as it is now (the workflow may have changed it
+    after this process started), else the SB_INDEX_SET this process started with, else SB_INDICES."""
+    val = None
+    try:
+        with open(CONFIG_ENV) as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k.strip() == "SB_INDEX_SET" and val is None:   # first value wins, as in _load_env
+                    val = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    for cand in (val, env("SB_INDEX_SET")):
+        got = indices_from_mask(cand) if cand not in (None, "") else None
+        if got is not None:
+            return got
+    return list(INDICES)
+
+
+def premium_target(spot):
+    """(target, lo, hi) premium for this spot: PREMIUM_PCT % of spot +-BAND_PCT %, or the fixed Rs settings."""
+    if PREMIUM_PCT > 0 and spot:
+        t = spot * PREMIUM_PCT / 100.0
+        return round(t, 2), round(t * (1 - BAND_PCT / 100.0), 2), round(t * (1 + BAND_PCT / 100.0), 2)
+    return TARGET, BAND_LO, BAND_HI
+
+
+def pick_side(prices, spot=None):
+    """prices {strike: ltp} for one side -> (strike, ltp) closest to the target premium for this spot, within its
+    band, tie -> cheaper. None when no strike is in the band."""
+    target, lo, hi = premium_target(spot)
     best = None
     for k, p in prices.items():
-        if not p or not BAND_LO <= p <= BAND_HI:
+        if not p or not lo <= p <= hi:
             continue
-        key = (round(abs(p - TARGET), 4), p)
+        key = (round(abs(p - target), 4), p)
         if best is None or key < best[0]:
             best = (key, k, p)
     return (best[1], best[2]) if best else None
@@ -480,7 +531,12 @@ class Bot:
         d = self.day(today)
         late = now >= at(today, PICK_AT) + dt.timedelta(minutes=2)
         lines = []
-        for idx in INDICES:
+        chosen = todays_indices()
+        d["indices"] = chosen
+        off = [i for i in INDEX_BITS if i not in chosen]
+        if off:
+            lines.append("not traded today (Bot settings): " + ", ".join(off))
+        for idx in chosen:
             picks = d["picks"].setdefault(idx, {})
             if picks.get("CE") and picks.get("PE"):
                 continue
@@ -516,13 +572,14 @@ class Bot:
         exch = FNO[idx]
         px = self.ltps([(exch, r["token"]) for r in cand])
         busy = busy_tokens(today) if not PAPER else set()
+        target, lo, hi = premium_target(spot)
         out = {}
         for opt in ("CE", "PE"):
             side = [r for r in cand if r["opt"] == opt and str(r["token"]) not in busy]
             if late:
                 # the bot started after 9:25: rebuild the 9:25 price from the 1-minute candle that closed at 9:25
-                near = sorted((r for r in side if 20 <= (px.get(str(r["token"])) or 0) <= 250),
-                              key=lambda r: abs(px[str(r["token"])] - TARGET))[:8]
+                near = sorted((r for r in side if 0.3 * target <= (px.get(str(r["token"])) or 0) <= 4 * target),
+                              key=lambda r: abs(px[str(r["token"])] - target))[:8]
                 prices = {}
                 for r in near:
                     c = self.broker.candles(exch, r["token"], "ONE_MINUTE", at(today, PICK_AT) - dt.timedelta(minutes=1),
@@ -532,11 +589,11 @@ class Bot:
                         prices[r["strike"]] = bar[-1]["c"]
             else:
                 prices = {r["strike"]: px.get(str(r["token"])) for r in side}
-            got = pick_side(prices)
+            got = pick_side(prices, spot)
             if not got:
                 inband = sorted(p for p in prices.values() if p)
                 out[opt] = {"status": "SKIP", "expiry": exp.isoformat(),
-                            "detail": f"no premium in {BAND_LO:.0f}-{BAND_HI:.0f} "
+                            "detail": f"no premium in {lo:.0f}-{hi:.0f} (target {target:.0f}) "
                                       f"({len(inband)} strikes priced; spot {spot:,.0f})"}
                 continue
             strike, ref = got
@@ -544,7 +601,7 @@ class Bot:
             out[opt] = {"status": "WATCH", "expiry": exp.isoformat(), "strike": strike, "symbol": r["symbol"],
                         "token": str(r["token"]), "exch": exch, "lot": int(r.get("lot") or 0), "ref": round(ref, 2),
                         "trigger": tick(ref * TRIGGER_X), "spot": round(spot, 2),
-                        "detail": f"spot {spot:,.0f}"}
+                        "detail": f"spot {spot:,.0f}, target {target:.0f} ({lo:.0f}-{hi:.0f})"}
         return out
 
     # ---- entries 11:00-15:25

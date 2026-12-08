@@ -153,14 +153,12 @@ else
     echo "  m.Stock secrets not set: nothing scheduled"
 fi
 
-echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) taken out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
-# startup.sh no longer writes their lines; this only cleans up a crontab from before 2 Dec 2026. The files stay in the repo.
-# To run them again set DHAN_BOTS_ENABLED=1 in config.env and re-run this script.
-if [ "$(grep -E '^DHAN_BOTS_ENABLED=' /etc/trade-config/config.env 2>/dev/null | tail -1 | cut -d= -f2)" != "1" ]; then
-    crontab -u "${USER_NAME}" -l 2>/dev/null \
-        | sed -E '/^[^#].*(lemonn_nifty_sideways_v4_dhan\.py|dhan_improved_with_filters\.py)/s/^/# DHAN-OFF /' \
-        | crontab -u "${USER_NAME}" -
-fi
+echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) kept out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
+# startup.sh no longer writes their lines and their files were deleted on 8 Dec 2026 (git history has them); this only
+# comments out a line left in a crontab from before 2 Dec 2026.
+crontab -u "${USER_NAME}" -l 2>/dev/null \
+    | sed -E '/^[^#].*(lemonn_nifty_sideways_v4_dhan\.py|dhan_improved_with_filters\.py)/s/^/# DHAN-OFF /' \
+    | crontab -u "${USER_NAME}" -
 
 echo "2. journald size limit..."
 mkdir -p /etc/systemd/journald.conf.d

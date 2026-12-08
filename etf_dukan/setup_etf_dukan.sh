@@ -15,7 +15,7 @@
 #                    the defaults startup.sh writes into config.env (PAPER_MODE, NUM_LOTS, DHAN_PAPER_MODE, ...,
 #                    SNS_PAPER_MODE, SNS_LOTS for the Sunshine & Sunset bot, AO_V3_* / AO_V4_* for the Lemonn
 #                    bots on AngelOne, MHA_PAPER_MODE / MHA_LOTS for the MACD Heikin-Ashi credit spread bot,
-#                    SB_PAPER_MODE / SB_LOTS for the SAHI BTST option-buying bot, S45_PAPER_MODE / S45_LOTS for the
+#                    SB_PAPER_MODE / SB_LOTS / SB_INDEX_SET (1 NIFTY + 2 BANKNIFTY + 4 SENSEX) for the SAHI BTST option-buying bot, S45_PAPER_MODE / S45_LOTS for the
 #                    45-21 DTE NIFTY strangle bot; missing = paper, 5 lots (SAHI and the strangle: 1 lot)).
 # AngelOne login, Telegram and the Google service account are the ones startup.sh already writes
 # (/etc/trade-config/config.env and <trading-bot>/service_account.json).
@@ -40,7 +40,7 @@ if [ -z "${BOT_SETTINGS}" ]; then
 elif [ -f "${CONF}" ]; then
     for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS SNS_PAPER_MODE SNS_LOTS \
                AO_V3_PAPER_MODE AO_V3_NUM_LOTS AO_V4_PAPER_MODE AO_V4_NUM_LOTS MHA_PAPER_MODE MHA_LOTS \
-               SB_PAPER_MODE SB_LOTS S45_PAPER_MODE S45_LOTS; do
+               SB_PAPER_MODE SB_LOTS SB_INDEX_SET S45_PAPER_MODE S45_LOTS; do
         VAL=$(setting "${KEY}")
         [ -n "${VAL}" ] || continue
         # Replace the line in place (some bots read config.env themselves and keep the FIRST value).
@@ -51,7 +51,13 @@ elif [ -f "${CONF}" ]; then
         fi
         echo "  ${KEY}=${VAL}"
     done
-    chmod 644 "${CONF}"
+fi
+# 8 Dec 2026 review: config.env holds the AngelOne PIN and TOTP secret. startup.sh writes it world-readable (644);
+# here it becomes readable by the bot user only (every bot, cron line, the dashboard and the test workflow run as
+# that user; root still reads it). Runs on every boot right after startup.sh writes the file.
+if [ -f "${CONF}" ]; then
+    chown "${USER_NAME}:${USER_NAME}" "${CONF}" 2>/dev/null || true
+    chmod 600 "${CONF}"
 fi
 
 # Optional separate SmartAPI app key for the Lemonn v3/v4 AngelOne bots (GitHub secret LEMONN_AO_API_KEY, pushed

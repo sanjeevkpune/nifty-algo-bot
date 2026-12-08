@@ -13,6 +13,7 @@ Run:  python3 server.py            (uses the files above)
 """
 import base64
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -53,6 +54,35 @@ DEMO = CFG.get("DASH_DEMO") == "1"
 V2_SHEET = CFG.get("GSHEET_ID_V2", "")
 ETF_SHEET = CFG.get("EKD_GSHEET_ID", DEFAULT_ETF_SHEET)
 SA_FILE = CFG.get("EKD_SERVICE_ACCOUNT_FILE", os.path.join(REPO, "service_account.json"))
+
+
+def parse_allow(text):
+    """DASH_ALLOW_IPS: comma-separated IPs or ranges (e.g. 203.0.113.7, 49.36.0.0/16). Empty = everyone may try the
+    password (the old behaviour). A bad entry is ignored with a note in the log."""
+    nets = []
+    for part in (text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(part, strict=False))
+        except ValueError:
+            print(f"DASH_ALLOW_IPS: ignoring '{part}' (not an IP or range)", flush=True)
+    return nets
+
+
+ALLOW = parse_allow(CFG.get("DASH_ALLOW_IPS", ""))
+
+
+def ip_allowed(ip, nets=None):
+    nets = ALLOW if nets is None else nets
+    if not nets:
+        return True
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return addr.is_loopback or any(addr in n for n in nets)
 
 # ---------------------------------------------------------------- reading the sheets
 NUM_RE = re.compile(r"^-?\s*₹?\s*-?[\d,]+(\.\d+)?\s*%?$")
@@ -679,6 +709,9 @@ def build(raw, errors):
                       "avg_net": (round(sum(num(r.get("net_p_l")) for r in b_closed) / len(b_closed), 0) if b_closed else None),
                       "exits": ", ".join(f"{k} {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1])) or "—",
                       "picks_today": sum(1 for r in b_picks if str(r.get("date")) == tday and r.get("status") in ("WATCH", "BOUGHT", "NO TRIGGER")),
+                      "indices_today": " + ".join(sorted({str(r.get("index")) for r in b_picks if str(r.get("date")) == tday},
+                                                         key=lambda x: ["NIFTY", "BANKNIFTY", "SENSEX"].index(x)
+                                                         if x in ("NIFTY", "BANKNIFTY", "SENSEX") else 9)) or "—",
                       "capital": b_last.get("capital_in_open_buys"), "lots": b_last.get("lots")}}
     strategies.append({"id": "sb", "name": "SAHI BTST option buying", "broker": "AngelOne prices",
                        "basis": "realised + open, net of charges",
@@ -976,6 +1009,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
             return self.send(200, b"ok", "text/plain")
+        if not ip_allowed(self.client_address[0]):
+            return self.send(403, b"forbidden", "text/plain")
         if not self.authed():
             time.sleep(1)  # slows password guessing
             self.send_response(401)

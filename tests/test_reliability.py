@@ -3,6 +3,14 @@
 test_reliability.py - Comprehensive Infrastructure & API Diagnostic Tool
 Built specifically to validate the V3.2 adaptive_strangle_v2.py architecture.
 """
+# Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
+# folder, exactly as when this file sat in the root. run_all_tests.py runs it from there too.
+import os as _os
+import sys as _sys
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _REPO not in _sys.path:
+    _sys.path.insert(0, _REPO)
+_os.chdir(_REPO)
 import os
 import sys
 import time

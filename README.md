@@ -41,6 +41,8 @@ Key ideas, in one place:
   so no bot logs another out. Bots only close the quantity they opened (several bots share one account).
 * **Paper first.** Every bot except the Adaptive Strangle starts in paper mode (real prices, simulated fills,
   same Telegram and sheet rows). Live and lots are switched only with the **Bot settings** workflow and a typed `LIVE`.
+  This README does not record which bots are live today (it went stale too often): the latest **Bot settings** run
+  summary and the dashboard (each row is marked live or paper) are the record.
 * **No trade on NSE holidays and key event days.** `etf_dukan/nse_holidays.txt` lists NSE holidays (nothing trades);
   `market_events.txt` lists key event days (RBI rate decision, Union Budget, election results, US Fed decision): the
   intraday option bots do not trade, each sends one Telegram note, and the 15:45 summary warns the evening before.
@@ -61,16 +63,16 @@ slippage and ₹20/order + GST.** "% / yr" = average month × 12 on ₹12 lakh. 
 side-by-side ranking are on the dashboard (**Backtests** and **Backtest comparison** tabs). Past results are not a
 promise of future returns.
 
-| Strategy | Instrument | Holding | Status | File | Backtest (window) | % / yr | Worst DD | Losing months |
+| Strategy | Instrument | Holding | Mode | File | Backtest (window) | % / yr | Worst DD | Losing months |
 |---|---|---|---|---|---|---|---|---|
-| Adaptive Strangle (V4.4) | NIFTY next-week options | Intraday | **LIVE, 4 lots** | `adaptive_strangle_v2.py` | ₹3.91L (Oct 23 - Oct 26) | 10.6% | −₹28k | 11 / 37 |
-| Lemonn v4 sideways straddle | NIFTY weekly, 0-3 days to expiry | Intraday | Paper | `lemonn_nifty_sideways_v4_angelone.py` | ₹10.99L (Oct 21 - Oct 26) | 18.0% | −₹1.36L | 17 / 61 |
-| Lemonn v3 dual-session | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu | Intraday, 2 sessions | Paper | `lemonn_dual_session_v3_angelone.py` | ₹9.04L (Aug 23 - Oct 26) | 23.2% | −₹53k | 6 / 39 |
-| Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Paper | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
-| MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Paper | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
-| 45-21 DTE NIFTY Strangle (3% OTM, 1.5x credit stop) | NIFTY monthly, short CE + PE | Positional (~3 weeks) | Paper, 1 lot | `strangle_45_21/strangle_45_21_bot.py` | ₹19.7L at 5 lots (Dec 19 - Oct 26, user's 1-min data*) | 23.8% | −₹3.23L MTM | 21 / 83 |
-| SAHI BTST option buying (best version) | NIFTY + SENSEX weekly, BANKNIFTY monthly, CE and PE | Overnight (BTST) | Paper, 1 lot each | `sahi_btst/sahi_btst_bot.py` | ₹61.6L at 5 lots, 3 indices (Jan 20 - Oct 26, user's 1-min data*) | — | −₹3.6L | 57-61% losing days |
-| ETF ki Dukan | 47 ETFs + 30 NIFTY 50 stocks, delivery | Positional | Paper (₹40L plan) | `etf_dukan/etf_dukan_bot.py` | ₹40L → ₹80.9L incl. withdrawals (Jan 21 - Nov 26) | 16.1% | −11.7% | — |
+| Adaptive Strangle (V4.4) | NIFTY next-week options | Intraday | Bot settings | `adaptive_strangle_v2.py` | ₹3.91L (Oct 23 - Oct 26) | 10.6% | −₹28k | 11 / 37 |
+| Lemonn v4 sideways straddle | NIFTY weekly, 0-3 days to expiry | Intraday | Bot settings | `lemonn_nifty_sideways_v4_angelone.py` | ₹10.99L (Oct 21 - Oct 26) | 18.0% | −₹1.36L | 17 / 61 |
+| Lemonn v3 dual-session | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu | Intraday, 2 sessions | Bot settings | `lemonn_dual_session_v3_angelone.py` | ₹9.04L (Aug 23 - Oct 26) | 23.2% | −₹53k | 6 / 39 |
+| Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Bot settings | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
+| MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Bot settings | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
+| 45-21 DTE NIFTY Strangle (3% OTM, 1.5x credit stop) | NIFTY monthly, short CE + PE | Positional (~3 weeks) | Bot settings | `strangle_45_21/strangle_45_21_bot.py` | ₹19.7L at 5 lots (Dec 19 - Oct 26, user's 1-min data*) | 23.8% | −₹3.23L MTM | 21 / 83 |
+| SAHI BTST option buying (best version) | NIFTY + SENSEX weekly, BANKNIFTY monthly, CE and PE | Overnight (BTST) | Bot settings | `sahi_btst/sahi_btst_bot.py` | ₹98.4L at 5 lots, 3 indices (Jan 20 - Oct 26, user's 1-min data*) | — | −₹5.3L | 57-61% losing days |
+| ETF ki Dukan | 47 ETFs + 30 NIFTY 50 stocks, delivery | Positional | Bot settings (₹40L plan) | `etf_dukan/etf_dukan_bot.py` | ₹40L → ₹80.9L incl. withdrawals (Jan 21 - Nov 26) | 16.1% | −11.7% | — |
 | Hilega-Milega weekly swing | F&O stocks, delivery | Positional (~3 months) | Alerts + paper (₹40L) | `hilega_milega/hm_alerts.py`, `hm_paper.py` | weekly rule, 15 slots (2016 - 2026) | 14.9% CAGR | −26.7% | — |
 
 \* SAHI BTST and the 45-21 strangle were backtested on the user's own 1-minute option data (net of ₹20/order + GST + statutory charges and 0.5%
@@ -101,9 +103,9 @@ so it will differ from the 15-slot backtest.
   short strike, that leg is bought back and re-sold 100 pts further out (once per side).
 * **Telegram:** deployed (hedges, margin with and without hedges), rolls (with margin), P&L every 90 min, exit.
   **Sheet:** `Sheet1` of V2 (+ columns `Margin_No_Hedge`, `Hedge_CE_Symbol`, `Hedge_PE_Symbol`, `Hedge_Premium`).
-* **Tests:** `test_adaptive_exit.py`, `test_hedges.py`. Read-only diagnostics: `test_reliability.py`.
+* **Tests:** `tests/test_adaptive_exit.py`, `tests/test_hedges.py`. Read-only diagnostics: `tests/test_reliability.py`.
 
-### Lemonn v4 sideways straddle (paper)
+### Lemonn v4 sideways straddle
 
 * **What:** sell a **hedged** NIFTY ATM CE + ATM PE (nearest weekly expiry) when the market looks sideways.
 * **Hedges first (from 3 Dec 2026, same rule as Sunshine & Sunset):** buy the OTM CE and PE nearest ATM at **₹5 or
@@ -117,9 +119,9 @@ so it will differ from the 15-slot backtest.
 * **Risk:** combined stop when CE + PE is 40% above the entry premium (checked every ~2 s) + backup exchange stop per leg.
   Margin check before entry on the hedged position (live: skip if funds < margin × 1.10).
 * **Sheet:** `AO_v4_Daily` (+ columns Margin without hedges, Hedge CE, Hedge PE, Hedge cost; hedge legs in
-  `AO_v4_Trades`). **Tests:** `test_lemonn_angelone.py` (simulated full days), `test_hedges.py`.
+  `AO_v4_Trades`). **Tests:** `tests/test_lemonn_angelone.py` (simulated full days), `tests/test_hedges.py`.
 
-### Lemonn v3 dual-session (paper)
+### Lemonn v3 dual-session
 
 * **What:** NIFTY on Mon/Tue/Fri, SENSEX on Wed/Thu, nearest weekly expiry.
   Morning 09:50-10:00: premium-matched OTM2 short strangle. Afternoon (NIFTY 14:16-14:30, SENSEX 13:35-13:45):
@@ -130,9 +132,9 @@ so it will differ from the 15-slot backtest.
   morning legs were stopped or the morning lost ≥ ₹12,000.
 * **Risk:** 50% stop on each short leg (resting SL-limit order at the exchange); once one leg is stopped the other's stop
   moves to entry +10%; daily hard stop −₹45,000.
-* **Sheet:** `AO_Dual_v3`. **Tests:** `test_lemonn_angelone.py`.
+* **Sheet:** `AO_Dual_v3`. **Tests:** `tests/test_lemonn_angelone.py`.
 
-### Sunshine & Sunset (paper)
+### Sunshine & Sunset
 
 * **What:** Lemonn's hedged ATM straddle, user's "expiry day + day before" version: NIFTY Mon/Tue, SENSEX Wed/Thu, only
   when the weekly expiry is today or the next trading day.
@@ -143,7 +145,7 @@ so it will differ from the 15-slot backtest.
 * **Skips:** Fridays, holidays, key event days (one Telegram note). Details: `sunshine_sunset/README.md`.
 * **Sheet:** `SnS_Paper_Trades`, `SnS_Paper_Daily`. **Tests:** `sunshine_sunset/test_sns_paper.py`, `test_sns_live.py`.
 
-### MACD Heikin-Ashi 2h credit spread v2 (paper)
+### MACD Heikin-Ashi 2h credit spread v2
 
 * **What:** NIFTY current-month credit spread, always in a position after the first signal. 2-hour Heikin-Ashi candles,
   MACD (12,26,9): MACD crosses above signal → put credit spread; below → call credit spread. v2 waits for a candle to close
@@ -152,7 +154,7 @@ so it will differ from the 15-slot backtest.
   (the spread is hedged). On holidays and key event days: no new entry or reversal; an open spread is held.
 * Code `macd_ha/macd_ha_bot.py` (AngelOne, NRML, cron every 5 min, `# MACD-HA`, see `macd_ha/README.md`); state `macd_ha/state/macd_ha_state.json`; its hourly P&L is read from `state/macd_v2_<date>.json`. **Tests:** `macd_ha/test_macd_ha.py`.
 
-### 45-21 DTE NIFTY Strangle (paper)
+### 45-21 DTE NIFTY Strangle
 
 * **What:** the defensive version of Omm's 45→21 DTE straddle (YouTube B94U_N10-R8), picked by the user on 7 Dec 2026
   from a search of about 3,900 variants: a NIFTY monthly short strangle, NRML, no hedges, 1 lot.
@@ -167,11 +169,11 @@ so it will differ from the 15-slot backtest.
   `strangle_45_21/README.md`); state `strangle_45_21/state/s45_state.json`; hourly P&L from `state/s45_<date>.json`.
   **Sheet:** `S45_Trades`, `S45_Daily`. **Tests:** `strangle_45_21/test_strangle_45_21.py`.
 
-### SAHI BTST option buying (paper)
+### SAHI BTST option buying
 
 * **What:** momentum option buying, bought in the afternoon and sold the next morning, on NIFTY, BANKNIFTY and SENSEX,
-  CE and PE separately (1 lot each). At **9:25** the strike with a premium closest to **₹62.5** (must be ₹50-75, tie →
-  cheaper) on the nearest expiry (expiry day → next; BANKNIFTY nearest monthly).
+  CE and PE separately (1 lot each). At **9:25** the strike with a premium closest to **0.36% of spot** (±20%; NIFTY ≈ ₹94,
+  BANKNIFTY ≈ ₹209, SENSEX ≈ ₹306; tie → cheaper) on the nearest expiry (expiry day → next; BANKNIFTY nearest monthly).
 * **Entry:** buy when the premium reaches **1.3x** its 9:25 price, only **11:00-15:25**; both sides may trigger, no re-entry.
 * **Exit:** next trading day from 9:15 sell when the price is **15% below its high**, else at **10:30**. Stop loss **50%**
   below the buy price until the exit (live: also a resting SL order at AngelOne on the buy day). Holidays only; event days
@@ -181,7 +183,7 @@ so it will differ from the 15-slot backtest.
   stop; hourly P&L from `state/sahi_btst_<date>.json`. **Sheet:** `SAHI_BTST_Trades`, `SAHI_BTST_Daily`,
   `SAHI_BTST_Picks`. **Tests:** `sahi_btst/test_sahi_btst.py`.
 
-### ETF ki Dukan (paper, ₹40 lakh plan)
+### ETF ki Dukan (₹40 lakh plan)
 
 * **What:** buy the weakest ETFs / NIFTY 50 stocks by RSI(14), sell into strength. Universe 47 ETFs (incl. GOLDBEES,
   SILVERBEES) + 30 NIFTY 50 stocks; refreshed every 1 Apr / 1 Oct by liquidity.
@@ -212,10 +214,9 @@ is sent once. Tab and sheet can be changed with `LIVE_LEDGER_TAB` / `LIVE_LEDGER
 
 ### Retired
 
-`dhan_improved_with_filters.py` and `lemonn_nifty_sideways_v4_dhan.py` are the old Dhan copies of Lemonn v3 / v4. Since
-2 Dec 2026 every strategy runs on AngelOne: they are no longer in `startup.sh`'s crontab or the Bot settings workflow
-(`setup_vm_extras.sh` still comments them out on older VMs). The files stay for reference; `DHAN_BOTS_ENABLED=1`
-brings them back.
+The old Dhan copies of Lemonn v3 / v4 (`dhan_improved_with_filters.py`, `lemonn_nifty_sideways_v4_dhan.py`) and their
+two connectivity tests were deleted on 8 Dec 2026 (every strategy runs on AngelOne since 2 Dec 2026); git history
+keeps them. `setup_vm_extras.sh` still comments out a Dhan line left in an old crontab.
 
 ## Testing
 
@@ -286,6 +287,9 @@ confirm box. Every run posts the result to Telegram; run it with everything on "
 The values are kept in the VM metadata key `bot-settings` (numbers only) and override the defaults in
 `startup.sh` / the `EKD_PAPER_MODE` variable. If the VM is running outside 09:00-15:35 IST they are applied at once,
 otherwise from the next boot. A bot that is already running keeps its settings until its next start.
+**SAHI BTST indices** (NIFTY / BANKNIFTY / SENSEX, any mix, or none) is a separate dropdown in the same workflow. When
+it is the only change it is written on a running VM at any time and the bot reads it before its 9:25 picks, so it
+can be changed for a particular day (see `sahi_btst/README.md`).
 
 The crontab is written by `startup.sh` (plus `etf_dukan/setup_etf_dukan.sh` for the ETF line and `setup_vm_extras.sh`
 for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine & Sunset, MACD HA, SAHI BTST and 45-21 strangle bots and the two Lemonn AngelOne bots) on every boot. Edit the schedule there, not on the VM.
@@ -379,20 +383,14 @@ market_calendar_sync.py     09:00: both lists to the V2 sheet tab "Market Calend
 run_all_tests.py            One after-hours run: sanity + regression (+ --uat live read-only checks)
 
 adaptive_strangle_v2.py     AngelOne adaptive strangle (file name kept: cron uses it; code is V4.4)
-dhan_improved_with_filters.py  RETIRED Dhan copy of Lemonn v3 (not scheduled since 2 Dec 2026)
-lemonn_nifty_sideways_v4_dhan.py  RETIRED Dhan copy of Lemonn v4 (not scheduled since 2 Dec 2026)
 lemonn_nifty_sideways_v4_angelone.py  AngelOne copy of the Lemonn v4 straddle (`... check` = read-only feed check)
 lemonn_dual_session_v3_angelone.py    AngelOne copy of the Lemonn v3 dual-session (`... check` = read-only feed check)
 angelone_broker.py          AngelOne helper for the two Lemonn AngelOne bots (login, data, orders, shared-account rules)
 
-test_adaptive_exit.py            Offline tests of the AngelOne strangle's exit (fake broker): python3 test_adaptive_exit.py
-test_reliability.py              Read-only diagnostics for the AngelOne strangle bot
-test_lemonn_dhan_connectivity.py Pre-flight checks for the Dhan v3 bot (--order-test places and cancels test orders)
-test_lemonn_v4_connectivity.py   Read-only checks for the Dhan v4 bot
-test_ao_session.py               Offline tests of the shared AngelOne session (fake AngelOne)
-test_market_events.py            Offline tests of the key event day skip (file, Lemonn, Sunshine & Sunset)
-test_hourly_pnl.py               Offline tests of the hourly P&L message
-test_lemonn_angelone.py          Offline tests of the Lemonn AngelOne bots (fake AngelOne, simulated day)
+tests/                      Offline tests of the root bots and helpers (run_all_tests.py runs them all; each also runs
+                            alone, e.g. python3 tests/test_adaptive_exit.py): Adaptive exit and hedges, Lemonn AngelOne
+                            days, shared session, key event days, hourly P&L, dashboard P&L, Live P&L ledger, Sheets
+                            quota retry; test_reliability.py = read-only diagnostics of the Adaptive Strangle on the VM
 
 etf_dukan/                  ETF ki Dukan bot, its own README, setup script and setup check
 dashboard/                  Strategy Desk: password-protected dashboard on port 8080 (see dashboard/README.md)

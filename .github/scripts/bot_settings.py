@@ -7,7 +7,8 @@ put in /etc/trade-config/config.env (option bots) and /etc/trade-config/etf_duka
 
 Reads (environment):  CURRENT     the current bot-settings text ("" if never set)
                       EKD_META    the ekd-paper-mode metadata value (from the EKD_PAPER_MODE repo variable)
-                      STRATEGY, MODE, LOTS, ETF_AMOUNT, CONFIRM   the workflow inputs
+                      STRATEGY, MODE, LOTS, ETF_AMOUNT, SB_INDICES, CONFIRM   the workflow inputs
+                      (SB_INDICES: the SAHI BTST index choice, stored as SB_INDEX_SET = 1 NIFTY + 2 BANKNIFTY + 4 SENSEX)
 Writes: --out FILE    the new bot-settings text
         --summary FILE   a plain-text report (also used as the Telegram message)
         GITHUB_OUTPUT    changed=true|false
@@ -36,14 +37,23 @@ DEFAULTS = {"PAPER_MODE": "0", "NUM_LOTS": "4", "DHAN_PAPER_MODE": "1", "DHAN_NU
             "DHAN_V4_LIVE": "0", "DHAN_V4_NUM_LOTS": "5", "EKD_PAPER_MODE": "1",
             "EKD_BUY_AMOUNT": "40000", "EKD_AVG_AMOUNT": "40000", "SNS_PAPER_MODE": "1", "SNS_LOTS": "5",
             "AO_V3_PAPER_MODE": "1", "AO_V3_NUM_LOTS": "5", "AO_V4_PAPER_MODE": "1", "AO_V4_NUM_LOTS": "5",
-            "MHA_PAPER_MODE": "1", "MHA_LOTS": "5", "SB_PAPER_MODE": "1", "SB_LOTS": "1",
+            "MHA_PAPER_MODE": "1", "MHA_LOTS": "5", "SB_PAPER_MODE": "1", "SB_LOTS": "1", "SB_INDEX_SET": "7",
             "S45_PAPER_MODE": "1", "S45_LOTS": "1"}
 OPTION_KEYS = ["PAPER_MODE", "NUM_LOTS", "DHAN_PAPER_MODE", "DHAN_NUM_LOTS", "DHAN_V4_LIVE", "DHAN_V4_NUM_LOTS",
                "SNS_PAPER_MODE", "SNS_LOTS", "AO_V3_PAPER_MODE", "AO_V3_NUM_LOTS", "AO_V4_PAPER_MODE", "AO_V4_NUM_LOTS",
-               "MHA_PAPER_MODE", "MHA_LOTS", "SB_PAPER_MODE", "SB_LOTS", "S45_PAPER_MODE", "S45_LOTS"]
+               "MHA_PAPER_MODE", "MHA_LOTS", "SB_PAPER_MODE", "SB_LOTS", "SB_INDEX_SET", "S45_PAPER_MODE", "S45_LOTS"]
 ETF_KEYS = ["EKD_PAPER_MODE", "EKD_BUY_AMOUNT", "EKD_AVG_AMOUNT"]
 MAX_LOTS = 20                     # NIFTY freeze limit is 1800 qty (27 lots of 65), SENSEX 1000 (50 lots of 20)
 ETF_MIN, ETF_MAX = 5_000, 200_000
+SAHI = "SAHI BTST option buying (AngelOne)"
+SB_BITS = {"NIFTY": 1, "BANKNIFTY": 2, "SENSEX": 4}
+SB_CHOICES = {"All three": 7, "NIFTY only": 1, "BANKNIFTY only": 2, "SENSEX only": 4, "NIFTY + BANKNIFTY": 3,
+              "NIFTY + SENSEX": 5, "BANKNIFTY + SENSEX": 6, "None (no new buys)": 0}
+
+
+def sb_names(mask):
+    names = [k for k, b in SB_BITS.items() if int(mask) & b]
+    return " + ".join(names) if names else "none (no new buys)"
 
 
 def parse(text):
@@ -75,6 +85,8 @@ def describe(s):
     for name, (label, _, _, _, size_key) in BOTS.items():
         mode = "🔴 LIVE" if is_live(s, name) else "🟢 PAPER"
         size = f"₹{int(s[size_key]):,} per buy" if name == ETF else f"{s[size_key]} lots"
+        if name == SAHI:
+            size += f", indices: {sb_names(s['SB_INDEX_SET'])}"
         rows.append(f"{mode}  {label}: {size}")
     return "\n".join(rows)
 
@@ -95,6 +107,7 @@ def main():
     lots = os.environ.get("LOTS", "").strip()
     etf_amount = os.environ.get("ETF_AMOUNT", "").strip().replace(",", "")
     confirm = os.environ.get("CONFIRM", "").strip()
+    sb_choice = os.environ.get("SB_INDICES", "keep as is").strip() or "keep as is"
 
     stored = parse(os.environ.get("CURRENT", ""))
     old = effective(stored, os.environ.get("EKD_META", ""))
@@ -120,6 +133,11 @@ def main():
         for t in option_targets:
             new[BOTS[t][4]] = str(int(lots))
 
+    if sb_choice != "keep as is":
+        if sb_choice not in SB_CHOICES:
+            fail(f"Unknown SAHI BTST index choice '{sb_choice}'.")
+        new["SB_INDEX_SET"] = str(SB_CHOICES[sb_choice])
+
     if etf_amount:
         if ETF not in targets:
             fail("'ETF buy amount' only applies when the strategy is 'ETF ki Dukan' or 'All strategies'.")
@@ -136,6 +154,10 @@ def main():
             risky.append(f"{label} goes LIVE")
         elif int(new[size_key]) > int(old[size_key]):
             risky.append(f"{label} size goes up while live ({old[size_key]} → {new[size_key]})")
+    if is_live(new, SAHI) and is_live(old, SAHI):
+        added = int(new["SB_INDEX_SET"]) & ~int(old["SB_INDEX_SET"])
+        if added:
+            risky.append(f"SAHI BTST adds {sb_names(added)} while live")
     if risky and confirm != "LIVE":
         fail("This places real orders: " + "; ".join(risky) + ". Type LIVE in the 'confirm' box and run again.")
 
@@ -147,7 +169,10 @@ def main():
         if old[size_key] != new[size_key]:
             unit = "₹/buy" if name == ETF else "lots"
             changes.append(f"{label}: {old[size_key]} → {new[size_key]} {unit}")
+    if old["SB_INDEX_SET"] != new["SB_INDEX_SET"]:
+        changes.append(f"SAHI BTST indices: {sb_names(old['SB_INDEX_SET'])} → {sb_names(new['SB_INDEX_SET'])}")
     changed = bool(changes)
+    only_index = all(old[k] == new[k] for k in DEFAULTS if k != "SB_INDEX_SET")
 
     # Store every option-bot key (so v3 and v4 lots can never follow each other by accident), and the
     # ETF keys only once the workflow has set one (until then the EKD_PAPER_MODE repo variable rules).
@@ -172,6 +197,9 @@ def main():
     if gh_out:
         with open(gh_out, "a") as f:
             f.write(f"changed={'true' if changed else 'false'}\n")
+            # only the SAHI index choice changed: safe to apply on the VM in market hours (the bot reads it at 9:25)
+            f.write(f"sb_index_only={'true' if changed and only_index else 'false'}\n")
+            f.write(f"sb_index_set={new['SB_INDEX_SET']}\n")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ test_hedges.py  --  offline tests for the hedges added on 3 Dec 2026 to the Adap
 
 No AngelOne, no orders, no Telegram, no sheet: the simulated AngelOne + clock of test_lemonn_angelone.py.
 
-    python3 test_hedges.py        (exit code 0 = all passed)
+    python3 tests/test_hedges.py        (exit code 0 = all passed)
 
 Scenarios
   A1. Adaptive LIVE full day: hedges bought and in the position book BEFORE the first sell; hedges are the
@@ -23,6 +23,14 @@ Scenarios
   V3. Lemonn v4 PAPER: four legs, margin without hedges recorded, no orders.
   H1. choose_hedge: nearest at <= Rs 5, else the cheapest, None when nothing is priced.
 """
+# Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
+# folder, exactly as when this file sat in the root. run_all_tests.py runs it from there too.
+import os as _os
+import sys as _sys
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _REPO not in _sys.path:
+    _sys.path.insert(0, _REPO)
+_os.chdir(_REPO)
 import datetime as dt
 import json
 import os
@@ -31,7 +39,7 @@ import tempfile
 import time
 import types
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = _REPO
 sys.path.insert(0, HERE)
 for k in ("API_KEY", "CLIENT_CODE", "PIN", "TOTP_SECRET"):
     os.environ.setdefault(k, "x")

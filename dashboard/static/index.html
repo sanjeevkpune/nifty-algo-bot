@@ -365,7 +365,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="panel"><h3>Trades, newest first</h3><div class="tw"><table id="sb-trades"></table></div>
       <p class="muted">Bought when the premium reaches 1.3x its 9:25 price (11:00-15:25), sold the next trading day: 15% off the high from 9:15, else 10:30. Stop loss 50% below the buy price, also overnight.</p></div>
     <div class="panel"><h3>9:25 picks, newest first</h3><div class="tw"><table id="sb-picks"></table></div>
-      <p class="muted">For each index the CE and PE with a premium closest to ₹62.5, only if it is ₹50-75 (else skipped). WATCH = waiting for the trigger, BOUGHT, NO TRIGGER = never reached it by 15:25.</p></div>
+      <p class="muted">For each index the CE and PE with a premium closest to 0.36% of spot, only if within ±20% of it (else skipped). WATCH = waiting for the trigger, BOUGHT, NO TRIGGER = never reached it by 15:25. Which indices are traded is set in the Bot settings workflow (SAHI BTST indices); a change made before 9:25 counts the same day.</p></div>
     <div class="panel"><h3>Days</h3><div class="tw"><table id="sb-daily"></table></div></div>
   </section>
 
@@ -1025,7 +1025,7 @@ function render() {
     banner('sb', S.sb ? S.sb.mode : 'Paper', ['AngelOne', 'NIFTY · BANKNIFTY · SENSEX', 'NRML (overnight)', 'mode and lots: Bot settings workflow']); playbook('sb');
     cards('sb-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Realised', ms.realised, 'rs', 1], ['Open buys P&L', ms.open_pnl, 'rs', 1],
       ['Open buys now', ms.open_now, 'n'], ['Trades closed / winning', (ms.trades ?? 0) + ' / ' + (ms.wins ?? 0)], ['Average net per trade', ms.avg_net, 'rs', 1],
-      ['Exits by reason', ms.exits], ['Picks today', ms.picks_today, 'n'], ['Premium in open buys', ms.capital, 'rs']]);
+      ['Exits by reason', ms.exits], ['Indices today', ms.indices_today], ['Picks today', ms.picks_today, 'n'], ['Premium in open buys', ms.capital, 'rs']]);
     chart('sb-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: 'SAHI BTST P&L', empty: 'No days logged yet. The bot picks strikes at 9:25 and buys from 11:00.'});
     pctChart(d, 'sb');
     table('sb-trades', m.trades, [['bought_ist', 'Bought'], ['index', 'Index'], ['side', 'Side'], ['symbol', 'Symbol'], ['expiry', 'Expiry'],

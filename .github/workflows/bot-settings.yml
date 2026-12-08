@@ -6,6 +6,8 @@ name: Bot settings (paper/live, lots)
 #   mode          keep as is / paper / live
 #   lots          option bots only (1-20). Empty = keep. With "All strategies" it sets every option bot.
 #   etf amount    ETF ki Dukan only: rupees per buy (new and averaging buys). Empty = keep.
+#   sahi indices  SAHI BTST only: which indices it buys (any of NIFTY / BANKNIFTY / SENSEX, all three, or none).
+#                 Works whatever "strategy" says. Open positions are always exited the next morning.
 #   confirm       type LIVE when a bot goes live, or a live bot's size goes up. Otherwise nothing is changed.
 #   Run with everything on "keep" / empty to just see the current settings.
 #
@@ -13,6 +15,8 @@ name: Bot settings (paper/live, lots)
 # When it takes effect:
 #   * VM stopped, or a weekday 09:00-15:35 IST (bots trading): saved now, used from the next boot.
 #   * VM running outside those hours: also applied now (pull main, rewrite the settings, crontab).
+#   * Exception: when ONLY the SAHI BTST index choice changes, it is applied on a running VM at any time; the bot
+#     reads it just before its 9:25 picks, so a change made before 9:25 counts today, a later one from tomorrow.
 # Every run sends the result to Telegram. A bot that is already running keeps its settings until its next start.
 
 on:
@@ -52,6 +56,21 @@ on:
         required: false
         default: ''
         type: string
+      sahi_indices:
+        description: 'SAHI BTST: which indices to trade'
+        required: true
+        default: 'keep as is'
+        type: choice
+        options:
+          - keep as is
+          - All three
+          - NIFTY only
+          - BANKNIFTY only
+          - SENSEX only
+          - NIFTY + BANKNIFTY
+          - NIFTY + SENSEX
+          - BANKNIFTY + SENSEX
+          - None (no new buys)
       confirm:
         description: 'Type LIVE to allow real orders (going live, or more lots while live)'
         required: false
@@ -98,6 +117,7 @@ jobs:
           MODE: ${{ github.event.inputs.mode }}
           LOTS: ${{ github.event.inputs.lots }}
           ETF_AMOUNT: ${{ github.event.inputs.etf_buy_amount }}
+          SB_INDICES: ${{ github.event.inputs.sahi_indices }}
           CONFIRM: ${{ github.event.inputs.confirm }}
         run: |
           export CURRENT="$(cat current.txt)" EKD_META="$(cat ekd_meta.txt)"
@@ -113,11 +133,34 @@ jobs:
       - name: Apply now if the VM is running and the bots are not trading
         id: apply
         if: steps.calc.outputs.changed == 'true'
+        env:
+          SB_ONLY: ${{ steps.calc.outputs.sb_index_only }}
+          SB_SET: ${{ steps.calc.outputs.sb_index_set }}
         run: |
           STATUS=$(cat status.txt)
           HHMM=$(TZ=Asia/Kolkata date +%H%M); DOW=$(TZ=Asia/Kolkata date +%u)
           if [ "$STATUS" != "RUNNING" ]; then
             echo "when=Takes effect at the next VM start (VM is ${STATUS})." >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$DOW" -le 5 ] && [ "$HHMM" -ge 0900 ] && [ "$HHMM" -le 1535 ] && [ "$SB_ONLY" = "true" ]; then
+            # only the SAHI index choice changed: rewrite that one line, the bot reads it before its 9:25 picks
+            case "$SB_SET" in [0-7]) ;; *) echo "::error::bad SB_INDEX_SET '$SB_SET'"; exit 1;; esac
+            if gcloud compute ssh "${VM_USER}@${VM_NAME}" --zone="$ZONE" --project="$PROJECT_ID" --quiet --command="
+                  set -e
+                  C=/etc/trade-config/config.env
+                  if sudo grep -q '^SB_INDEX_SET=' \$C; then sudo sed -i 's/^SB_INDEX_SET=.*/SB_INDEX_SET=${SB_SET}/' \$C; else echo 'SB_INDEX_SET=${SB_SET}' | sudo tee -a \$C >/dev/null; fi
+                  sudo chown ${VM_USER}:${VM_USER} \$C && sudo chmod 600 \$C
+                  grep '^SB_INDEX_SET=' \$C"; then
+              if [ "$HHMM" -lt 0925 ]; then
+                echo "when=SAHI BTST index choice applied on the VM now (${HHMM} IST): used for today's 9:25 picks." >> "$GITHUB_OUTPUT"
+              else
+                echo "when=SAHI BTST index choice applied on the VM now (${HHMM} IST): today's 9:25 picks are already made, so it counts from tomorrow." >> "$GITHUB_OUTPUT"
+              fi
+            else
+              echo "::warning::Could not apply on the running VM; the saved settings are used at the next start."
+              echo "when=Saved, but applying on the running VM failed: takes effect at the next VM start." >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
           fi
           if [ "$DOW" -le 5 ] && [ "$HHMM" -ge 0900 ] && [ "$HHMM" -le 1535 ]; then
             echo "when=Bots are trading now (${HHMM} IST): takes effect at the next VM start, today's runs are unchanged." >> "$GITHUB_OUTPUT"; exit 0
@@ -130,7 +173,7 @@ jobs:
                 sudo chown -R ${VM_USER}:${VM_USER} ${DIR}
                 sudo bash ${DIR}/etf_dukan/setup_etf_dukan.sh ${VM_USER} ${DIR}
                 echo '--- now in config.env:'
-                grep -E '^(PAPER_MODE|NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS|AO_V3_PAPER_MODE|AO_V3_NUM_LOTS|AO_V4_PAPER_MODE|AO_V4_NUM_LOTS|MHA_PAPER_MODE|MHA_LOTS|SB_PAPER_MODE|SB_LOTS|S45_PAPER_MODE|S45_LOTS)=' /etc/trade-config/config.env
+                grep -E '^(PAPER_MODE|NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS|AO_V3_PAPER_MODE|AO_V3_NUM_LOTS|AO_V4_PAPER_MODE|AO_V4_NUM_LOTS|MHA_PAPER_MODE|MHA_LOTS|SB_PAPER_MODE|SB_LOTS|SB_INDEX_SET|S45_PAPER_MODE|S45_LOTS)=' /etc/trade-config/config.env
                 echo '--- now in etf_dukan.env:'
                 sudo grep -E '^EKD_(PAPER_MODE|BUY_AMOUNT|AVG_AMOUNT)=' /etc/trade-config/etf_dukan.env"; then
             echo "when=Applied on the VM now; each bot uses it from its next start." >> "$GITHUB_OUTPUT"
