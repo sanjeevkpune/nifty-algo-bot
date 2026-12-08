@@ -9,6 +9,10 @@ The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dh
   * Mon / Tue / Fri -> NIFTY  (NFO, strike step 50,  ORB limit 140 pts)
     Wed / Thu       -> SENSEX (BFO, strike step 100, ORB limit 450 pts)
     Nearest weekly expiry, AO_V3_NUM_LOTS lots (default 5), intraday.
+  * EXPIRY DAYS SKIPPED (8 Dec 2026, user): no session on the traded index's own weekly expiry day (NIFTY Tuesday,
+    SENSEX Thursday, or the day a holiday moved it to; the real date from the scrip master). Telegram says so.
+    AO_V3_SKIP_EXPIRY=0 turns this off. Backtest Sep 2025-Oct 2026, 5 lots: current rules -Rs3k; skipping
+    expiry days +Rs82k, drawdown -Rs51k (vs -Rs80k).
   * Day skipped if the index opens more than 0.50% away from the previous close.
   * MORNING 09:50-10:00: only if the 09:15-09:50 range is within the ORB limit.
     Premium-matched OTM1-OTM4 short strangle (default OTM2).
@@ -21,8 +25,10 @@ The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dh
     OTM CE beyond the short CE and one OTM PE beyond the short PE (the strike nearest the short strike whose
     premium is Rs 5 or less, AO_V3_HEDGE_MAX_PREMIUM), CONFIRM both are filled in full and (live) shown in
     AngelOne's positions as this bot's own, and only then sell. If a hedge is not filled / confirmed, whatever
-    hedge was bought is sold back and that session is not traded. A session's hedges stay on until both of its
-    short legs are closed (stop or time exit); every exit closes the short legs first, then the hedges.
+    hedge was bought is sold back and that session is not traded. When a short leg is closed by its stop, the
+    hedge on the same side (CE hedge for the CE short, PE hedge for the PE short) is sold at once (8 Dec 2026,
+    user: it protects nothing any more); the other side's short and hedge stay on. Every exit closes the short
+    legs first, then the hedges. Only this bot's own quantity is sold.
     AO_V3_HEDGE=0 turns hedging off (the old naked legs).
 
 AngelOne specifics (connection and orders as in the live adaptive_strangle_v2.py, via angelone_broker.py):
@@ -117,6 +123,9 @@ M_ENTRY, M_ENTRY_LAST, M_EXIT = (9, 50), (10, 0), P["m_exit"]
 A_ENTRY, A_ENTRY_LAST, A_EXIT = P["a_entry"], P["a_last"], (15, 10)  # 7 Dec 2026 (user)
 
 # --- Hedges (8 Dec 2026, user): bought and confirmed BEFORE each session's legs are sold ---
+# --- Expiry days skipped (8 Dec 2026, user): no session on the traded index's own weekly expiry day (NIFTY Tue,
+# SENSEX Thu, or the day the exchange moved it to for a holiday: the real expiry date from the scrip master) ---
+SKIP_EXPIRY_DAY = os.environ.get("AO_V3_SKIP_EXPIRY", "1").strip() != "0"
 HEDGE_ENABLED = os.environ.get("AO_V3_HEDGE", "1").strip() != "0"
 HEDGE_MAX_PREMIUM = float(os.environ.get("AO_V3_HEDGE_MAX_PREMIUM", "5"))
 HEDGE_SCAN_STRIKES = int(os.environ.get("AO_V3_HEDGE_SCAN_STRIKES", "40"))
@@ -126,6 +135,7 @@ USE_EXCHANGE_SL = os.environ.get("USE_EXCHANGE_SL", "1").strip().lower() in ("1"
 MARGIN_HEADROOM = float(os.environ.get("AO_MARGIN_HEADROOM", "1.10"))
 POLL_SECS = float(os.environ.get("AO_POLL_SECS", "3.0"))
 SL_CHECK_SECS = float(os.environ.get("AO_SL_CHECK_SECS", "4.0"))
+HEDGE_RETRY_SECS = 30.0      # a hedge sale (its short was stopped) that failed is tried again after this
 FEED_ALERT_SECS = int(os.environ.get("AO_FEED_ALERT_SECS", "60"))       # Telegram if no prices this long
 HOLIDAY_FILE = os.path.join(HERE, "etf_dukan", "nse_holidays.txt")
 
@@ -232,6 +242,7 @@ class LemonnDualAngelBot:
         self.info: Dict = {}
         self._ws = None
         self._sheet_retry_at = 0.0
+        self._hedge_retry_at: Dict[str, float] = {}
         self.state_path = os.path.join(STATE_DIR, f"{ME}_{self.today:%Y%m%d}.json")
 
     # ---------------- state
@@ -653,6 +664,25 @@ class LemonnDualAngelBot:
                  [l for l in self.legs if l.active and l.side == "BUY"]:
             self.close_leg(l, ltp.get(l.token, 0.0), reason)
 
+    def close_orphan_hedges(self, ltp: Dict[str, float]):
+        """8 Dec 2026 (user): a hedge whose own short leg (same session, same CE/PE side) is closed is sold at
+        once instead of waiting for the other short or the time exit. Only this bot's quantity (close_leg); a
+        failed sale is retried every HEDGE_RETRY_SECS. Also catches a short closed while the bot was down."""
+        for h in [l for l in self.legs if l.active and l.is_hedge]:
+            mates = [l for l in self.legs if not l.is_hedge and l.session == h.session and l.opt_type == h.opt_type]
+            if not mates or any(l.active for l in mates):
+                continue                       # its short is still on (or was never sold): keep the hedge
+            if time.time() < self._hedge_retry_at.get(h.symbol, 0.0):
+                continue
+            px = ltp.get(str(h.token), 0.0) or self.broker.ltp(EXCH, [h.token]).get(str(h.token), 0.0)
+            if self.close_leg(h, px, f"{h.opt_type}_SHORT_STOPPED"):
+                self._hedge_retry_at.pop(h.symbol, None)
+                self.flush_sheet()
+                tg(f"🛡️ {h.session}: {h.opt_type} short is closed, so its hedge {h.symbol} was sold "
+                   f"@ ₹{h.exit_px:.2f}. The {'PE' if h.opt_type == 'CE' else 'CE'} side stays on.")
+            else:
+                self._hedge_retry_at[h.symbol] = time.time() + HEDGE_RETRY_SECS
+
     def monitor_until(self, exit_time: datetime.datetime):
         gap_through: Dict[str, int] = {}
         last_sl_check = 0.0
@@ -721,13 +751,15 @@ class LemonnDualAngelBot:
                         tg(f"🚨 Stop on {leg.symbol}: only {fill[1]} bought back, {leg.qty} still open - retrying.")
                     else:
                         tg(f"🚨 Stop on {leg.symbol} could not be executed - retrying next loop.")
+            if HEDGE_ENABLED or any(l.is_hedge and l.active for l in self.legs):
+                self.close_orphan_hedges(ltp or {})
             time.sleep(POLL_SECS)
 
         if not self.halted:
             rem = [l for l in self.legs if l.active]
             if rem:
                 ltp = self.broker.ltp(EXCH, [l.token for l in rem])
-                # time exit, or both short legs already stopped: then only this session's hedges are left
+                # time exit (a hedge still open after both shorts stopped, e.g. its sale failed, goes here too)
                 self.close_all(ltp, "TIME_EXIT" if now_ist() >= exit_time else "SHORTS_CLOSED")
         # an exit that failed is retried every 10 s for 5 minutes (never past ab.LAST_EXIT_TRY, 1 min before AngelOne's square-off)
         last = min(exit_time + datetime.timedelta(minutes=5), at_ist(self.today, *ab.LAST_EXIT_TRY))
@@ -906,6 +938,12 @@ class LemonnDualAngelBot:
            f"hedges {'ON (≤ ₹' + format(HEDGE_MAX_PREMIUM, 'g') + ', bought first)' if HEDGE_ENABLED else 'OFF'} | "
            f"exch SL {'ON' if USE_EXCHANGE_SL and not PAPER_MODE else 'OFF'}")
         self.reconcile_positions()
+
+        if self.phase == "init" and SKIP_EXPIRY_DAY and self.expiry == self.today:
+            self.phase, self.info["decision"] = "done", "SKIP: expiry day"
+            self.save_state()
+            return tg(f"📅 Lemonn v3 ({INDEX}): no trade today, it is the {INDEX} weekly expiry day "
+                      f"({self.expiry:%a %d %b}). Both sessions skipped (rule from 8 Dec 2026).")
 
         if self.phase == "init":
             wait_until(at_ist(self.today, 9, 15))

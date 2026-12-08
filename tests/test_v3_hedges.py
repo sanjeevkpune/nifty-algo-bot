@@ -17,8 +17,12 @@ Scenarios (NIFTY day; the SENSEX path is the same code with BFO strikes)
   W3. LIVE, hedges filled but not shown in AngelOne's position book: hedges sold back, no short sold.
   W4. PAPER: 8 legs (2 hedges + 2 shorts per session), no orders.
   W5. AO_V3_HEDGE off: old naked legs only.
-  W6. LIVE, both morning shorts stopped: the morning hedges are sold at once (SHORTS_CLOSED), not held to 14:15.
+  W6. LIVE, both morning shorts stopped: each morning hedge is sold as soon as its own short is stopped.
   W7. Sheet: rows written under the real tab's own header by column name; new hedge columns added at the end.
+  W8. LIVE, only the CE short stopped (8 Dec 2026): the CE hedge is sold at once for the bot's own quantity; the PE
+      short and PE hedge stay on until the morning exit.
+  W9. Expiry day (8 Dec 2026): master expiry = today -> no order, both sessions skipped, Telegram says so (live and
+      paper); a non-expiry day (nearest expiry next week) trades both sessions as before.
 """
 # The repo root (bots, helpers) goes on the path and is the working folder, as for the other tests in tests/.
 import os as _os
@@ -207,12 +211,91 @@ def w6_both_shorts_stopped():
     stops = [l for l in m if not l["is_hedge"] and "SL" in l["exit_reason"]]
     hedges = [l for l in m if l["is_hedge"]]
     check("W6 both morning shorts stopped", len(stops) == 2, [(l["opt_type"], l["exit_reason"]) for l in m])
-    check("W6 morning hedges sold as soon as both shorts were closed (SHORTS_CLOSED, not TIME_EXIT)",
-          len(hedges) == 2 and all(l["exit_reason"] == "SHORTS_CLOSED" for l in hedges),
+    check("W6 each morning hedge sold as soon as its own short was stopped (not held to TIME_EXIT)",
+          len(hedges) == 2 and all(l["exit_reason"] == f"{l['opt_type']}_SHORT_STOPPED" for l in hedges),
           [(l["symbol"], l["exit_reason"]) for l in hedges])
     check("W6 afternoon skipped by the chop breaker, flat",
           not any(l["session"] == "AFTERNOON_ATM" for l in st["legs"]) and all(v == 0 for v in fake.net.values()),
           fake.net)
+
+
+def w8_one_short_stopped():
+    """8 Dec 2026 (user): only the CE short is stopped -> the CE hedge is sold at once (bot's own qty), the PE
+    short and the PE hedge stay on until the 14:15 morning exit."""
+    def spot(t):
+        if t < at(10, 30):
+            return 24000
+        return 24000 + min(250, (t - at(10, 30)).total_seconds() / 10)
+    clock = Clock(at(9, 12))
+    fake = FakeSmart(clock, make_prices(spot))
+    bot, st, msgs = run(fake, clock)
+    m = {(l["opt_type"], l["is_hedge"]): l for l in st["legs"] if l["session"] == "MORNING_OTM2"}
+    sce, spe, hce, hpe = m[("CE", False)], m[("PE", False)], m[("CE", True)], m[("PE", True)]
+    o = fake.orders                       # the CE stop is the resting exchange SL (variety STOPLOSS) in live
+    ce_stop = idx(o, lambda x: x["symboltoken"] == sce["token"] and x["transactiontype"] == "BUY"
+                  and str(x.get("status")) == "complete")
+    hce_sell = idx(o, lambda x: x["symboltoken"] == hce["token"] and x["transactiontype"] == "SELL")
+    spe_buy = idx(o, lambda x: x["symboltoken"] == spe["token"] and x["transactiontype"] == "BUY"
+                  and x["variety"] == "NORMAL")   # its exit (not the re-placed cost stop)
+    check("W8 CE short stopped, PE short held to the morning exit",
+          "SL" in sce["exit_reason"] and spe["exit_reason"] == "TIME_EXIT", (sce["exit_reason"], spe["exit_reason"]))
+    check("W8 CE hedge sold right after the CE stop (before the PE short's exit)",
+          hce["exit_reason"] == "CE_SHORT_STOPPED" and hce_sell and ce_stop and spe_buy
+          and max(ce_stop) < min(hce_sell) < min(spe_buy), (hce["exit_reason"], ce_stop, hce_sell, spe_buy))
+    check("W8 CE hedge sale = this bot's own quantity",
+          sum(int(o[i]["filledshares"]) for i in hce_sell) == hce["qty"], [o[i]["quantity"] for i in hce_sell])
+    check("W8 PE hedge stays with the PE short until the time exit",
+          hpe["exit_reason"] == "TIME_EXIT", hpe["exit_reason"])
+    check("W8 Telegram says the CE hedge was sold; flat at the end",
+          any("hedge" in x and "sold" in x and hce["symbol"] in x for x in msgs) and all(v == 0 for v in fake.net.values()),
+          fake.net)
+
+
+def w9_expiry_day_skipped():
+    """8 Dec 2026 (user): no v3 session on the index's own expiry day (date from the scrip master)."""
+    for paper in (False, True):
+        clock = Clock(at(9, 12))
+        fake = FakeSmart(clock, make_prices(lambda t: 24000))
+        br = T.setup(v3, clock, fake, paper=paper)
+        v3.SKIP_EXPIRY_DAY = True
+        msgs = []
+        v3.tg = lambda m: msgs.append(m)
+        try:
+            bot = v3.LemonnDualAngelBot(broker=br)
+            bot.run()
+            st = json.load(open(bot.state_path))
+        finally:
+            v3.tg, v3.SKIP_EXPIRY_DAY = TG3, False
+        mode = "paper" if paper else "live"
+        check(f"W9 {mode}: expiry day (master expiry = today) -> no order, no leg, phase done",
+              fake.orders == [] and not st.get("legs") and st.get("phase") == "done"
+              and st.get("info", {}).get("decision") == "SKIP: expiry day", (len(fake.orders), st.get("info")))
+        check(f"W9 {mode}: Telegram says both sessions are skipped for the expiry day",
+              any("expiry day" in m and "skipped" in m for m in msgs), msgs[-2:])
+    # the day before / after expiry (master's nearest expiry is a later date): trades as usual
+    clock = Clock(at(9, 12))
+    fake = FakeSmart(clock, make_prices(lambda t: 24000))
+    br = T.setup(v3, clock, fake, paper=False)
+    v3.SKIP_EXPIRY_DAY = True
+    real_master = T.ab.load_index_master
+    def later_expiry(today, state_dir, log=print):
+        m = real_master(today, state_dir, log=log)
+        nxt = (T.DAY + T.dt.timedelta(days=7)).isoformat()
+        for r in m["options"]:
+            r["expiry"] = nxt
+        return m
+    T.ab.load_index_master = later_expiry
+    msgs = []
+    v3.tg = lambda m: msgs.append(m)
+    try:
+        bot = v3.LemonnDualAngelBot(broker=br)
+        bot.run()
+        st = json.load(open(bot.state_path))
+    finally:
+        v3.tg, v3.SKIP_EXPIRY_DAY, T.ab.load_index_master = TG3, False, real_master
+    check("W9 not an expiry day (nearest expiry next week): both sessions trade as before",
+          {l["session"] for l in st["legs"]} == {"MORNING_OTM2", "AFTERNOON_ATM"} and not any("expiry day" in m for m in msgs),
+          [l["session"] for l in st["legs"]])
 
 
 class FakeWS:
@@ -266,7 +349,8 @@ def w7_sheet_by_header():
 
 if __name__ == "__main__":
     for t in (w1_live_full_day, w2_live_hedge_not_filled, w3_not_in_position_book, w4_paper, w5_hedge_off,
-              w6_both_shorts_stopped, w7_sheet_by_header):
+              w6_both_shorts_stopped, w7_sheet_by_header, w8_one_short_stopped,
+              w9_expiry_day_skipped):
         try:
             t()
         except Exception as e:

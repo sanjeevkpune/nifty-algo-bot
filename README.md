@@ -67,7 +67,7 @@ promise of future returns.
 |---|---|---|---|---|---|---|---|---|
 | Adaptive Strangle (V4.4) | NIFTY next-week options | Intraday | Bot settings | `adaptive_strangle_v2.py` | ₹3.91L (Oct 23 - Oct 26) | 10.6% | −₹28k | 11 / 37 |
 | Lemonn v4 sideways straddle | NIFTY weekly, 0-3 days to expiry | Intraday | Bot settings | `lemonn_nifty_sideways_v4_angelone.py` | ₹10.99L (Oct 21 - Oct 26) | 18.0% | −₹1.36L | 17 / 61 |
-| Lemonn v3 dual-session | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu | Intraday, 2 sessions | Bot settings | `lemonn_dual_session_v3_angelone.py` | ₹9.04L (Aug 23 - Oct 26) | 23.2% | −₹53k | 6 / 39 |
+| Lemonn v3 dual-session | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu (expiry days skipped) | Intraday, 2 sessions | Bot settings | `lemonn_dual_session_v3_angelone.py` | ₹9.04L (Aug 23 - Oct 26) | 23.2% | −₹53k | 6 / 39 |
 | Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Bot settings | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
 | MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Bot settings | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
 | 45-21 DTE NIFTY Strangle (3% OTM, 1.5x credit stop) | NIFTY monthly, short CE + PE | Positional (~3 weeks) | Bot settings | `strangle_45_21/strangle_45_21_bot.py` | ₹19.7L at 5 lots (Dec 19 - Oct 26, user's 1-min data*) | 23.8% | −₹3.23L MTM | 21 / 83 |
@@ -129,12 +129,15 @@ so it will differ from the 15-slot backtest.
 * **Hedges first (from 8 Dec 2026, same rule as Lemonn v4 / Adaptive):** in each session the bot buys the OTM CE
   beyond the short CE and the OTM PE beyond the short PE, each the strike nearest the short at **₹5 or less**, confirms
   both are filled in full (live: shown in AngelOne positions as this bot's own share), and only then sells; otherwise
-  any hedge bought is sold back and that session is not traded. A session's hedges stay on until both its short legs
-  are closed (stop or time exit), then they are sold; every exit closes the short legs first, then the hedges. The
+  any hedge bought is sold back and that session is not traded. When a short leg is stopped, the hedge on the same
+  side is sold at once (from 8 Dec 2026; only this bot's quantity); every exit closes the short legs first, then the hedges. The
   morning hedges are sold at the morning exit and the afternoon buys its own. Never a strike the Adaptive Strangle
   holds. `AO_V3_HEDGE=0` = old naked legs; `AO_V3_HEDGE_MAX_PREMIUM` (default 5).
 * **Exits:** morning 14:15 (NIFTY) / 13:30 (SENSEX); afternoon **15:10**.
-* **Filters:** whole day skipped if the index opens > 0.5% from the previous close, or on a holiday / key event day;
+* **Filters:** whole day skipped on the index's own **weekly expiry day** (from 8 Dec 2026: NIFTY Tuesday, SENSEX
+  Thursday, or the day a holiday moves it to; real date from the scrip master; `AO_V3_SKIP_EXPIRY=0` turns it off;
+  backtest Sep 2025-Oct 2026, 5 lots: −₹3k → +₹82k, drawdown −₹80k → −₹51k), if the index opens > 0.5% from the
+  previous close, or on a holiday / key event day;
   morning skipped if the 09:15-09:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX); afternoon skipped if both
   morning legs were stopped or the morning lost ≥ ₹12,000.
 * **Risk:** 50% stop on each short leg (resting SL-limit order at the exchange); once one leg is stopped the other's stop
