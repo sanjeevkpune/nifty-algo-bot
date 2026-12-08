@@ -4,7 +4,7 @@ set -e
 echo "=== System Optimization & Time Sync ==="
 sudo apt-get update
 # Install chrony to fix TOTP drift, along with Python and Git
-sudo apt-get install -y chrony python3-pip git python3-venv
+sudo apt-get install -y chrony python3-pip git python3-venv openssh-client
 
 # Force system clock synchronization immediately
 sudo systemctl enable chrony
@@ -56,16 +56,73 @@ mkdir -p "$TARGET_DIR"
 git config --global --add safe.directory "$TARGET_DIR" || true
 cd "$TARGET_DIR"
 
-# 4c. Clone or Update Repository
-if [ -d ".git" ]; then
-    git fetch --all || echo "Warning: Git fetch failed."
-    git reset --hard origin/main || echo "Warning: Git reset failed."
+# 4c. Read-only access to the GitHub repo (needed once the repo is private).
+# The deploy key comes from the VM metadata 'repo-deploy-key-b64', which "Deploy to VM" copies from the
+# GitHub secret REPO_DEPLOY_KEY. With a key, git fetches over SSH; the key is also saved as the repo's
+# core.sshCommand, so the workflows' "sudo git fetch origin main" and the Hilega-Milega paper bot use it.
+# Without a key (or if SSH fails), plain HTTPS is tried, which only works while the repo is public.
+# If every fetch fails the VM keeps running the code already on its disk.
+REPO_SSH_URL="git@github.com:sanjeevkpune/nifty-algo-bot.git"
+KEY_FILE=/etc/trade-config/repo_deploy_key
+KNOWN_HOSTS=/etc/trade-config/github_known_hosts
+GIT_SSH_CMD="ssh -i ${KEY_FILE} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${KNOWN_HOSTS}"
+{ set +x; } 2>/dev/null   # never print the key into the boot log
+mkdir -p /etc/trade-config
+USE_SSH=0
+REPO_KEY_B64=$(curl -sf -H "Metadata-Flavor: Google" "http://metadata.google.internal/computeMetadata/v1/instance/attributes/repo-deploy-key-b64")
+if [ -n "$REPO_KEY_B64" ] && echo "$REPO_KEY_B64" | base64 -d > "${KEY_FILE}.new" 2>/dev/null && grep -q "PRIVATE KEY" "${KEY_FILE}.new"; then
+    [ -n "$(tail -c1 "${KEY_FILE}.new")" ] && echo >> "${KEY_FILE}.new"   # ssh rejects a key without the final newline
+    mv "${KEY_FILE}.new" "$KEY_FILE"
+    chown ${USER_NAME}:${USER_NAME} "$KEY_FILE"
+    chmod 600 "$KEY_FILE"
+    # GitHub's SSH host keys from its HTTPS API (certificate-checked); ssh-keyscan only if the API is unreachable
+    if curl -sf --max-time 20 https://api.github.com/meta \
+         | python3 -c 'import json,sys; [print("github.com", k) for k in json.load(sys.stdin)["ssh_keys"]]' > "${KNOWN_HOSTS}.new" \
+       && [ -s "${KNOWN_HOSTS}.new" ]; then
+        mv "${KNOWN_HOSTS}.new" "$KNOWN_HOSTS"
+    elif ssh-keyscan -t ed25519,ecdsa,rsa github.com > "${KNOWN_HOSTS}.new" 2>/dev/null && [ -s "${KNOWN_HOSTS}.new" ]; then
+        mv "${KNOWN_HOSTS}.new" "$KNOWN_HOSTS"
+    fi
+    rm -f "${KNOWN_HOSTS}.new"
+    chmod 644 "$KNOWN_HOSTS" 2>/dev/null
+    [ -s "$KNOWN_HOSTS" ] && USE_SSH=1 || echo "Warning: could not get GitHub's SSH host keys; using plain HTTPS."
 else
-    git clone "$REPO_URL" .
-    CLONE_STATUS=$?
+    rm -f "${KEY_FILE}.new"
+    echo "No repo deploy key in the VM metadata: using plain HTTPS (works only while the repo is public)."
+fi
+unset REPO_KEY_B64
+set -x
+
+# 4d. Clone or Update Repository
+if [ -d ".git" ]; then
+    if [ "$USE_SSH" = "1" ]; then
+        git remote set-url origin "$REPO_SSH_URL"
+        git config core.sshCommand "$GIT_SSH_CMD"
+    else
+        git remote set-url origin "$REPO_URL"
+        git config --unset core.sshCommand
+    fi
+    if git fetch origin; then
+        git reset --hard origin/main || echo "Warning: Git reset failed."
+    elif [ "$USE_SSH" = "1" ] && git -c core.sshCommand= fetch "$REPO_URL" "+refs/heads/main:refs/remotes/origin/main"; then
+        echo "Warning: fetch with the deploy key failed (is the key added under the repo's Settings > Deploy keys?); got the code over plain HTTPS instead."
+        git reset --hard origin/main || echo "Warning: Git reset failed."
+    else
+        echo "Warning: Git fetch failed: the VM runs the code already on its disk."
+        echo "If the repo is PRIVATE, check the REPO_DEPLOY_KEY secret and run 'Deploy to VM' (update metadata only)."
+    fi
+else
+    CLONE_STATUS=1
+    if [ "$USE_SSH" = "1" ]; then
+        git clone -c core.sshCommand="$GIT_SSH_CMD" "$REPO_SSH_URL" . && CLONE_STATUS=0
+    fi
     if [ $CLONE_STATUS -ne 0 ]; then
-        echo "CRITICAL ERROR: git clone failed with status $CLONE_STATUS."
-        echo "If your GitHub repository is PRIVATE, this will always fail because the VM has no authentication token."
+        git clone "$REPO_URL" . && CLONE_STATUS=0
+        [ $CLONE_STATUS -eq 0 ] && [ "$USE_SSH" = "1" ] && git remote set-url origin "$REPO_SSH_URL" && git config core.sshCommand "$GIT_SSH_CMD"
+    fi
+    if [ $CLONE_STATUS -ne 0 ]; then
+        echo "CRITICAL ERROR: git clone failed."
+        echo "If the repo is PRIVATE, add the read-only deploy key (GitHub secret REPO_DEPLOY_KEY) and run 'Deploy to VM' (update metadata only)."
         exit 1
     fi
 fi
