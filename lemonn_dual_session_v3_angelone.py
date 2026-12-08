@@ -729,9 +729,9 @@ class LemonnDualAngelBot:
                 self._ws = sh.worksheet(SHEET_TAB)
                 have = self._ws.row_values(1)
                 if have and len(have) < len(LEG_HEADER) and have == LEG_HEADER[:len(have)]:
-                    for i in range(len(have), len(LEG_HEADER)):     # add Source / Margin ₹ to an older tab
-                        self._ws.update_cell(1, i + 1, LEG_HEADER[i])
-            except Exception:
+                    # add Source / Margin ₹ to an older tab (grows the grid first: AO_Dual_v3 was 13 columns wide)
+                    ab.add_header_cells(self._ws, len(have) + 1, LEG_HEADER[len(have):])
+            except gspread.exceptions.WorksheetNotFound:
                 self._ws = sh.add_worksheet(title=SHEET_TAB, rows="2000", cols=str(len(LEG_HEADER)))
                 self._ws.append_row(LEG_HEADER)
         return self._ws

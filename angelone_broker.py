@@ -84,6 +84,21 @@ def tick(px: float) -> float:
     return round(round(max(TICK, px) / TICK) * TICK, 2)
 
 
+# ------------------------------------------------------------------ sheet tabs
+def add_header_cells(ws, start_col: int, names) -> None:
+    """Write `names` into row 1 from column `start_col` (1-based), growing the tab's grid first. A tab made with
+    cols=len(old header) has no room for new header cells, and writing past the grid fails with 'exceeds grid
+    limits' - which lost the Lemonn v4 day rows from 4 Dec 2026 (the hedge columns) and the v3 rows (Margin ₹)."""
+    names = list(names)
+    if not names:
+        return
+    need = start_col - 1 + len(names) - int(getattr(ws, "col_count", 0) or 0)
+    if need > 0:
+        ws.add_cols(need)
+    for i, h in enumerate(names):
+        ws.update_cell(1, start_col + i, h)
+
+
 # ------------------------------------------------------------------ scrip master
 def load_index_master(today: datetime.date, state_dir: str, log=print) -> Dict:
     """Slim scrip master for the indices in FNO_EXCH (NIFTY, SENSEX, BANKNIFTY):
