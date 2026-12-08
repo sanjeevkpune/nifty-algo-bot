@@ -408,7 +408,7 @@
       ],
       [
         "Index",
-        "NIFTY Mon/Tue/Fri · SENSEX Wed/Thu"
+        "NIFTY Mon/Tue/Fri · SENSEX Wed/Thu (not on its expiry day)"
       ],
       [
         "Size",
@@ -501,7 +501,7 @@
           "50% stop on each short leg, resting SL-limit order at the exchange.",
           "Once one leg is stopped, the other leg's stop moves to its entry +10%.",
           "Daily hard stop at -₹45,000.",
-          "Stops apply to the short legs; once both shorts of a session are closed, its hedges are sold too."
+          "Stops apply to the short legs; when a short is stopped, the hedge on the same side is sold at once (from 8 Dec 2026)."
         ]
       },
       {
@@ -524,6 +524,7 @@
         "kind": "filter",
         "title": "Filters",
         "items": [
+          "Whole day skipped on the index's own weekly expiry day (from 8 Dec 2026): NIFTY Tuesday, SENSEX Thursday, or the day a holiday moves it to.",
           "Whole day skipped if the index opens more than 0.5% from the previous close.",
           "Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX).",
           "Afternoon skipped if both morning legs were stopped or the morning P&L is -₹12,000 or worse.",
@@ -956,7 +957,7 @@
         "kind": "sl",
         "title": "Stop loss",
         "items": [
-          "50% stop on each short leg; only the leg that hits closes.",
+          "50% stop on each short leg; only the leg that hits closes, and the hedge on its side is sold with it (from 8 Dec 2026).",
           "SENSEX trailing stop for the whole day: at ₹10,000 profit lock ₹3,750, then ₹50 more for every ₹100."
         ]
       },

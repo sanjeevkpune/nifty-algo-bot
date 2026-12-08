@@ -12,7 +12,9 @@ Strategy (Lemonn "Sunshine & Sunset", user's version of 30 Nov 2026, "expiry day
         NIFTY   morning hedges 09:21, sell 09:22, exit 10:16   afternoon hedges 14:26, sell 14:27, exit 15:20
         SENSEX  morning hedges 09:21, sell 09:22, exit 10:30   afternoon hedges 13:34, sell 13:35, exit 15:20
   * Stop loss 50% on each short leg separately (premium 1.5x its sell price): only that leg is closed.
-    No re-entry. Hedges stay on until the session exit time.
+    No re-entry. When a short leg's stop closes it, the hedge on the same side (call hedge for the short
+    call, put hedge for the short put) is sold at once (8 Dec 2026, user: it protects nothing any more); the
+    other side's short and hedge stay on until the session exit time. Only this bot's own quantity is sold.
   * SENSEX only: one trailing stop for the whole day, per lot: once the day's profit (all legs, hedges
     included, before charges) reaches Rs 2,000 per lot, Rs 750 per lot is locked; every further Rs 20
     per lot raises the lock by Rs 10 per lot. If the profit falls back to the lock, everything is
@@ -91,6 +93,7 @@ SL_PCT = float(env("SNS_SL_PCT", "50"))
 HEDGE_MAX_PREMIUM = float(env("SNS_HEDGE_MAX_PREMIUM", "5"))
 HEDGE_SCAN_STRIKES = int(env("SNS_HEDGE_SCAN_STRIKES", "40"))
 HEDGE_FALLBACK_STRIKES = int(env("SNS_HEDGE_FALLBACK_STRIKES", "20"))
+HEDGE_RETRY_SECS = 30        # a hedge sale (its short was stopped) that failed is tried again after this
 ENTRY_GRACE_MIN = int(env("SNS_ENTRY_GRACE_MIN", "5"))
 POLL_SECS = float(env("SNS_POLL_SECS", "3"))
 DATA_FAIL_ALERT_SECS = int(env("SNS_DATA_FAIL_ALERT_SECS", "60"))
@@ -1116,7 +1119,9 @@ class Day:
                     self.write_sheet(name)
                     log(f"{name}: SL hit {l['symbol']} exit {l['exit']:.2f}")
                     tg(f"{TAG} · {self.st['index']} {name}\n🛑 Stop loss {l['symbol']}: sold {l['entry']:.2f}, "
-                       f"bought back {l['exit']:.2f} (SL {l['sl']:.2f}) → ₹{leg_pnl(l):+,.0f}. Other legs stay on.")
+                       f"bought back {l['exit']:.2f} (SL {l['sl']:.2f}) → ₹{leg_pnl(l):+,.0f}. "
+                       f"Its hedge is sold now; the other side stays on.")
+            self.close_orphan_hedges(name, s)
             if trail and ((self.st.get("trail") or {}).get("hit") or self.check_trail(trail)):
                 if self.unwind(s, "TRAILING SL", tries=1):
                     break
@@ -1126,6 +1131,29 @@ class Day:
                 self.save()
                 last_save = time.time()
             sleep(POLL_SECS)
+
+    def close_orphan_hedges(self, name, s):
+        """8 Dec 2026 (user): a hedge whose own short (HCE for SCE, HPE for SPE) is closed is sold at once,
+        instead of being held to the session exit. Only this bot's quantity (close_leg sizes it from AngelOne's
+        positions); a failed sale is tried again after HEDGE_RETRY_SECS. Also catches a stop hit before a restart."""
+        L = s.get("legs", {})
+        for short_role, hedge_role in (("SCE", "HCE"), ("SPE", "HPE")):
+            sh, h = L.get(short_role), L.get(hedge_role)
+            if not sh or not h or sh.get("entry") is None or sh.get("exit") is None:
+                continue                      # no short sold on this side, or it is still on
+            if h.get("entry") is None or h.get("exit") is not None:
+                continue
+            if time.time() < h.get("retry_at", 0):
+                continue
+            if self.close_leg(h, f"{short_role[1:]} short stopped"):
+                h.pop("retry_at", None)
+                self.save()
+                self.write_sheet(name)
+                log(f"{name}: hedge {h['symbol']} sold at {h['exit']:.2f} (its short {sh['symbol']} was stopped)")
+                tg(f"{TAG} · {self.st['index']} {name}\n🛡️ Hedge {h['symbol']} sold @ {h['exit']:.2f} "
+                   f"(bought {h['entry']:.2f}) → ₹{leg_pnl(h):+,.0f}, because {sh['symbol']} was stopped.", loud=False)
+            else:
+                h["retry_at"] = time.time() + HEDGE_RETRY_SECS
 
     def check_trail(self, trail):
         tr = self.st.setdefault("trail", {"peak": 0.0, "lock": None, "hit": False})

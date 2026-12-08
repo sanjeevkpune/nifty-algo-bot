@@ -24,7 +24,8 @@ so the live Adaptive Strangle's session is left alone.
 * **Hedges first, then sells**: both hedges must be bought and confirmed filled before the straddle is sold.
   If either hedge cannot be filled, the other is sold back and the session is skipped. The sell step checks
   the confirmation again before selling.
-* Hedges stay on until the session exit, even if both short legs are stopped out. No re-entry.
+* When a short leg is stopped, the hedge on the same side is sold at once (from 8 Dec 2026, user; only this bot's
+  quantity, sized from AngelOne's positions). The other side's short and hedge stay on until the session exit. No re-entry.
 * Friday is never traded. Holidays come from `etf_dukan/nse_holidays.txt`.
 
 ## Live orders
