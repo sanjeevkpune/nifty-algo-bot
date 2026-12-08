@@ -50,7 +50,7 @@ STT on the sell, exchange, SEBI, stamp and GST.
   `angelone_broker.py`), so AngelOne's 15:25 intraday square-off never touches the overnight buy.
 * Before a buy: funds must cover 1.2x the premium; a strike that the live Adaptive Strangle or the live MACD HA spread
   holds is refused. A buy that does not fill completely is sold back (up to 3 tries a side).
-* On the buy day a resting **STOPLOSS_LIMIT** sell at the SL (limit 20% below) protects the position if the VM dies
+* On the buy day a resting **STOPLOSS_LIMIT** sell at the SL (limit 10% below, `SB_SL_LIMIT_PCT`) protects the position if the VM dies
   (`SB_EXCHANGE_SL=0` turns it off). Its status is read every 15 s. Before any other exit it is cancelled and the
   cancel is confirmed; if it cannot be confirmed, no sell is sent (that could sell twice) and Telegram rings.
 * Exits sell only the bot's own quantity: AngelOne's CARRYFORWARD net minus what the MACD HA spread holds. The MACD bot
