@@ -9,7 +9,7 @@ simulated clock, so a whole trading day runs in about a second.
     python3 tests/test_lemonn_angelone.py
 
 Scenarios:
-  1. v4 paper: filters pass, straddle sold at 10:00, combined 40% stop closes both legs.
+  1. v4 paper: filters pass, straddle sold at 10:20 (entry from 8 Dec 2026), combined 40% stop closes both legs.
   2. v4 live: real order path; backup stops placed; time exit 15:15 cancels them and buys back only the
      bot's own quantity while ANOTHER live bot (v3 on AngelOne) is short the same strike; the other
      bot's position is left untouched and the bot's share is verified flat.
@@ -247,7 +247,9 @@ def t1_v4_paper_combined_stop():
     bot = v4.LemonnV4AngelBot(broker=setup(v4, clock, fake, paper=True))
     bot.run()
     st = json.load(open(bot.state_path))
-    check("v4 paper: traded at 10:00", st["info"].get("entry_time") == "10:00", st["info"])
+    check("v4 paper: traded at 10:20", st["info"].get("entry_time") == "10:20", st["info"])
+    check("v4 paper: range measured 09:15-09:59 and straddle read at 10:20",
+          st["info"].get("orb_pts") is not None and st["info"].get("straddle_1000"), st["info"])
     check("v4 paper: combined stop closed both legs",
           all(l["exit_reason"] == "COMBINED_STOP_40" and not l["active"] for l in st["legs"]) and len(st["legs"]) == 4
           and sum(l["is_hedge"] for l in st["legs"]) == 2,

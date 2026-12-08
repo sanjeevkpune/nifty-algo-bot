@@ -279,7 +279,7 @@ def v1_live_full_day():
           len(hedges) == 2 and {l["opt_type"] for l in hedges} == {"CE", "PE"} and hb and ss and max(hb) < min(ss),
           (hb, ss))
     k = st["info"].get("strike")
-    p = fake.prices(at(10, 0))
+    p = fake.prices(at(10, 20))   # v4 entry 10:20 from 8 Dec 2026
     hce = [l for l in hedges if l["opt_type"] == "CE"][0]
     hpe = [l for l in hedges if l["opt_type"] == "PE"][0]
     check("V1 hedge = OTM strike nearest ATM at <= Rs 5",

@@ -72,14 +72,14 @@
       "v3"
     ],
     [
-      "10:00",
-      "Lemonn v4 straddle entry window (10:00-10:05)",
-      "v4"
-    ],
-    [
       "10:16",
       "Sunshine & Sunset morning exit (NIFTY; SENSEX 10:30)",
       "sns"
+    ],
+    [
+      "10:20",
+      "Lemonn v4 straddle entry window (10:20-10:25)",
+      "v4"
     ],
     [
       "10:30",
@@ -326,8 +326,8 @@
             "Measures gap and 9:15-9:59 range"
           ],
           [
-            "10:00",
-            "Buy + confirm both hedges, then sell ATM CE + PE (till 10:05)"
+            "10:20",
+            "Buy + confirm both hedges, then sell ATM CE + PE (till 10:25)"
           ],
           [
             "15:15",
@@ -348,11 +348,11 @@
       },
       {
         "kind": "entry",
-        "title": "Entry, 10:00-10:05",
+        "title": "Entry, 10:20-10:25 (from 8 Dec 2026; was 10:00)",
         "items": [
           "Opening gap 0.5% or less.",
           "9:15-9:59 range 140 points or less.",
-          "At least 2 of 4 sideways signs: India VIX at most previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:00 cheaper than the same strike at 9:20; 5-min ADX(14) below 20.",
+          "At least 2 of 4 sideways signs: India VIX at most previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:20 cheaper than the same strike at 9:20; 5-min ADX(14) below 20.",
           "Buy both hedges first; sell the straddle only after both are filled in full (live: shown in AngelOne positions as this bot's own), else any hedge bought is sold back and there is no trade that day."
         ]
       },
@@ -1011,7 +1011,7 @@
     {
       "id": "v4",
       "days": "NIFTY expiry week: 0-3 trading days to expiry (Thu, Fri, Mon, Tue)",
-      "entry": "10:00-10:05 am (hedges bought and confirmed first)",
+      "entry": "10:20-10:25 am (hedges bought and confirmed first)",
       "exit": "3:15 pm, or the 40% combined stop",
       "holding": "Intraday"
     },

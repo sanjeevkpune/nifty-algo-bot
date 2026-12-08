@@ -25,12 +25,12 @@
    "NIFTY weekly options, nearest expiry. Sell ATM CE + ATM PE (spot rounded to 50), HEDGED (from 3 Dec 2026, PR #36): one OTM CE + one OTM PE, the strike nearest ATM at ₹5 or less.",
    "Intraday (MIS), one trade a day",
    "Only 0 to 3 NSE trading days before the weekly expiry. With the Tuesday expiry: Thu, Fri, Mon, Tue (Wed skipped).",
-   "10:00-10:05, only when every filter passes: opening gap <= 0.5%, 9:15-9:59 range <= 140 pts, and at least 2 of 4 sideways signs (India VIX <= previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:00 cheaper than the same strike at 9:20; 5-min ADX(14) < 20). Hedges are bought FIRST and confirmed (filled in full; live: shown in AngelOne positions as this bot's own) before the straddle is sold; if a hedge is not confirmed, any hedge bought is sold back and there is no trade that day.",
+   "10:20-10:25 (moved from 10:00 on 8 Dec 2026, user), only when every filter passes: opening gap <= 0.5%, 9:15-9:59 range <= 140 pts, and at least 2 of 4 sideways signs (India VIX <= previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:20 cheaper than the same strike at 9:20; 5-min ADX(14) < 20). Hedges are bought FIRST and confirmed (filled in full; live: shown in AngelOne positions as this bot's own) before the straddle is sold; if a hedge is not confirmed, any hedge bought is sold back and there is no trade that day.",
    "Time exit 15:15 (from 7 Dec 2026; was 15:06 from 2 Dec; the backtest used 15:20). Every exit closes the short legs first, then the hedges.",
    "Combined stop: exit both legs when CE + PE premium is 40% above the combined entry premium (checked every ~2 s). Backup exchange stop on each leg at 2.5x entry. Daily hard stop -₹45,000.",
    "Opening gap > 0.5%; 9:15-9:59 range > 140 pts; more than 3 trading days to expiry; fewer than 2 sideways signs; weekends and NSE holidays.",
    "5 lots = 325 qty. Margin about ₹3.7-5.4L with hedges (estimate; about ₹6.8-9.8L without). The bot logs AngelOne's margin with and without hedges on every trade.",
-   "Backtest is the Tradetron mirror (template 999505270), WITHOUT hedges. It counted calendar days to expiry; the bot counts trading days since 28 Nov 2026. Hedges cost an estimated ₹500-1,500 per trade at 5 lots (time decay + 4 extra orders) and cap the loss on a big spike.",
+   "Backtest is the Tradetron mirror (template 999505270), WITHOUT hedges, with the old 10:00 entry. 8 Dec 2026 backtest on own 1-min data (Feb 2020-Oct 2026, 5 lots, Rs5 hedges, all costs + 0.5% slippage): 10:00 Rs2.23L / DD -3.08L; 10:20 with range 9:15-9:59 Rs2.30L / DD -3.10L (chosen). It counted calendar days to expiry; the bot counts trading days since 28 Nov 2026. Hedges cost an estimated ₹500-1,500 per trade at 5 lots (time decay + 4 extra orders) and cap the loss on a big spike.",
    "Bot code + Tradetron backtest ttbt-999417618261122"
   ],
   [
