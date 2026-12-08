@@ -679,6 +679,9 @@ def build(raw, errors):
                       "avg_net": (round(sum(num(r.get("net_p_l")) for r in b_closed) / len(b_closed), 0) if b_closed else None),
                       "exits": ", ".join(f"{k} {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1])) or "—",
                       "picks_today": sum(1 for r in b_picks if str(r.get("date")) == tday and r.get("status") in ("WATCH", "BOUGHT", "NO TRIGGER")),
+                      "indices_today": " + ".join(sorted({str(r.get("index")) for r in b_picks if str(r.get("date")) == tday},
+                                                         key=lambda x: ["NIFTY", "BANKNIFTY", "SENSEX"].index(x)
+                                                         if x in ("NIFTY", "BANKNIFTY", "SENSEX") else 9)) or "—",
                       "capital": b_last.get("capital_in_open_buys"), "lots": b_last.get("lots")}}
     strategies.append({"id": "sb", "name": "SAHI BTST option buying", "broker": "AngelOne prices",
                        "basis": "realised + open, net of charges",

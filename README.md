@@ -286,6 +286,9 @@ confirm box. Every run posts the result to Telegram; run it with everything on "
 The values are kept in the VM metadata key `bot-settings` (numbers only) and override the defaults in
 `startup.sh` / the `EKD_PAPER_MODE` variable. If the VM is running outside 09:00-15:35 IST they are applied at once,
 otherwise from the next boot. A bot that is already running keeps its settings until its next start.
+**SAHI BTST indices** (NIFTY / BANKNIFTY / SENSEX, any mix, or none) is a separate dropdown in the same workflow. When
+it is the only change it is written on a running VM at any time and the bot reads it before its 9:25 picks, so it
+can be changed for a particular day (see `sahi_btst/README.md`).
 
 The crontab is written by `startup.sh` (plus `etf_dukan/setup_etf_dukan.sh` for the ETF line and `setup_vm_extras.sh`
 for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine & Sunset, MACD HA, SAHI BTST and 45-21 strangle bots and the two Lemonn AngelOne bots) on every boot. Edit the schedule there, not on the VM.

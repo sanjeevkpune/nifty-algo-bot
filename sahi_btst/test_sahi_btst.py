@@ -7,7 +7,8 @@ Covers: expiry choice (expiry day -> next), the 0.36%-of-spot premium target wit
 Rs 50-75 band when SB_PREMIUM_PCT=0), the tie rule, the next-day exit rules, a full paper
 day (9:25 picks for NIFTY / BANKNIFTY / SENSEX, 1.3x trigger only from 11:00, same-day SL), the next morning
 (trail 15% off the high, 10:30 time exit, gap below the SL), a VM restart in the morning (high rebuilt from candles,
-an exit missed while down), a late start (9:25 prices from candles), and the LIVE order path (every order
+an exit missed while down), the index choice from Bot settings (SB_INDEX_SET, re-read before the 9:25 picks),
+a late start (9:25 prices from candles), and the LIVE order path (every order
 CARRYFORWARD, resting SL cancelled before the exit, only the bot's own quantity sold, MACD's holding left alone).
 """
 import datetime as dt
@@ -21,7 +22,8 @@ import unittest
 TMP = tempfile.mkdtemp(prefix="sb_test_")
 os.environ.update(SB_STATE_DIR=os.path.join(TMP, "st"), SB_SHARED_STATE_DIR=os.path.join(TMP, "shared"),
                   SB_LOTS="1", SB_MACD_STATE=os.path.join(TMP, "macd_ha_state.json"),
-                  SB_S45_STATE=os.path.join(TMP, "s45_state.json"), SB_PAPER_MODE="1", AO_MIN_CALL_GAP="0", AO_SHARED_SESSION="0")
+                  SB_S45_STATE=os.path.join(TMP, "s45_state.json"), SB_PAPER_MODE="1",
+                  SB_CONFIG_ENV=os.path.join(TMP, "config.env"), AO_MIN_CALL_GAP="0", AO_SHARED_SESSION="0")
 for k in ("GSHEET_ID_V2", "SB_GSHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "LIVE_LEDGER_SHEET_ID"):
     os.environ[k] = ""          # blank, not pop: config.env is loaded with setdefault and would bring real values back
 os.environ["LIVE_LEDGER_OFF"] = "1"
@@ -315,6 +317,43 @@ class PaperDayTests(unittest.TestCase):
         c = bot2.st["closed"][-1]
         self.assertIn("while the bot was down", c["exit_reason"])
         self.assertAlmostEqual(c["high"], e * 1.6, places=1)
+
+    def test_index_choice_read_at_pick_time(self):
+        self.assertEqual(B.indices_from_mask(7), ["NIFTY", "BANKNIFTY", "SENSEX"])
+        self.assertEqual(B.indices_from_mask("5"), ["NIFTY", "SENSEX"])
+        self.assertEqual(B.indices_from_mask(0), [])
+        self.assertIsNone(B.indices_from_mask("9"))
+        cfg = os.environ["SB_CONFIG_ENV"]
+        try:
+            self.assertEqual(B.todays_indices(), ["NIFTY", "BANKNIFTY", "SENSEX"])     # no file -> SB_INDICES
+            with open(cfg, "w") as f:
+                f.write("SB_LOTS=1\nSB_INDEX_SET=2\n")
+            self.assertEqual(B.todays_indices(), ["BANKNIFTY"])
+            # an open position on a dropped index is still exited the next morning
+            sm = FakeSmart()
+            with open(cfg, "w") as f:
+                f.write("SB_INDEX_SET=7\n")
+            self._one_position(sm)
+            with open(cfg, "w") as f:
+                f.write("SB_INDEX_SET=4\n")               # the user switched to SENSEX only overnight
+            bot = new_bot(sm)
+            bot.step(t(D2, "09:25"))
+            self.assertEqual(set(bot.day(D2)["picks"]), {"SENSEX"})
+            self.assertEqual(bot.day(D2)["indices"], ["SENSEX"])
+            p = bot.st["positions"][0]
+            sm.over[p["token"]] = p["sl"] - 1
+            bot.step(t(D2, "09:26"))
+            self.assertEqual(bot.st["positions"], [])
+            with open(cfg, "w") as f:
+                f.write("SB_INDEX_SET=0\n")
+            reset()
+            bot = new_bot(FakeSmart())
+            bot.step(t(D1, "09:25"))
+            self.assertEqual(bot.day(D1)["picks"], {})
+            self.assertTrue(any("not traded today" in m for m in SENT))
+        finally:
+            if os.path.exists(cfg):
+                os.remove(cfg)
 
     def test_late_start_uses_925_candle_and_band_skip(self):
         sm = FakeSmart()
