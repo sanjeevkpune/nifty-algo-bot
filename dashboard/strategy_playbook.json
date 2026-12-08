@@ -68,7 +68,7 @@
     ],
     [
       "09:50",
-      "Lemonn v3 morning strangle",
+      "Lemonn v3 morning: hedges, then OTM2 strangle",
       "v3"
     ],
     [
@@ -98,12 +98,12 @@
     ],
     [
       "13:35",
-      "SENSEX days: Lemonn v3 and Sunshine & Sunset afternoon entries",
+      "SENSEX days: Lemonn v3 and Sunshine & Sunset afternoon entries (hedges first)",
       "v3"
     ],
     [
       "14:16",
-      "NIFTY days: Lemonn v3 afternoon straddle (Sunshine & Sunset 14:27)",
+      "NIFTY days: Lemonn v3 afternoon hedges + straddle (Sunshine & Sunset 14:27)",
       "v3"
     ],
     [
@@ -399,8 +399,8 @@
     ]
   },
   "v3": {
-    "tagline": "Two short-premium sessions a day: a morning strangle and an afternoon straddle.",
-    "style": "Intraday · two sessions",
+    "tagline": "Two hedged short-premium sessions a day: a morning strangle and an afternoon straddle.",
+    "style": "Intraday · two sessions, hedged",
     "facts": [
       [
         "Broker",
@@ -416,7 +416,7 @@
       ],
       [
         "Margin",
-        "≈ ₹8-10L"
+        "≈ ₹4.5-6L per session with hedges (≈ ₹8-10L without; estimate, AngelOne's figure is logged each session)"
       ],
       [
         "Bot",
@@ -433,19 +433,19 @@
           ],
           [
             "09:50",
-            "Morning OTM2 strangle (till 10:00)"
+            "Buy + confirm both hedges, then sell the OTM2 strangle (till 10:00)"
           ],
           [
             "14:15",
-            "Morning exit"
+            "Morning exit: shorts first, then hedges"
           ],
           [
             "14:16",
-            "Afternoon ATM straddle (till 14:30)"
+            "New hedges, then the ATM straddle (till 14:30)"
           ],
           [
             "15:10",
-            "Afternoon exit"
+            "Afternoon exit: shorts first, then hedges"
           ]
         ]
       },
@@ -458,19 +458,19 @@
           ],
           [
             "09:50",
-            "Morning OTM2 strangle (till 10:00)"
+            "Buy + confirm both hedges, then sell the OTM2 strangle (till 10:00)"
           ],
           [
             "13:30",
-            "Morning exit"
+            "Morning exit: shorts first, then hedges"
           ],
           [
             "13:35",
-            "Afternoon ATM straddle (till 13:45)"
+            "New hedges, then the ATM straddle (till 13:45)"
           ],
           [
             "15:10",
-            "Afternoon exit"
+            "Afternoon exit: shorts first, then hedges"
           ]
         ]
       }
@@ -481,7 +481,8 @@
         "title": "Instrument",
         "items": [
           "NIFTY (strike step 50) on Mon, Tue, Fri; SENSEX (strike step 100) on Wed, Thu.",
-          "Nearest weekly expiry."
+          "Nearest weekly expiry.",
+          "Hedges (from 8 Dec 2026): in each session one OTM call beyond the short call and one OTM put beyond the short put, the strike nearest the short at ₹5 or less (never a strike the Adaptive Strangle holds)."
         ]
       },
       {
@@ -489,7 +490,8 @@
         "title": "Entry",
         "items": [
           "Morning 9:50-10:00: premium-matched OTM2 short strangle.",
-          "Afternoon: ATM short straddle around the synthetic future (spot + ATM CE - ATM PE). NIFTY 14:16-14:30, SENSEX 13:35-13:45."
+          "Afternoon: ATM short straddle around the synthetic future (spot + ATM CE - ATM PE). NIFTY 14:16-14:30, SENSEX 13:35-13:45.",
+          "Each session buys both hedges first; it sells only after both are filled in full (live: shown in AngelOne positions as this bot's own), else any hedge bought is sold back and that session is not traded."
         ]
       },
       {
@@ -498,7 +500,8 @@
         "items": [
           "50% stop on each short leg, resting SL-limit order at the exchange.",
           "Once one leg is stopped, the other leg's stop moves to its entry +10%.",
-          "Daily hard stop at -₹45,000."
+          "Daily hard stop at -₹45,000.",
+          "Stops apply to the short legs; once both shorts of a session are closed, its hedges are sold too."
         ]
       },
       {
@@ -513,7 +516,8 @@
         "title": "Exit",
         "items": [
           "Morning: 14:15 (NIFTY) / 13:30 (SENSEX).",
-          "Afternoon: 15:10."
+          "Afternoon: 15:10.",
+          "Every exit buys back the short legs first, then sells the hedges. The morning hedges go at the morning exit; the afternoon buys its own."
         ]
       },
       {
@@ -530,8 +534,8 @@
         "kind": "size",
         "title": "Sizing",
         "items": [
-          "5 lots, MIS (NIFTY 325 qty, SENSEX 100 qty).",
-          "Optional protection wings are off (tested worse)."
+          "5 lots, MIS (NIFTY 325 qty, SENSEX 100 qty), plus the same quantity of hedges.",
+          "Margin check before each session on the hedged position (live: skip if free funds are below margin x 1.10). AO_V3_HEDGE=0 turns hedging off."
         ]
       }
     ]
@@ -1014,7 +1018,7 @@
     {
       "id": "v3",
       "days": "NIFTY Mon, Tue, Fri · SENSEX Wed, Thu",
-      "entry": "AM 9:50-10:00 · PM NIFTY 2:16-2:30, SENSEX 1:35-1:45",
+      "entry": "AM 9:50-10:00 · PM NIFTY 2:16-2:30, SENSEX 1:35-1:45 (hedges bought and confirmed first)",
       "exit": "AM NIFTY 2:15 / SENSEX 1:30 · PM 3:10",
       "holding": "Intraday, 2 sessions"
     },

@@ -49,6 +49,7 @@ SUITES = [
     ("Adaptive Strangle: exits, rolls, lock", "test_adaptive_exit.py", 300),
     ("Lemonn v3 + v4 on AngelOne: full simulated days", "test_lemonn_angelone.py", 300),
     ("Hedges first: Adaptive Strangle + Lemonn v4", "test_hedges.py", 300),
+    ("Hedges first: Lemonn v3 dual-session", "tests/test_v3_hedges.py", 300),
     ("Shared AngelOne session", "test_ao_session.py", 300),
     ("Key market event days", "test_market_events.py", 120),
     ("Hourly consolidated P&L", "test_hourly_pnl.py", 120),

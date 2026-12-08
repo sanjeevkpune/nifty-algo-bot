@@ -123,14 +123,23 @@ so it will differ from the 15-slot backtest.
 
 * **What:** NIFTY on Mon/Tue/Fri, SENSEX on Wed/Thu, nearest weekly expiry.
   Morning 09:50-10:00: premium-matched OTM2 short strangle. Afternoon (NIFTY 14:16-14:30, SENSEX 13:35-13:45):
-  synthetic-future ATM short straddle.
+  synthetic-future ATM short straddle. Both sessions are **hedged**.
+* **Hedges first (from 8 Dec 2026, same rule as Lemonn v4 / Adaptive):** in each session the bot buys the OTM CE
+  beyond the short CE and the OTM PE beyond the short PE, each the strike nearest the short at **₹5 or less**, confirms
+  both are filled in full (live: shown in AngelOne positions as this bot's own share), and only then sells; otherwise
+  any hedge bought is sold back and that session is not traded. A session's hedges stay on until both its short legs
+  are closed (stop or time exit), then they are sold; every exit closes the short legs first, then the hedges. The
+  morning hedges are sold at the morning exit and the afternoon buys its own. Never a strike the Adaptive Strangle
+  holds. `AO_V3_HEDGE=0` = old naked legs; `AO_V3_HEDGE_MAX_PREMIUM` (default 5).
 * **Exits:** morning 14:15 (NIFTY) / 13:30 (SENSEX); afternoon **15:10**.
 * **Filters:** whole day skipped if the index opens > 0.5% from the previous close, or on a holiday / key event day;
   morning skipped if the 09:15-09:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX); afternoon skipped if both
   morning legs were stopped or the morning lost ≥ ₹12,000.
 * **Risk:** 50% stop on each short leg (resting SL-limit order at the exchange); once one leg is stopped the other's stop
   moves to entry +10%; daily hard stop −₹45,000.
-* **Sheet:** `AO_Dual_v3`. **Tests:** `test_lemonn_angelone.py`.
+  Margin check before each session on the hedged position (live: skip if funds < margin × 1.10).
+* **Sheet:** `AO_Dual_v3`, one row per leg incl. hedge legs (+ columns Margin without hedges ₹, Hedge CE, Hedge PE,
+  Hedge cost, written by column name). **Tests:** `test_lemonn_angelone.py`, `tests/test_v3_hedges.py`.
 
 ### Sunshine & Sunset (paper)
 
