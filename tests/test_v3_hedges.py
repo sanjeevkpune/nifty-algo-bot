@@ -218,11 +218,16 @@ def w6_both_shorts_stopped():
 class FakeWS:
     def __init__(self, header):
         self.rows = [list(header)]
+        self.col_count = len(header)          # like a real tab: no room past its grid
+
+    def add_cols(self, n):
+        self.col_count += n
 
     def row_values(self, i):
         return list(self.rows[i - 1]) if len(self.rows) >= i else []
 
     def update_cell(self, r, c, v):
+        assert c <= self.col_count, "exceeds grid limits"
         while len(self.rows[r - 1]) < c:
             self.rows[r - 1].append("")
         self.rows[r - 1][c - 1] = v

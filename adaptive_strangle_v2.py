@@ -1043,6 +1043,8 @@ class Bot:
             if not have:
                 ws.append_row(headers)
             elif len(have) < len(headers) and have == headers[:len(have)]:   # add new header cells (Margin_Used)
+                if ws.col_count < len(headers):   # grow the grid first, or the new header cells fail
+                    ws.add_cols(len(headers) - ws.col_count)
                 for i in range(len(have), len(headers)):
                     ws.update_cell(1, i + 1, headers[i])
             ws.append_row(row)
@@ -1456,7 +1458,7 @@ class Bot:
                 exit_reason, force_market = "Stop signal received - exiting all positions", True
                 break
             if now >= exit_time:
-                exit_reason = "Time Exit (3:00 PM)"
+                exit_reason = f"Time Exit ({EXIT_HOUR}:{EXIT_MIN:02d})"
                 break
 
             active_legs = self.active()

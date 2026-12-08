@@ -3,8 +3,8 @@
 lemonn_dual_session_v3_angelone.py  (v1.0)
 NIFTY + SENSEX dual-session options selling bot on AngelOne SmartAPI.
 
-The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dhan, which stays as it
-is). Same rules (Tradetron "Lemonn Dual Session NIFTY+SENSEX Final", template 999489342):
+The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dhan, deleted 8 Dec
+2026; git history has it). Same rules (Tradetron "Lemonn Dual Session NIFTY+SENSEX Final", template 999489342):
 
   * Mon / Tue / Fri -> NIFTY  (NFO, strike step 50,  ORB limit 140 pts)
     Wed / Thu       -> SENSEX (BFO, strike step 100, ORB limit 450 pts)
@@ -812,7 +812,7 @@ class LemonnDualAngelBot:
             sh = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2)
             try:
                 ws = sh.worksheet(SHEET_TAB)
-            except Exception:
+            except gspread.exceptions.WorksheetNotFound:
                 ws = sh.add_worksheet(title=SHEET_TAB, rows="2000", cols=str(len(LEG_HEADER)))
             self._cols = self._ensure_header(ws)
             self._ws = ws
@@ -826,11 +826,10 @@ class LemonnDualAngelBot:
         if not have:
             ws.append_row(list(LEG_HEADER))
             return list(LEG_HEADER)
-        for h in LEG_HEADER:
-            if h not in have:
-                ws.update_cell(1, len(have) + 1, h)
-                have.append(h)
-        return have
+        missing = [h for h in LEG_HEADER if h not in have]
+        # grows the grid first: AO_Dual_v3 was made 13 columns wide, and writing past it fails
+        ab.add_header_cells(ws, len(have) + 1, missing)
+        return have + missing
 
     def _by_header(self, row: list) -> list:
         vals = dict(zip(LEG_HEADER, row))

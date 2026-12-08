@@ -298,7 +298,7 @@
       ],
       [
         "Size",
-        "5 lots (325 qty)"
+        "Bot settings workflow (65 qty per lot)"
       ],
       [
         "Margin",
@@ -393,7 +393,7 @@
         "kind": "size",
         "title": "Sizing",
         "items": [
-          "5 lots = 325 qty, one trade a day, MIS."
+          "Lots set by the Bot settings workflow (65 qty per lot), one trade a day, MIS."
         ]
       }
     ]
@@ -412,7 +412,7 @@
       ],
       [
         "Size",
-        "5 lots (NIFTY 325 / SENSEX 100)"
+        "Bot settings workflow (NIFTY 65 / SENSEX 20 per lot)"
       ],
       [
         "Margin",
@@ -554,11 +554,11 @@
       ],
       [
         "Size",
-        "4 lots (260 qty) live"
+        "Lots set by the Bot settings workflow (65 qty per lot)"
       ],
       [
         "Margin",
-        "≈ ₹3.7-4.5L at 4 lots with hedges (≈ ₹6.7-8.1L without; estimate, AngelOne's figure is logged each trade)"
+        "≈ ₹0.9-1.1L per lot with hedges (≈ ₹1.7-2.0L per lot without; estimate, AngelOne's figure is logged each trade)"
       ],
       [
         "Bot",
@@ -652,7 +652,7 @@
         "kind": "size",
         "title": "Sizing",
         "items": [
-          "4 lots live (260 qty); one trade a day."
+          "Lots set by the Bot settings workflow (65 qty per lot); one trade a day."
         ]
       }
     ]
@@ -860,7 +860,7 @@
       ],
       [
         "Size",
-        "5 lots (Bot settings workflow)"
+        "Bot settings workflow"
       ],
       [
         "Days",
@@ -1082,7 +1082,7 @@
       ],
       [
         "Size",
-        "5 lots (Bot settings workflow)"
+        "Bot settings workflow"
       ],
       [
         "Chart",
@@ -1181,8 +1181,8 @@
         "kind": "size",
         "title": "Sizing and costs",
         "items": [
-          "5 lots = 325 qty. Margin from AngelOne's calculator at entry (about ₹6-7.5L).",
-          "Paper fills at the best bid/ask; P&L after ₹20 per order and taxes."
+          "Lots set by the Bot settings workflow (65 qty per lot). Margin from AngelOne's calculator at entry (about ₹1.2-1.5L per lot).",
+          "Paper mode fills at the best bid/ask; P&L after ₹20 per order and taxes."
         ]
       },
       {
@@ -1308,8 +1308,8 @@
         "kind": "size",
         "title": "Sizing and costs",
         "items": [
-          "1 lot each; lot sizes are read from AngelOne's scrip master every day (NIFTY 65). Premium about ₹5k-6k per NIFTY buy.",
-          "Capital about ₹50k per lot per index (premium + drawdown). Paper fills at the best bid/ask; P&L after ₹20 per order and taxes."
+          "Lots per index set by the Bot settings workflow (SB_LOTS); lot sizes are read from AngelOne's scrip master every day (NIFTY 65). Premium about ₹5k-6k per NIFTY buy.",
+          "Capital about ₹50k per lot per index (premium + drawdown). Paper mode fills at the best bid/ask; P&L after ₹20 per order and taxes."
         ]
       },
       {
@@ -1332,7 +1332,7 @@
       ],
       [
         "Size",
-        "1 lot (65 qty), Bot settings workflow"
+        "Bot settings workflow (65 qty per lot)"
       ],
       [
         "Index",
@@ -1425,8 +1425,8 @@
         "kind": "size",
         "title": "Sizing and funds",
         "items": [
-          "1 lot (S45_LOTS). On an entry day the bot asks AngelOne for the margin from 9:30 and rings Telegram if the funds are short. Live: at 3:15 pm it does not sell if they are still short.",
-          "Paper fills at the best bid/ask; P&L after ₹20 per order, STT, exchange, SEBI, stamp and GST."
+          "Lots set by the Bot settings workflow (S45_LOTS). On an entry day the bot asks AngelOne for the margin from 9:30 and rings Telegram if the funds are short. Live: at 3:15 pm it does not sell if they are still short.",
+          "Paper mode fills at the best bid/ask; P&L after ₹20 per order, STT, exchange, SEBI, stamp and GST."
         ]
       },
       {

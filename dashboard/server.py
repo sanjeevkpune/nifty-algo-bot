@@ -13,6 +13,7 @@ Run:  python3 server.py            (uses the files above)
 """
 import base64
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -53,6 +54,35 @@ DEMO = CFG.get("DASH_DEMO") == "1"
 V2_SHEET = CFG.get("GSHEET_ID_V2", "")
 ETF_SHEET = CFG.get("EKD_GSHEET_ID", DEFAULT_ETF_SHEET)
 SA_FILE = CFG.get("EKD_SERVICE_ACCOUNT_FILE", os.path.join(REPO, "service_account.json"))
+
+
+def parse_allow(text):
+    """DASH_ALLOW_IPS: comma-separated IPs or ranges (e.g. 203.0.113.7, 49.36.0.0/16). Empty = everyone may try the
+    password (the old behaviour). A bad entry is ignored with a note in the log."""
+    nets = []
+    for part in (text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(part, strict=False))
+        except ValueError:
+            print(f"DASH_ALLOW_IPS: ignoring '{part}' (not an IP or range)", flush=True)
+    return nets
+
+
+ALLOW = parse_allow(CFG.get("DASH_ALLOW_IPS", ""))
+
+
+def ip_allowed(ip, nets=None):
+    nets = ALLOW if nets is None else nets
+    if not nets:
+        return True
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return addr.is_loopback or any(addr in n for n in nets)
 
 # ---------------------------------------------------------------- reading the sheets
 NUM_RE = re.compile(r"^-?\s*₹?\s*-?[\d,]+(\.\d+)?\s*%?$")
@@ -137,7 +167,7 @@ RANGES = {  # name: (sheet, range)
     "etf_capital": ("etf", "Capital!A3:B16"),
     "adaptive_log": ("v2", "Sheet1!A1:S3000"),        # S = Margin_Used (from 3 Dec 2026)
     "v3_legs": ("v2", "AO_Dual_v3!A1:N5000"),         # M = Source, N = Margin ₹ (from 3 Dec 2026)        # AngelOne copy (Dhan bots off since 2 Dec 2026)
-    "v4_daily": ("v2", "AO_v4_Daily!A1:W3000"),        # AngelOne copy
+    "v4_daily": ("v2", "AO_v4_Daily!A1:AB3000"),        # AngelOne copy
     "tt_backtests": ("v2", "'Tradetron Backtests'!A1:M100"),
     "tt_v4_monthly": ("v2", "'Tradetron v4 Monthly'!A1:C200"),
     "etf_bt": ("v2", "'ETF Backtest'!A1:E30"),
@@ -979,6 +1009,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
             return self.send(200, b"ok", "text/plain")
+        if not ip_allowed(self.client_address[0]):
+            return self.send(403, b"forbidden", "text/plain")
         if not self.authed():
             time.sleep(1)  # slows password guessing
             self.send_response(401)

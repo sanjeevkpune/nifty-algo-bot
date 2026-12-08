@@ -127,6 +127,7 @@ TAG = f"🌞 Sunshine & Sunset {MODE}"
 TERMINAL = ("complete", "rejected", "cancelled")
 LIMIT_BUFFERS_PCT = (2, 4, 8, 15, 25)        # how far through the best bid/ask each order attempt is priced
 ORDER_WAIT_SECS = int(env("SNS_ORDER_WAIT_SECS", "6"))
+FLAT_RECHECK_SECS = float(env("SNS_FLAT_RECHECK_SECS", "4"))   # pause before trusting a "flat" read on a shared strike
 TICK = 0.05
 
 
@@ -292,28 +293,11 @@ def _read_json(path):
 
 
 def others_expected(today, exch):
-    """{token: net qty} the OTHER bots on this AngelOne account say they hold now (live legs only), from
-    their state files: run_lock_<date>_live.json (Adaptive Strangle, NFO) and state/lemonn_ao_v3|v4_<date>.json
-    (Lemonn v3/v4 on AngelOne, when live). AngelOne's net position minus this is Sunshine & Sunset's share."""
-    out = {}
-
-    def add(tok, side, qty):
-        out[str(tok)] = out.get(str(tok), 0) + (-int(qty or 0) if str(side).upper() == "SELL" else int(qty or 0))
-
-    if exch == "NFO":
-        st = _read_json(os.path.join(OTHERS_DIR, f"run_lock_{today}_live.json"))
-        if st and not st.get("paper", False):
-            for d in st.get("legs") or []:
-                if d.get("active"):
-                    add(d.get("token"), d.get("side"), d.get("qty"))
-    for name in ("lemonn_ao_v3", "lemonn_ao_v4"):
-        st = _read_json(os.path.join(OTHERS_DIR, "state", f"{name}_{today:%Y%m%d}.json"))
-        if not st or st.get("paper", True) or st.get("exch", "NFO") != exch:
-            continue
-        for d in st.get("legs") or []:
-            if d.get("active"):
-                add(d.get("token"), d.get("side"), d.get("qty"))
-    return {k: v for k, v in out.items() if v}
+    """{token: net qty} the OTHER bots on this AngelOne account say they hold now (live legs only): the live
+    Adaptive Strangle (NFO) and Lemonn v3/v4 on AngelOne. AngelOne's net position minus this is Sunshine &
+    Sunset's share. Shared with the Lemonn bots (angelone_broker.others_expected) since 8 Dec 2026."""
+    import angelone_broker as ab
+    return ab.others_expected(today, exch, "sns", os.path.join(OTHERS_DIR, "state"), root=OTHERS_DIR)
 
 
 def strangle_tokens(today):
@@ -571,12 +555,16 @@ class Broker:
                     break
         return (round(value / filled, 2) if filled else None), filled, problem
 
-    def flatten(self, exch, symbol, token, held_qty, held_side, own_open=None):
+    def flatten(self, exch, symbol, token, held_qty, held_side, own_open=None, others_hold=None):
         """Close exactly the bot's OWN quantity in `symbol` (held_qty, held_side), never "flatten the symbol
         to zero": another bot on the account may hold the same strike. Order sizes come from the bot's own
         fills (order book), and only this bot's pending orders on the symbol are cancelled first.
         own_open(): optional callback giving this bot's share of AngelOne's net position (None if unreadable),
-        used to stop early if the position is already gone. Returns (ok, avg_exit_price, problem)."""
+        used to stop early if the position is already gone. others_hold(): optional callback, True when another
+        bot's state file says it holds this strike too. Then a flat reading may only mean that bot has just
+        closed and not yet saved its state (8 Dec 2026 review): it is read again after a pause, and if it
+        still looks flat the leg is NOT marked closed (the caller retries and alerts) instead of leaving a
+        short open until AngelOne's 15:25 square-off. Returns (ok, avg_exit_price, problem)."""
         close_side = "SELL" if held_side == "BUY" else "BUY"
         closed, value, problem = 0, 0.0, ""
         for attempt in range(6):
@@ -585,6 +573,14 @@ class Broker:
                 break
             if own_open is not None:
                 mine = own_open()
+                if mine is not None and mine <= 0 and others_hold is not None and others_hold():
+                    sleep(FLAT_RECHECK_SECS)                 # let the other bot save its state, then look again
+                    mine = own_open()
+                    if mine is not None and mine <= 0 and others_hold():
+                        problem = ("own share reads flat but another bot holds this strike too; "
+                                   "not marked closed, will check again")
+                        log(f"{symbol}: {problem}")
+                        return False, (round(value / closed, 2) if closed else None), problem
                 if mine is not None and mine <= 0:
                     log(f"{symbol}: this bot's share is already flat at AngelOne; no order sent")
                     break
@@ -597,7 +593,8 @@ class Broker:
                 sleep(1.5)
             elif problem.startswith("order") and "could not be cancelled" in problem:
                 sleep(3)
-        ok = closed >= held_qty or (own_open is not None and (own_open() or 0) <= 0)
+        ok = closed >= held_qty or (own_open is not None and (own_open() or 0) <= 0
+                                    and not (others_hold is not None and others_hold()))
         return ok, (round(value / closed, 2) if closed else None), ("" if ok else problem or "position still open")
 
 
@@ -892,6 +889,10 @@ class Day:
         n -= others_expected(self.today, self.st["exch"]).get(str(leg["token"]), 0)
         return n if leg["side"] == "BUY" else -n
 
+    def others_hold(self, leg):
+        """True when another bot's state file says it holds this leg's strike now (live legs only)."""
+        return bool(others_expected(self.today, self.st["exch"]).get(str(leg["token"]), 0))
+
     def open_leg(self, leg):
         """Paper: fill at the quote. Live: orders until the full qty is filled and AngelOne shows the
         position. Returns True when the leg is fully open (entry set)."""
@@ -926,7 +927,8 @@ class Day:
             px = px or self.fill(leg["token"], side, fallback=leg.get("last") or leg["entry"])
         else:
             ok, avg, problem = self.broker.flatten(self.st["exch"], leg["symbol"], leg["token"], leg["qty"], leg["side"],
-                                                   own_open=lambda: self.own_net(leg))
+                                                   own_open=lambda: self.own_net(leg),
+                                                   others_hold=lambda: self.others_hold(leg))
             if not ok:
                 log(f"EXIT FAILED {leg['symbol']}: {problem}")
                 tg(f"🚨 {TAG}: could not close {leg['symbol']} ({problem}). The bot keeps trying; "

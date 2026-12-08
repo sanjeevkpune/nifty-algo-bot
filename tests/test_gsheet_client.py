@@ -5,6 +5,14 @@ Offline tests for the Google Sheets quota fix (no Google, no network):
   2. The dashboard reads each sheet in 3 calls even when a tab is missing (it used to re-read every range).
   3. The ETF setup check reports a 429 as WARN (not FAIL) and asks about sharing only on a real 403 / 404.
 """
+# Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
+# folder, exactly as when this file sat in the root. run_all_tests.py runs it from there too.
+import os as _os
+import sys as _sys
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _REPO not in _sys.path:
+    _sys.path.insert(0, _REPO)
+_os.chdir(_REPO)
 import importlib.util
 import io
 import os
@@ -13,7 +21,7 @@ import types
 import unittest
 from contextlib import redirect_stdout
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = _REPO
 sys.path.insert(0, HERE)
 
 import gsheet_client as GC  # noqa: E402

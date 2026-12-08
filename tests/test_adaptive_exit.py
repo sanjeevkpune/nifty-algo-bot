@@ -3,7 +3,7 @@
 test_adaptive_exit.py  --  offline tests for the live exit path of adaptive_strangle_v2.py.
 
 No broker, no network: a fake Angel One SmartConnect plays the order book and positions.
-Run:  python3 test_adaptive_exit.py        (exit code 0 = all passed)
+Run:  python3 tests/test_adaptive_exit.py        (exit code 0 = all passed)
 
 Scenarios
   1. 27 Nov 2026 failure: MARKET orders sit "open" and never fill. The bot must still go flat
@@ -17,6 +17,14 @@ Scenarios
      and a stop that filled while the bot was down is booked at its fill price.
   8. The day's log row goes to the 'Sheet1' tab by name, not to whichever tab is first ('Live P&L' since 2 Dec).
 """
+# Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
+# folder, exactly as when this file sat in the root. run_all_tests.py runs it from there too.
+import os as _os
+import sys as _sys
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _REPO not in _sys.path:
+    _sys.path.insert(0, _REPO)
+_os.chdir(_REPO)
 import os
 import sys
 import types
