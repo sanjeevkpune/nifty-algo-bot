@@ -114,7 +114,7 @@ so it will differ from the 15-slot backtest.
   legs first, then the hedges. `AO_V4_HEDGE=0` = old naked straddle; `AO_V4_HEDGE_MAX_PREMIUM` (default 5).
 * **When:** only 0 to 3 NSE trading days before the weekly expiry (with the Tuesday expiry: Thu, Fri, Mon, Tue). Entry
   10:20-10:25 (moved from 10:00 on 8 Dec 2026), time exit **15:15**.
-* **Filters:** opening gap ≤ 0.5%; 09:15-10:19 range ≤ 140 pts; at least 2 of 4 sideways signs (India VIX ≤ previous
+* **Filters:** opening gap ≤ 0.5%; 09:15-09:59 range ≤ 140 pts; at least 2 of 4 sideways signs (India VIX ≤ previous
   close +3%, NIFTY future within 0.25% of VWAP, ATM straddle at 10:20 below its 09:20 price, ADX low); not a holiday or key event day.
 * **Risk:** combined stop when CE + PE is 40% above the entry premium (checked every ~2 s) + backup exchange stop per leg.
   Margin check before entry on the hedged position (live: skip if funds < margin × 1.10).

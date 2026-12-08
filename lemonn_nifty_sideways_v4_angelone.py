@@ -9,7 +9,7 @@ The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (deleted 8 Dec 2026; git h
   * NIFTY weekly options (nearest expiry), AO_V4_NUM_LOTS lots (default 5), intraday, one trade a day.
   * Entry 10:20-10:25 (moved from 10:00 on 8 Dec 2026, user), only if ALL of these hold:
       - opening gap vs previous close <= 0.5%
-      - 09:15-10:19 NIFTY range <= 140 points (opening range = 09:15 up to the entry)
+      - 09:15-09:59 NIFTY range <= 140 points (kept at 09:59 when the entry moved to 10:20; backtest 8 Dec 2026)
       - 0 to 3 NSE trading days to the weekly expiry
       - at least 2 of these 4 "sideways" signs:
           1. India VIX <= previous close + 3%
@@ -110,7 +110,8 @@ REF_TIME, REF_LAST = (9, 20), (9, 30)
 ENTRY, ENTRY_LAST, EXIT = (10, 20), (10, 25), (15, 15)  # entry 10:20 from 8 Dec 2026, exit 15:15 from 7 Dec (user)
 ENTRY_HHMM = f"{ENTRY[0]:02d}:{ENTRY[1]:02d}"
 ENTRY_LAST_HHMM = f"{ENTRY_LAST[0]:02d}:{ENTRY_LAST[1]:02d}"
-ORB_LAST_HHMM = (datetime.datetime(2000, 1, 1, *ENTRY) - datetime.timedelta(minutes=1)).strftime("%H:%M")  # 10:19
+ORB_START, ORB_LAST = (9, 15), (9, 59)   # opening range stays 09:15-09:59 (user, 8 Dec 2026, after the backtest)
+ORB_LAST_HHMM = f"{ORB_LAST[0]:02d}:{ORB_LAST[1]:02d}"
 
 HOLIDAY_FILE = os.path.join(HERE, "etf_dukan", "nse_holidays.txt")
 
@@ -401,8 +402,8 @@ class LemonnV4AngelBot:
     def evaluate(self) -> bool:
         I, d = self.info, self.today
         entry_at = at_ist(d, *ENTRY)
-        bars = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_MINUTE", at_ist(d, 9, 15), entry_at)
-        bars = [b for b in bars if at_ist(d, 9, 15) <= b["t"] < entry_at]   # 09:15 up to the last bar before entry
+        bars = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_MINUTE", at_ist(d, *ORB_START), entry_at)
+        bars = [b for b in bars if at_ist(d, *ORB_START) <= b["t"] <= at_ist(d, *ORB_LAST)]   # 09:15-09:59 bars
         if bars:
             I["orb_pts"] = round(max(b["h"] for b in bars) - min(b["l"] for b in bars), 2)
         else:
@@ -825,7 +826,7 @@ class LemonnV4AngelBot:
     TRADES_HEADER = ["Date", "Index", "Session", "Leg", "Side", "Symbol", "Qty", "Entry", "Exit",
                      "Reason", "Leg_PnL", "Paper"]
     # Column names "Range 09:15-09:59" / "Straddle 10:00" (and state key straddle_1000) kept on purpose for the
-    # existing AO_v4_Daily rows; from 8 Dec 2026 they hold the 09:15-10:19 range and the 10:20 straddle.
+    # existing AO_v4_Daily rows; from 8 Dec 2026 "Straddle 10:00" holds the 10:20 straddle (the range is still 09:15-09:59).
     HEADER = ["Date", "Gap %", "Range 09:15-09:59", "Days to expiry", "VIX", "VIX prev", "Fut vs VWAP %",
               "Straddle 09:20", "Straddle 10:00", "ADX 5m", "Score", "Decision", "Strike", "Combined entry",
               "Stop level", "Entry time", "Exit time", "Exit reason", "Day P&L (before charges)", "Lots", "Paper",

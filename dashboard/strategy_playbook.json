@@ -323,7 +323,7 @@
           ],
           [
             "09:15",
-            "Measures gap at 9:15, then the 9:15-10:19 range"
+            "Measures gap and 9:15-9:59 range"
           ],
           [
             "10:20",
@@ -351,7 +351,7 @@
         "title": "Entry, 10:20-10:25 (from 8 Dec 2026; was 10:00)",
         "items": [
           "Opening gap 0.5% or less.",
-          "9:15-10:19 range 140 points or less.",
+          "9:15-9:59 range 140 points or less.",
           "At least 2 of 4 sideways signs: India VIX at most previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:20 cheaper than the same strike at 9:20; 5-min ADX(14) below 20.",
           "Buy both hedges first; sell the straddle only after both are filled in full (live: shown in AngelOne positions as this bot's own), else any hedge bought is sold back and there is no trade that day."
         ]

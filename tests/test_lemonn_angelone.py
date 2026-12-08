@@ -248,7 +248,7 @@ def t1_v4_paper_combined_stop():
     bot.run()
     st = json.load(open(bot.state_path))
     check("v4 paper: traded at 10:20", st["info"].get("entry_time") == "10:20", st["info"])
-    check("v4 paper: range measured 09:15-10:19 and straddle read at 10:20",
+    check("v4 paper: range measured 09:15-09:59 and straddle read at 10:20",
           st["info"].get("orb_pts") is not None and st["info"].get("straddle_1000"), st["info"])
     check("v4 paper: combined stop closed both legs",
           all(l["exit_reason"] == "COMBINED_STOP_40" and not l["active"] for l in st["legs"]) and len(st["legs"]) == 4
