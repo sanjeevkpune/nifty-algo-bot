@@ -5,7 +5,8 @@ LIVE only when SB_PAPER_MODE=0, which the "Bot settings (paper/live, lots)" work
 
 Strategy: the "best version" the user picked on 7 Dec 2026 from the SAHI podcast idea (YouTube pPwnJt68Y9o),
 backtested on the user's 1-minute options data (2020-2026, 3 indices, 5 lots net: Rs 61.6L, DD -3.6L):
-  * Indices NIFTY, BANKNIFTY, SENSEX, 1 lot each (SB_LOTS). Every trading day.
+  * Indices NIFTY, BANKNIFTY, SENSEX, 1 lot each (SB_LOTS). Every trading day. Which indices are traded is set in
+    the "Bot settings" workflow (SB_INDEX_SET); a change made before 9:25 counts the same day.
   * 09:25: for each index pick the CE and the PE (separately) whose LTP is closest to 0.36% of the index spot
     (NIFTY 26,000 -> Rs 94, BANKNIFTY 58,000 -> Rs 209, SENSEX 85,000 -> Rs 306); it must be within +-20% of that
     target, else that side is skipped today. Tie -> the cheaper one (further OTM). (Changed 8 Dec 2026 from a fixed
@@ -84,6 +85,12 @@ MODE = "PAPER" if PAPER else "LIVE"
 TAG = f"🚀 SAHI BTST {MODE}"
 
 INDICES = [x.strip().upper() for x in env("SB_INDICES", "NIFTY,BANKNIFTY,SENSEX").split(",") if x.strip()]
+# Which indices to trade, set from the "Bot settings" workflow as a number (numbers only in the VM metadata):
+# 1 NIFTY + 2 BANKNIFTY + 4 SENSEX, so 7 = all three, 5 = NIFTY + SENSEX, 0 = none (no new buys; open positions
+# are still exited the next morning). Read again from config.env just before the 9:25 picks, so a change made
+# before 9:25 counts the same day. Not set -> SB_INDICES.
+INDEX_BITS = {"NIFTY": 1, "BANKNIFTY": 2, "SENSEX": 4}
+CONFIG_ENV = env("SB_CONFIG_ENV", "/etc/trade-config/config.env")
 PREMIUM_PCT = float(env("SB_PREMIUM_PCT", "0.36"))         # target premium = this % of spot; 0 = fixed Rs below
 BAND_PCT = float(env("SB_BAND_PCT", "20"))                  # allowed +-% around the %-of-spot target
 TARGET = float(env("SB_TARGET_PREMIUM", "62.5"))            # used only when SB_PREMIUM_PCT=0
@@ -182,6 +189,36 @@ def choose_expiry(today, expiries):
     ds = sorted({e if isinstance(e, dt.date) else dt.date.fromisoformat(e) for e in expiries})
     future = [d for d in ds if d > today]
     return future[0] if future else None
+
+
+def indices_from_mask(mask):
+    """1 NIFTY + 2 BANKNIFTY + 4 SENSEX -> list in that order; None for a value that isn't 0-7."""
+    try:
+        m = int(str(mask).strip())
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= m <= 7:
+        return None
+    return [k for k, b in INDEX_BITS.items() if m & b]
+
+
+def todays_indices():
+    """The indices for today's picks: SB_INDEX_SET from config.env as it is now (the workflow may have changed it
+    after this process started), else the SB_INDEX_SET this process started with, else SB_INDICES."""
+    val = None
+    try:
+        with open(CONFIG_ENV) as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k.strip() == "SB_INDEX_SET" and val is None:   # first value wins, as in _load_env
+                    val = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    for cand in (val, env("SB_INDEX_SET")):
+        got = indices_from_mask(cand) if cand not in (None, "") else None
+        if got is not None:
+            return got
+    return list(INDICES)
 
 
 def premium_target(spot):
@@ -494,7 +531,12 @@ class Bot:
         d = self.day(today)
         late = now >= at(today, PICK_AT) + dt.timedelta(minutes=2)
         lines = []
-        for idx in INDICES:
+        chosen = todays_indices()
+        d["indices"] = chosen
+        off = [i for i in INDEX_BITS if i not in chosen]
+        if off:
+            lines.append("not traded today (Bot settings): " + ", ".join(off))
+        for idx in chosen:
             picks = d["picks"].setdefault(idx, {})
             if picks.get("CE") and picks.get("PE"):
                 continue
