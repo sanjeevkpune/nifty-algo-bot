@@ -62,6 +62,15 @@ existing `service_account.json`, and the login lives in `/etc/trade-config/dashb
 The page refreshes every minute; the server caches sheet reads for 60 seconds.
 Plain HTTP: the password crosses the network unencrypted, so prefer a firewall rule locked to your own IP.
 
+**Security (8 Dec 2026 review).** The dashboard runs as the same Linux user as the trading bots, so whoever gets
+past it could reach the AngelOne settings. Three layers, strongest first:
+1. Firewall rule source range = your own IP (`<your IP>/32`), not `0.0.0.0/0`. Check this in the GCP console.
+2. `DASH_ALLOW_IPS=<your IP>` (comma-separated IPs or ranges such as `49.36.0.0/16`) in
+   `/etc/trade-config/dashboard.env`, then `sudo systemctl restart strategy-dashboard`: any other address gets 403
+   before the password is even asked. Empty = everyone may try the password (the old behaviour).
+3. For HTTPS with a Google sign-in and no open port, put it behind Google IAP or a Cloudflare tunnel and delete the
+   8080 firewall rule.
+
 ## On the VM
 
 ```

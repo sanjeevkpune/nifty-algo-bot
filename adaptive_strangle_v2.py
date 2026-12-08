@@ -1456,7 +1456,7 @@ class Bot:
                 exit_reason, force_market = "Stop signal received - exiting all positions", True
                 break
             if now >= exit_time:
-                exit_reason = "Time Exit (3:00 PM)"
+                exit_reason = f"Time Exit ({EXIT_HOUR}:{EXIT_MIN:02d})"
                 break
 
             active_legs = self.active()

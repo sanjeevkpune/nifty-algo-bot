@@ -1,4 +1,12 @@
 """Offline tests: key market event days (market_events.txt) and the option bots' skip."""
+# Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
+# folder, exactly as when this file sat in the root. run_all_tests.py runs it from there too.
+import os as _os
+import sys as _sys
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _REPO not in _sys.path:
+    _sys.path.insert(0, _REPO)
+_os.chdir(_REPO)
 import datetime as dt
 import os
 import tempfile
@@ -33,7 +41,7 @@ class MarketEventsTest(unittest.TestCase):
 
     def test_sunshine_sunset_skips_event_day_with_one_note(self):
         import sys
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sunshine_sunset"))
+        sys.path.insert(0, os.path.join(_REPO, "sunshine_sunset"))
         import sns_paper
         sent = []
         sns_paper.tg = lambda text, loud=None: sent.append(text)
