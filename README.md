@@ -149,7 +149,7 @@ so it will differ from the 15-slot backtest.
   backtest Sep 2025-Oct 2026, 5 lots: −₹3k → +₹82k, drawdown −₹80k → −₹51k), if the index opens > 0.5% from the
   previous close, or on a holiday / key event day;
   morning skipped if the 09:15-09:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX); afternoon skipped if both
-  morning legs were stopped or the morning lost ≥ ₹12,000.
+  morning legs were stopped, the morning lost ≥ ₹12,000, or the 4 intraday bots (Adaptive, Lemonn v3, Lemonn v4, Sunshine & Sunset) are together at ₹0 or better at the afternoon entry (from 9 Dec 2026; `pm_gate.py`, `PM_GATE=0` off).
 * **Risk:** 50% stop on each short leg (resting SL-limit order at the exchange); once one leg is stopped the other's stop
   moves to entry +10%; daily hard stop −₹45,000.
   Margin check before each session on the hedged position (live: skip if funds < margin × 1.10).
@@ -164,8 +164,18 @@ so it will differ from the 15-slot backtest.
   + straddle 14:27 (NIFTY) / 13:35 (SENSEX), exit **15:20**.
 * **Risk:** 50% stop per short leg (only that leg closes); SENSEX day trailing stop (lock ₹750/lot at ₹2,000/lot profit,
   +₹10 per further ₹20). Hedges are confirmed filled before the straddle is sold.
-* **Skips:** Fridays, holidays, key event days (one Telegram note). Details: `sunshine_sunset/README.md`.
+* **Skips:** Fridays, holidays, key event days (one Telegram note). Afternoon not traded when the 4 intraday bots (Adaptive, Lemonn v3, Lemonn v4, Sunshine & Sunset) are together at ₹0 or better at the afternoon entry (from 9 Dec 2026; `pm_gate.py`, `PM_GATE=0` off).
+  Details: `sunshine_sunset/README.md`.
 * **Sheet:** `SnS_Paper_Trades`, `SnS_Paper_Daily`. **Tests:** `sunshine_sunset/test_sns_paper.py`, `test_sns_live.py`.
+
+### Afternoon "day already green" gate (`pm_gate.py`, 9 Dec 2026)
+
+* Lemonn v3 and Sunshine & Sunset ask it just before their afternoon hedges: today's booked + open P&L of Adaptive,
+  Lemonn v3, Lemonn v4 and Sunshine & Sunset (same LIVE/PAPER mode, before charges, open legs at AngelOne LTP). At or above
+  `PM_GATE_MIN_PNL` (default ₹0) the afternoon session is skipped with a Telegram note. If an open leg has no price the
+  afternoon is traded as before. `PM_GATE=0` turns it off. **Test:** `tests/test_pm_gate.py`.
+* Why: minute-replay backtest Jan 2022-Oct 2026, 3 lots each: +₹1.38L vs doing nothing (₹16.56L), max drawdown −₹90k → −₹74k
+  (lost 2023 −₹5k and 2024 −₹36k). Every "lock the day's profit after 2 pm" rule tested lost money (−₹0.17L to −₹2.8L).
 
 ### MACD Heikin-Ashi 2h credit spread v2
 

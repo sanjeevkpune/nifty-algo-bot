@@ -15,6 +15,9 @@ Strategy (Lemonn "Sunshine & Sunset", user's version of 30 Nov 2026, "expiry day
     No re-entry. When a short leg's stop closes it, the hedge on the same side (call hedge for the short
     call, put hedge for the short put) is sold at once (8 Dec 2026, user: it protects nothing any more); the
     other side's short and hedge stay on until the session exit time. Only this bot's own quantity is sold.
+  * DAY-GREEN GATE (9 Dec 2026, user): the afternoon session is not traded when the 4 intraday bots (Adaptive,
+    Lemonn v3, Lemonn v4, this bot; same LIVE/PAPER mode) are together at Rs 0 or better at the afternoon hedge
+    time (pm_gate.py; PM_GATE=0 off, PM_GATE_MIN_PNL threshold). Backtest 2022-Oct 2026: +Rs1.38L with v3.
   * SENSEX only: one trailing stop for the whole day, per lot: once the day's profit (all legs, hedges
     included, before charges) reaches Rs 2,000 per lot, Rs 750 per lot is locked; every further Rs 20
     per lot raises the lock by Rs 10 per lot. If the profit falls back to the lock, everything is
@@ -1207,6 +1210,10 @@ class Day:
             if now_ist() > entry_at + grace:
                 return self.skip(name, s, f"bot was not running at {entry_t} (started {now_ist():%H:%M})")
             self.wait_until(hedge_at)
+            if name == "PM":
+                skip, why = self.pm_gate()
+                if skip:
+                    return self.skip(name, s, why)
             if not self.hedge(name, s):
                 return
         if s["status"] == "HEDGED":
@@ -1219,6 +1226,19 @@ class Day:
         if s["status"] == "OPEN":
             self.monitor(name, s, exit_at)
             self.finish_session(name, s)
+
+    def pm_gate(self):
+        """Skip the afternoon when the intraday bots' combined day P&L is already >= 0 (pm_gate.py, 9 Dec 2026)."""
+        try:
+            import pm_gate
+            self.save()                 # the gate reads this bot's own morning from the state file
+            skip, why = pm_gate.skip_afternoon(self.today, MODE, lambda exch, toks: self.broker.ltp({exch: toks}),
+                                               "sns")
+        except Exception as e:
+            skip, why = False, f"gate error ({e}), afternoon traded as usual"
+        log(f"PM gate: {'SKIP' if skip else 'trade'} - {why}")
+        self.st["pm_gate"] = why[:300]
+        return skip, why
 
     def wait_until(self, t):
         while True:

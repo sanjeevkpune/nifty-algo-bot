@@ -22,6 +22,9 @@ The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dh
   * AFTERNOON 14:16-14:30 (NIFTY) / 13:35-13:45 (SENSEX): skipped if both morning legs were stopped
     or the morning realised P&L is <= -12,000. Synthetic-future ATM short straddle, same stops.
     Time exit 15:10 (7 Dec 2026; failed exits retried until 1 min before AngelOne's square-off, ab.LAST_EXIT_TRY).
+    DAY-GREEN GATE (9 Dec 2026, user): the afternoon is also skipped when the 4 intraday bots (Adaptive, v3, v4,
+    Sunshine & Sunset, same LIVE/PAPER mode) are together at Rs 0 or better at the afternoon entry time (pm_gate.py;
+    PM_GATE=0 off, PM_GATE_MIN_PNL threshold). Backtest 2022-Oct 2026, 3 lots: +Rs1.38L, DD -90k -> -74k.
   * HEDGED (8 Dec 2026, user; same rule as Lemonn v4 / Adaptive Strangle, PR #36): in EACH session, first BUY one
     OTM CE beyond the short CE and one OTM PE beyond the short PE (the strike nearest the short strike whose
     premium is Rs 5 or less, AO_V3_HEDGE_MAX_PREMIUM), CONFIRM both are filled in full and (live) shown in
@@ -913,6 +916,19 @@ class LemonnDualAngelBot:
     def log_sheet(self):
         self.flush_sheet(force=True, include_open=True)
 
+    def pm_gate(self) -> Tuple[bool, str]:
+        """Skip the afternoon when the intraday bots' combined day P&L is already >= 0 (pm_gate.py, 9 Dec 2026)."""
+        try:
+            import pm_gate
+            self.save_state()           # the gate reads this bot's own morning from the state file
+            skip, why = pm_gate.skip_afternoon(self.today, "PAPER" if PAPER_MODE else "LIVE",
+                                               lambda exch, toks: self.broker.ltp(exch, toks), ME)
+        except Exception as e:
+            skip, why = False, f"gate error ({e}), afternoon traded as usual"
+        log(f"PM gate: {'SKIP' if skip else 'trade'} - {why}")
+        self.info["pm_gate"] = why[:300]
+        return skip, why
+
     # ---------------- main flow
     def _in_window(self, first, last) -> bool:
         return at_ist(self.today, *first) <= now_ist() <= at_ist(self.today, *last)
@@ -982,7 +998,13 @@ class LemonnDualAngelBot:
                 self.phase = "done"; self.save_state()
             else:
                 wait_until(at_ist(self.today, *A_ENTRY))
+                gate_skip, gate_why = False, ""
                 if self._in_window(A_ENTRY, A_ENTRY_LAST):
+                    gate_skip, gate_why = self.pm_gate()
+                if gate_skip:
+                    self.info["decision"] = "SKIP afternoon: day green"
+                    tg(f"⏭️ Lemonn v3 ({INDEX}) afternoon NOT traded: {gate_why}")
+                elif self._in_window(A_ENTRY, A_ENTRY_LAST):
                     spot = self.get_spot()
                     if spot > 0:
                         k, _ = self.select_strikes(spot, "AFTERNOON_ATM")

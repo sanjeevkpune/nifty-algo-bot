@@ -528,6 +528,7 @@
           "Whole day skipped if the index opens more than 0.5% from the previous close.",
           "Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX).",
           "Afternoon skipped if both morning legs were stopped or the morning P&L is -₹12,000 or worse.",
+          "Afternoon skipped if the 4 intraday bots together are at ₹0 or better at the afternoon entry (from 9 Dec 2026).",
           "Weekends and exchange holidays."
         ]
       },
@@ -981,7 +982,8 @@
         "title": "No-trade days",
         "items": [
           "Days that are not the expiry day or the day before it.",
-          "Fridays, weekends and exchange holidays."
+          "Fridays, weekends and exchange holidays.",
+          "Afternoon session skipped if the 4 intraday bots together are at ₹0 or better at the afternoon hedge time (from 9 Dec 2026)."
         ]
       },
       {

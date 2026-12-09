@@ -53,6 +53,7 @@ SUITES = [
     ("Shared AngelOne session", "tests/test_ao_session.py", 300),
     ("Key market event days", "tests/test_market_events.py", 120),
     ("Hourly consolidated P&L", "tests/test_hourly_pnl.py", 120),
+    ("Afternoon gate: skip PM straddles when day is green", "tests/test_pm_gate.py", 120),
     ("Dashboard: live and paper P&L kept apart", "tests/test_dashboard_pnl.py", 120),
     ("Dashboard: live desk (P&L line, bot switches)", "tests/test_dashboard_live.py", 120),
     ("Live P&L ledger (live trades only)", "tests/test_live_ledger.py", 120),
