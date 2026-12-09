@@ -851,6 +851,73 @@
       }
     ]
   },
+  "hmh": {
+    "tagline": "Hourly scan of every F&O stock: a fresh 1-hour RSI breakout that the daily chart agrees with.",
+    "style": "Scan · alerts only",
+    "facts": [
+      [
+        "Where",
+        "VM cron + Telegram"
+      ],
+      [
+        "Universe",
+        "NSE F&O stocks (today's list)"
+      ],
+      [
+        "Chart",
+        "1 hour, confirmed on 1 day"
+      ],
+      [
+        "Data",
+        "Yahoo Finance (no AngelOne calls)"
+      ],
+      [
+        "Repeats",
+        "Same stock at most once in 5 trading days"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Each trading day",
+        "steps": [
+          [
+            "10:17 ... 15:17",
+            "Scan after each hourly candle closes"
+          ],
+          [
+            "15:32",
+            "Scan after the last (15:15-15:30) candle"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "Indicator",
+        "items": [
+          "RSI(9) with a green line (EMA 3 of RSI) and a red line (WMA 21 of RSI), same as the weekly alerts."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Buy opportunity",
+        "items": [
+          "The 1-hour candle that just closed is the first one with RSI above 50 and above both lines.",
+          "Daily chart agrees: daily RSI (today's candle at the current price) is above 50 and above both lines.",
+          "20-day average turnover above ₹5 crore."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Not a full strategy",
+        "items": [
+          "No exit or sizing is signalled; it is a list of opportunities.",
+          "Backtest Mar 2024-Dec 2026 (point-in-time F&O list, 0.18% a side, buy at the next hourly open): about 250 signals a month, average -1.0% vs NIFTY when held until daily RSI < 50, and behind NIFTY 10 and 20 days later in every year. Treat alerts as a watch-list, not buy orders."
+        ]
+      }
+    ]
+  },
   "sns": {
     "tagline": "Hedged ATM straddles on NIFTY and SENSEX, only on the expiry day and the day before.",
     "style": "Intraday · hedged straddle",
@@ -1071,6 +1138,13 @@
       "entry": "3:15 pm: CE spot +3%, PE spot −3%",
       "exit": "3:15 pm first day ≤21 days left; daily 3:15 pm stop at 1.5x credit",
       "holding": "Positional, about 3 weeks"
+    },
+    {
+      "id": "hmh",
+      "days": "Mon-Fri, every hourly candle",
+      "entry": "Alert 2 min after each 1-hour candle closes",
+      "exit": "None signalled (scan only)",
+      "holding": "Your call"
     }
   ],
   "mha": {

@@ -265,6 +265,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
       <button class="tab" data-t="adaptive">Adaptive strangle</button>
       <button class="tab" data-t="hm">Hilega-Milega alerts</button>
       <button class="tab" data-t="hmp">Hilega-Milega paper</button>
+      <button class="tab" data-t="hmh">Hilega-Milega hourly</button>
       <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
       <button class="tab" data-t="mha">MACD HA spread</button>
       <button class="tab" data-t="sb">SAHI BTST</button>
@@ -344,6 +345,14 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <div class="panel"><h3>Open positions</h3><div class="tw"><table id="hmp-open"></table></div></div>
     <div class="panel"><h3>Closed trades, newest first</h3><div class="tw"><table id="hmp-closed"></table></div></div>
     <div class="panel"><h3>Skipped signals</h3><div class="tw"><table id="hmp-skipped"></table></div></div>
+  </section>
+
+  <section id="hmh" hidden>
+    <div class="banner" id="bn-hmh"></div>
+    <div class="grid" id="hmh-cards"></div>
+    <details class="pb" id="pb-hmh" open></details>
+    <div class="panel"><h3>Today's buy opportunities, newest first</h3><p class="muted" id="hmh-note"></p><div class="tw"><table id="hmh-today"></table></div></div>
+    <div class="panel"><h3>Earlier alerts (last 300)</h3><div class="tw"><table id="hmh-history"></table></div></div>
   </section>
 
   <section id="sns" hidden>
@@ -469,6 +478,7 @@ const STRAT = {
   adaptive: {name: 'Adaptive strangle', c: '#06b6d4', icon: 'bolt'},
   hm: {name: 'Hilega-Milega weekly F&O alerts', c: '#10b981', icon: 'spread'},
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
+  hmh: {name: 'Hilega-Milega hourly F&O scan', c: '#22c55e', icon: 'bolt'},
   sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
   mha: {name: 'MACD Heikin-Ashi credit spread', c: '#e11d48', icon: 'spread'},
   sb: {name: 'SAHI BTST option buying', c: '#84cc16', icon: 'bolt'},
@@ -938,6 +948,15 @@ function render() {
     table('hm-open', hm.open, [['symbol', 'Symbol'], ['status', 'Status'], ['source', 'Source'], ['buy_signal_week', 'Buy signal week'], ['entry_date_next_open', 'Entry date'], ['entry_price', 'Entry', 'p'], ['last_price', 'Last', 'p'], ['return', 'Return %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n'], ['sell_signal_week', 'Sell signal week']], 'No open signals.');
     table('hm-signals', hm.signals, [['alert_time_ist', 'Alert time'], ['signal_week', 'Week'], ['signal', 'Signal'], ['symbol', 'Symbol'], ['weekly_close', 'Close', 'p'], ['rsi_9', 'RSI', 'p'], ['green_ema3', 'Green', 'p'], ['red_wma21', 'Red', 'p'], ['3m_gain_at_signal', '3M %', 'p'], ['note', 'Note']], 'No alerts yet.');
     table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['sell_signal_week', 'Sell signal week'], ['exit_date_next_open', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
+  }
+  if (vis('hmh')) {
+    const h = d.hm_hourly || {}, today = h.signals || [], day = (h.updated || '').slice(0, 10), hist = (h.history || []).filter((r) => !String(r.time || '').startsWith(day));
+    banner('hmh', null, ['Alerts only', 'VM', 'Yahoo data']); playbook('hmh');
+    cards('hmh-cards', [['Buys today', today.length, 'n'], ['Last candle scanned', h.candle || null], ['Stocks scanned', h.scanned ?? null, 'n'], ['Updated', h.updated || null]]);
+    $('hmh-note').textContent = h.updated ? (h.note || '') : 'No scan yet. The scanner (hilega_milega/hm_hourly.py) runs 2 minutes after each hourly candle on trading days.';
+    const cols = [['time', 'Alert time'], ['candle', 'Candle'], ['symbol', 'Symbol'], ['price', 'Price', 'p'], ['h_rsi', '1h RSI', 'p'], ['h_green', '1h green', 'p'], ['h_red', '1h red', 'p'], ['d_rsi', '1D RSI', 'p'], ['d_green', '1D green', 'p'], ['d_red', '1D red', 'p'], ['roc63_pct', '3M %', 'p'], ['turnover_cr', 'Turnover ₹cr', 'p']];
+    table('hmh-today', today, cols, 'No buy opportunity yet today.');
+    table('hmh-history', hist, cols, 'No earlier alerts.');
   }
   if (vis('hmp')) {
     const p = d.hmp || {summary: {}}, ps = p.summary || {}; banner('hmp', 'Paper', ['AngelOne prices']); playbook('hmp');

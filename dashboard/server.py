@@ -207,6 +207,16 @@ def playbook():
         return {}
 
 
+def hm_hourly_scan():
+    """Hourly Hilega-Milega scan (hilega_milega/hm_hourly.py on the VM writes this file); read fresh on every request."""
+    try:
+        with open(os.path.join(REPO, "hilega_milega", "state", "hm_hourly.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return {k: d.get(k) for k in ("updated", "candle", "scanned", "note", "signals", "history")}
+    except (OSError, ValueError):
+        return {}
+
+
 def strategy_snapshot():
     """Repo copy of the three Strategy tabs: used when the sheet tabs are empty or unreadable, and in demo mode."""
     try:
@@ -974,7 +984,7 @@ def get_data():
                 raw, errors = fetch_raw()
             _cache["data"] = build(raw, errors)
             _cache["at"] = time.time()
-        return _cache["data"]
+        return {**_cache["data"], "hm_hourly": hm_hourly_scan()}
 
 
 # ---------------------------------------------------------------- web server
