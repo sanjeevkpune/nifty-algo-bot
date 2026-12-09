@@ -111,7 +111,7 @@ Data comes from Yahoo Finance (hourly each run, daily once a day, cached), so th
 can't touch the live bots' session or API limits. One silent Telegram message per candle, only when there is a new
 buy: top `HMH_TOP` (5) by 3-month gain, the rest on one line. Results go to `hilega_milega/state/hm_hourly.json`,
 shown in the dashboard tab "Hilega-Milega hourly" (and the Live desk card). Switch off with `HMH_ENABLED=0` in
-config.env. Test: `python3 hilega_milega/test_hm_hourly.py` (offline). Dry run on the VM:
+config.env; `HMH_TELEGRAM=0` keeps the dashboard tab but sends no Telegram. Test: `python3 hilega_milega/test_hm_hourly.py` (offline). Dry run on the VM:
 `HMH_DRY_RUN=1 python3 hilega_milega/hm_hourly.py`.
 
 **Backtest (9 Dec 2026), not a proven edge.** Mar 2024 - Dec 2026 (Yahoo keeps 2 years of hourly candles, so

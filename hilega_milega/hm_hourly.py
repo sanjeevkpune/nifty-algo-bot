@@ -25,6 +25,7 @@ it) and posts ONE short Telegram message per candle, only when there is at least
 
 Environment (config.env, all optional):
   HMH_ENABLED=1          0 = do nothing
+  HMH_TELEGRAM=1         0 = dashboard only, no Telegram message
   HMH_REALERT_DAYS=5     don't alert the same stock again within this many trading days
   HMH_TOP=5              names listed in full in the Telegram message (the rest go on one line)
   HMH_STATE              state file (default hilega_milega/state/hm_hourly.json)
@@ -299,7 +300,7 @@ def main():
         log("HMH_DRY_RUN: no Telegram, state not saved")
         return 0
     save_state(st)
-    if new:
+    if new and _env("HMH_TELEGRAM", "1") != "0":
         import notify
         notify.send("", msg, loud=False, retry=True)
     return 0

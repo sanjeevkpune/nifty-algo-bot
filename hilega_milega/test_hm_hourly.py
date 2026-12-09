@@ -129,6 +129,14 @@ def test_main_realert(monkeypatch_now="2026-12-09 11:17"):
     json.dump(st, open(HH.STATE, "w"))
     HH.main()
     check(not sent, "same stock within 5 trading days is not alerted again")
+    st = json.load(open(HH.STATE))
+    st.update(candle=None, last_alert={})
+    json.dump(st, open(HH.STATE, "w"))
+    os.environ["HMH_TELEGRAM"] = "0"
+    HH.main()
+    st = json.load(open(HH.STATE))
+    check(not sent and st["signals"] and st["signals"][0]["symbol"] == "AAA", "HMH_TELEGRAM=0: dashboard file updated, no Telegram")
+    os.environ.pop("HMH_TELEGRAM")
     os.environ["HMH_ENABLED"] = "0"
     check(HH.main() == 0, "HMH_ENABLED=0 switches the scan off")
     os.environ.pop("HMH_ENABLED")
