@@ -67,7 +67,7 @@ promise of future returns.
 |---|---|---|---|---|---|---|---|---|
 | Adaptive Strangle (V4.4) | NIFTY next-week options | Intraday | Bot settings | `adaptive_strangle_v2.py` | ₹3.91L (Oct 23 - Oct 26) | 10.6% | −₹28k | 11 / 37 |
 | Lemonn v4 sideways straddle | NIFTY weekly, 0-3 days to expiry | Intraday | Bot settings | `lemonn_nifty_sideways_v4_angelone.py` | ₹10.99L (Oct 21 - Oct 26) | 18.0% | −₹1.36L | 17 / 61 |
-| Lemonn v3 dual-session (₹5 hedges, expiry days skipped) | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu, never on the index's expiry day | Intraday, 2 sessions, hedged | Bot settings | `lemonn_dual_session_v3_angelone.py` | ₹1.66L (Aug 23 - Oct 26, user's 1-min data**) | 4.2% | −₹1.49L | 19 / 39 |
+| Lemonn v3 dual-session (₹5 hedges, next expiry on expiry days) | NIFTY Mon/Tue/Fri, SENSEX Wed/Thu; on the index's expiry day the next expiry | Intraday, 2 sessions, hedged | Bot settings | `lemonn_dual_session_v3_angelone.py` | ₹2.59L (Aug 23 - Oct 26, user's 1-min data**) | 6.6% | −₹1.49L | 17 / 39 |
 | Sunshine & Sunset (expiry day + day before) | NIFTY Mon/Tue, SENSEX Wed/Thu | Intraday, 2 sessions, hedged | Bot settings | `sunshine_sunset/sns_paper.py` | ₹4.90L (Oct 21 - Oct 26) | 8.0% | −₹44k | 9 / 61 |
 | MACD Heikin-Ashi 2h credit spread v2 | NIFTY monthly | Positional (weeks) | Bot settings | `macd_ha/macd_ha_bot.py` | ₹5.99L (Oct 21 - Oct 26) | 9.8% | −₹1.11L month-end | 23 / 61 |
 | 45-21 DTE NIFTY Strangle (3% OTM, 1.5x credit stop) | NIFTY monthly, short CE + PE | Positional (~3 weeks) | Bot settings | `strangle_45_21/strangle_45_21_bot.py` | ₹19.7L at 5 lots (Dec 19 - Oct 26, user's 1-min data*) | 23.8% | −₹3.23L MTM | 21 / 83 |
@@ -78,10 +78,11 @@ promise of future returns.
 \* SAHI BTST and the 45-21 strangle were backtested on the user's own 1-minute option data (net of ₹20/order + GST + statutory charges and 0.5%
 slippage each side), not on Tradetron. At 1 lot expect about a fifth of it (a bit less, as brokerage weighs more).
 
-\*\* Lemonn v3 as it runs from 9 Dec 2026 (₹5 hedges bought first, expiry days skipped), on the user's own 1-minute option data,
-net of ₹20/order + GST, STT and exchange charges, 0.3% slippage per short-leg side (backtest 8 Dec 2026). Same run, other rules:
-trading expiry days too ₹74.5k (DD −₹1.70L); Sep 2025 - Oct 2026 only (today's Tue/Thu expiries): −₹3k with expiry days,
-+₹82k without (DD −₹80k → −₹51k). The older Tradetron mirror (no hedges, expiry days traded, Tradetron fills) showed ₹9.04L.
+\*\* Lemonn v3 as it runs from 10 Dec 2026 (₹5 hedges bought first, next expiry on expiry days), on the user's own 1-minute
+option data, net of ₹20/order + GST, STT and exchange charges, 0.3% slippage per short-leg side (backtest 8 Dec 2026). Same run,
+other rules: trading the expiring contracts ₹74.5k (DD −₹1.70L); skipping expiry days ₹1.66L (DD −₹1.49L). Sep 2025 - Oct 2026
+only (today's Tue/Thu expiries): expiring contracts −₹3k (DD −₹80k), next expiry +₹1.09L (DD −₹73k), skip +₹82k (DD −₹51k).
+The next-expiry edge is fill-sensitive (next-week premiums are ~6x bigger; SENSEX next-week chain is thinner). The older Tradetron mirror (no hedges, expiry days traded, Tradetron fills) showed ₹9.04L.
 
 The ETF and Hilega-Milega numbers come from their own Python backtests (daily closes, delivery charges) and are not
 comparable rupee for rupee with the option strategies. Hilega-Milega's paper book takes every signal at ₹50k per buy,
@@ -144,12 +145,14 @@ so it will differ from the 15-slot backtest.
   morning hedges are sold at the morning exit and the afternoon buys its own. Never a strike the Adaptive Strangle
   holds. `AO_V3_HEDGE=0` = old naked legs; `AO_V3_HEDGE_MAX_PREMIUM` (default 5).
 * **Exits:** morning 14:15 (NIFTY) / 13:30 (SENSEX); afternoon **15:10**.
-* **Filters:** whole day skipped on the index's own **weekly expiry day** (from 8 Dec 2026: NIFTY Tuesday, SENSEX
-  Thursday, or the day a holiday moves it to; real date from the scrip master; `AO_V3_SKIP_EXPIRY=0` turns it off;
-  backtest Sep 2025-Oct 2026, 5 lots: −₹3k → +₹82k, drawdown −₹80k → −₹51k), if the index opens > 0.5% from the
+* **Expiry days (9 Dec 2026):** on the index's own **weekly expiry day** (NIFTY Tuesday, SENSEX Thursday, or the day
+  a holiday moves it to; real date from the scrip master) both sessions trade the **next expiry** (strikes and hedges).
+  `AO_V3_EXPIRY_DAY` = `next` (default) / `skip` (no trade that day, the 8 Dec rule) / `same` (expiring contracts).
+  Backtest Sep 2025-Oct 2026, 5 lots, net: same −₹3k, next +₹1.09L (DD −₹73k), skip +₹82k (DD −₹51k).
+* **Filters:** whole day skipped if the index opens > 0.5% from the
   previous close, or on a holiday / key event day;
   morning skipped if the 09:15-09:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX); afternoon skipped if both
-  morning legs were stopped or the morning lost ≥ ₹12,000.
+  morning legs were stopped, the morning lost ≥ ₹12,000, or the 4 intraday bots (Adaptive, Lemonn v3, Lemonn v4, Sunshine & Sunset) are together at ₹0 or better at the afternoon entry (from 9 Dec 2026; `pm_gate.py`, `PM_GATE=0` off).
 * **Risk:** 50% stop on each short leg (resting SL-limit order at the exchange); once one leg is stopped the other's stop
   moves to entry +10%; daily hard stop −₹45,000.
   Margin check before each session on the hedged position (live: skip if funds < margin × 1.10).
@@ -164,8 +167,18 @@ so it will differ from the 15-slot backtest.
   + straddle 14:27 (NIFTY) / 13:35 (SENSEX), exit **15:20**.
 * **Risk:** 50% stop per short leg (only that leg closes); SENSEX day trailing stop (lock ₹750/lot at ₹2,000/lot profit,
   +₹10 per further ₹20). Hedges are confirmed filled before the straddle is sold.
-* **Skips:** Fridays, holidays, key event days (one Telegram note). Details: `sunshine_sunset/README.md`.
+* **Skips:** Fridays, holidays, key event days (one Telegram note). Afternoon not traded when the 4 intraday bots (Adaptive, Lemonn v3, Lemonn v4, Sunshine & Sunset) are together at ₹0 or better at the afternoon entry (from 9 Dec 2026; `pm_gate.py`, `PM_GATE=0` off).
+  Details: `sunshine_sunset/README.md`.
 * **Sheet:** `SnS_Paper_Trades`, `SnS_Paper_Daily`. **Tests:** `sunshine_sunset/test_sns_paper.py`, `test_sns_live.py`.
+
+### Afternoon "day already green" gate (`pm_gate.py`, 9 Dec 2026)
+
+* Lemonn v3 and Sunshine & Sunset ask it just before their afternoon hedges: today's booked + open P&L of Adaptive,
+  Lemonn v3, Lemonn v4 and Sunshine & Sunset (same LIVE/PAPER mode, before charges, open legs at AngelOne LTP). At or above
+  `PM_GATE_MIN_PNL` (default ₹0) the afternoon session is skipped with a Telegram note. If an open leg has no price the
+  afternoon is traded as before. `PM_GATE=0` turns it off. **Test:** `tests/test_pm_gate.py`.
+* Why: minute-replay backtest Jan 2022-Oct 2026, 3 lots each: +₹1.38L vs doing nothing (₹16.56L), max drawdown −₹90k → −₹74k
+  (lost 2023 −₹5k and 2024 −₹36k). Every "lock the day's profit after 2 pm" rule tested lost money (−₹0.17L to −₹2.8L).
 
 ### MACD Heikin-Ashi 2h credit spread v2
 

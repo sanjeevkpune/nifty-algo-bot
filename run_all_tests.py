@@ -53,13 +53,16 @@ SUITES = [
     ("Shared AngelOne session", "tests/test_ao_session.py", 300),
     ("Key market event days", "tests/test_market_events.py", 120),
     ("Hourly consolidated P&L", "tests/test_hourly_pnl.py", 120),
+    ("Afternoon gate: skip PM straddles when day is green", "tests/test_pm_gate.py", 120),
     ("Dashboard: live and paper P&L kept apart", "tests/test_dashboard_pnl.py", 120),
+    ("Dashboard: live desk (P&L line, bot switches)", "tests/test_dashboard_live.py", 120),
     ("Live P&L ledger (live trades only)", "tests/test_live_ledger.py", 120),
     ("Google Sheets quota retry + dashboard reads", "tests/test_gsheet_client.py", 120),
     ("Sunshine & Sunset: paper", "sunshine_sunset/test_sns_paper.py", 300),
     ("Sunshine & Sunset: live order path", "sunshine_sunset/test_sns_live.py", 300),
     ("Hilega-Milega weekly alerts", "hilega_milega/test_hm_alerts.py", 300),
     ("Hilega-Milega paper trading", "hilega_milega/test_hm_paper.py", 300),
+    ("Hilega-Milega hourly scan", "hilega_milega/test_hm_hourly.py", 120),
     ("ETF ki Dukan universe refresh", "etf_dukan/test_universe_refresh.py", 300),
     ("ETF ki Dukan after a VM restart (watchdog, lock)", "etf_dukan/test_restart.py", 120),
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),
@@ -446,11 +449,15 @@ def uat(r):
     r.check("UAT", "Google Sheet (V2)", sheet)
 
     def dashboard():
-        try:
-            urllib.request.urlopen("http://127.0.0.1:8080/healthz", timeout=5).read()
-            return "running on port 8080"
-        except Exception as e:
-            return "WARN", f"not answering on 8080: {e}"
+        import ssl
+        err = None
+        for url in ("https://127.0.0.1:8080/healthz", "http://127.0.0.1:8080/healthz"):
+            try:   # HTTPS uses the dashboard's own self-signed certificate: only "is it up" is checked here
+                urllib.request.urlopen(url, timeout=5, context=ssl._create_unverified_context()).read()
+                return f"running on port 8080 ({url.split(':')[0]})"
+            except Exception as e:
+                err = e
+        return "WARN", f"not answering on 8080: {err}"
     r.check("UAT", "Dashboard service", dashboard)
 
     for name, args, timeout in [

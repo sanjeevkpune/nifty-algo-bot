@@ -6,6 +6,7 @@
 #
 #   1. Crontab line: daily_summary.py at 15:45 IST Mon-Fri (tagged "# VM-DAILY-SUMMARY", replaced each boot)
 #   1b. Crontab lines: Hilega-Milega paper trading 09:25 and 15:30 IST Mon-Fri (tagged "# HM-PAPER")
+#   1b2. Crontab lines: Hilega-Milega hourly F&O scan 10:17-15:17 hourly + 15:32 IST Mon-Fri (tagged "# HM-HOURLY")
 #   1c. Crontab line: Sunshine & Sunset paper bot, every 5 min 09:00-15:55 IST Mon-Thu with flock (tagged "# SNS-PAPER");
 #       one process runs the day, a crashed one is restarted and resumes from its state file
 #   1d. Crontab lines: Lemonn v4 sideways straddle and Lemonn v3 dual-session on AngelOne (paper unless the
@@ -41,6 +42,11 @@ mkdir -p "${TARGET_DIR}/hilega_milega/logs" && chown "${USER_NAME}" "${TARGET_DI
 HM_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hm_paper.lock /usr/bin/python3 hilega_milega/hm_paper.py >> ${TARGET_DIR}/hilega_milega/logs/paper.log 2>&1"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HM-PAPER" ; \
   echo "25 9 * * 1-5 ${HM_CMD} # HM-PAPER" ; echo "30 15 * * 1-5 ${HM_CMD} # HM-PAPER" ) | crontab -u "${USER_NAME}" -
+
+echo "1b2. Hilega-Milega hourly F&O scan cron lines (2 min after each hourly candle, 10:17-15:17 + 15:32 IST, Mon-Fri)..."
+HMH_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hm_hourly.lock /usr/bin/timeout 600 /usr/bin/python3 hilega_milega/hm_hourly.py >> ${TARGET_DIR}/hilega_milega/logs/hourly.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HM-HOURLY" ; \
+  echo "17 10-15 * * 1-5 ${HMH_CMD} # HM-HOURLY" ; echo "32 15 * * 1-5 ${HMH_CMD} # HM-HOURLY" ) | crontab -u "${USER_NAME}" -
 
 echo "1c. Sunshine & Sunset paper bot cron line (every 5 min 9:00-15:55 IST, Mon-Thu)..."
 mkdir -p "${TARGET_DIR}/sunshine_sunset/logs" && chown "${USER_NAME}" "${TARGET_DIR}/sunshine_sunset/logs" 2>/dev/null || true
