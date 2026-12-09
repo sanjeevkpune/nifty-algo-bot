@@ -988,7 +988,10 @@ def get_data():
 
 
 # ---------------------------------------------------------------- live desk: today's line, live bots, switches
-import live_desk  # noqa: E402  (dashboard/ is on sys.path when server.py runs)
+_DASH_DIR = os.path.dirname(os.path.abspath(__file__))
+if _DASH_DIR not in sys.path:   # also when server.py is loaded by path (tests, run_all_tests)
+    sys.path.insert(0, _DASH_DIR)
+import live_desk  # noqa: E402
 
 GH_TOKEN = CFG.get("DASH_GH_TOKEN", "")
 GH_REPO = CFG.get("DASH_GH_REPO", "sanjeevkpune/nifty-algo-bot")
