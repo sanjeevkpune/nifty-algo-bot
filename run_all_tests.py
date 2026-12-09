@@ -54,6 +54,7 @@ SUITES = [
     ("Key market event days", "tests/test_market_events.py", 120),
     ("Hourly consolidated P&L", "tests/test_hourly_pnl.py", 120),
     ("Dashboard: live and paper P&L kept apart", "tests/test_dashboard_pnl.py", 120),
+    ("Dashboard: live desk (P&L line, bot switches)", "tests/test_dashboard_live.py", 120),
     ("Live P&L ledger (live trades only)", "tests/test_live_ledger.py", 120),
     ("Google Sheets quota retry + dashboard reads", "tests/test_gsheet_client.py", 120),
     ("Sunshine & Sunset: paper", "sunshine_sunset/test_sns_paper.py", 300),
@@ -446,11 +447,15 @@ def uat(r):
     r.check("UAT", "Google Sheet (V2)", sheet)
 
     def dashboard():
-        try:
-            urllib.request.urlopen("http://127.0.0.1:8080/healthz", timeout=5).read()
-            return "running on port 8080"
-        except Exception as e:
-            return "WARN", f"not answering on 8080: {e}"
+        import ssl
+        err = None
+        for url in ("https://127.0.0.1:8080/healthz", "http://127.0.0.1:8080/healthz"):
+            try:   # HTTPS uses the dashboard's own self-signed certificate: only "is it up" is checked here
+                urllib.request.urlopen(url, timeout=5, context=ssl._create_unverified_context()).read()
+                return f"running on port 8080 ({url.split(':')[0]})"
+            except Exception as e:
+                err = e
+        return "WARN", f"not answering on 8080: {err}"
     r.check("UAT", "Dashboard service", dashboard)
 
     for name, args, timeout in [

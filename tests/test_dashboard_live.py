@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""test_dashboard_live.py  --  offline: the Live desk (today's P&L line, live-bots table, bot switches).
+
+No network, no AngelOne, no GitHub: the AngelOne reader and the GitHub call are replaced by stubs, and the
+settings check runs the Bot settings workflow's own script on a made-up "saved settings" text.
+Run:  python3 tests/test_dashboard_live.py        (exit code 0 = all passed)
+"""
+import os as _os
+import sys as _sys
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _REPO not in _sys.path:
+    _sys.path.insert(0, _REPO)
+_os.chdir(_REPO)
+import datetime as dt
+import json
+import os
+import sys
+import tempfile
+
+os.environ.update({"DASH_DEMO": "0", "GSHEET_ID_V2": "", "EKD_GSHEET_ID": "", "DASH_SETTINGS_PIN": "246810",
+                   "DASH_GH_TOKEN": "test-token", "DASH_PASSWORD": "x"})
+sys.path.insert(0, os.path.join(_REPO, "dashboard"))
+import live_desk as ld  # noqa: E402
+import server  # noqa: E402
+
+results = []
+
+
+def check(name, cond, detail=""):
+    results.append(bool(cond))
+    print(f"{'PASS' if cond else 'FAIL'}  {name}  {detail}")
+
+
+SAVED = ("PAPER_MODE=0\nNUM_LOTS=3\nAO_V3_PAPER_MODE=0\nAO_V3_NUM_LOTS=3\nAO_V4_PAPER_MODE=0\nAO_V4_NUM_LOTS=3\n"
+         "SNS_PAPER_MODE=0\nSNS_LOTS=3\nMHA_PAPER_MODE=0\nMHA_LOTS=3\nSB_PAPER_MODE=0\nSB_LOTS=1\nSB_INDEX_SET=7\n"
+         "S45_PAPER_MODE=0\nS45_LOTS=1\n")
+
+# 1. page request -> the workflow's inputs
+i = ld.to_inputs({"bot": "v4", "mode": "", "size": "5"})
+check("lots go to 'lots', mode kept", i["strategy"] == "Lemonn v4 Sideways Straddle (AngelOne)" and i["lots"] == "5"
+      and i["mode"] == "keep as is" and i["etf_buy_amount"] == "" and i["confirm"] == "", i)
+i = ld.to_inputs({"bot": "etf", "size": "50000", "mode": "paper"})
+check("ETF size goes to 'etf_buy_amount'", i["etf_buy_amount"] == "50000" and i["lots"] == "", i)
+i = ld.to_inputs({"bot": "sb", "indices": 5})
+check("SAHI index mask -> dropdown text", i["sahi_indices"] == "NIFTY + SENSEX", i)
+check("confirm is only ever exactly LIVE", ld.to_inputs({"bot": "v4", "confirm": "live"})["confirm"] == "")
+for bad in ({"bot": "zzz"}, {"bot": "v4", "mode": "yolo"}, {"bot": "v4", "size": "3; rm"}, {"bot": "v4", "indices": 1}):
+    try:
+        ld.to_inputs(bad)
+        check(f"bad request refused {bad}", False)
+    except ValueError:
+        check(f"bad request refused {bad}", True)
+
+# 2. the workflow's own rules decide (same script, same LIVE rule)
+r = ld.check(ld.to_inputs({"bot": "v4", "size": "5"}), SAVED, "")
+check("more lots while live needs LIVE", not r["ok"] and r["needs_live"], r["error"])
+r = ld.check(ld.to_inputs({"bot": "v4", "size": "5", "confirm": "LIVE"}), SAVED, "")
+check("... and passes with LIVE", r["ok"] and r["changed"] and "3 → 5 lots" in r["summary"])
+r = ld.check(ld.to_inputs({"bot": "v4", "mode": "paper"}), SAVED, "")
+check("going to paper needs no LIVE", r["ok"] and r["changed"] and "LIVE → PAPER" in r["summary"])
+r = ld.check(ld.to_inputs({"bot": "etf", "mode": "live"}), SAVED, "")
+check("ETF going live needs LIVE", not r["ok"] and r["needs_live"])
+r = ld.check(ld.to_inputs({"bot": "v4", "size": "25", "confirm": "LIVE"}), SAVED, "")
+check("over 20 lots refused by the script", not r["ok"] and "1 to 20" in r["error"])
+r = ld.check(ld.to_inputs({"bot": "v4", "size": "3"}), SAVED, "")
+check("same value = no change", r["ok"] and not r["changed"])
+
+# 3. PIN lock-out
+g = ld.PinGuard("1111")
+ok, _ = g.check("1111")
+check("right PIN passes", ok)
+for _ in range(4):
+    g.check("0")
+ok, why = g.check("0")
+check("5th wrong PIN locks", not ok and why == "locked")
+ok, why = g.check("1111")
+check("locked even with the right PIN", not ok and "Locked" in why)
+check("no PIN set = switches off", not ld.PinGuard("").check("")[0])
+
+# 4. apply: PIN checked, workflow started with the checked inputs, nothing sent on a refusal
+sent = []
+ld.dispatch = lambda token, repo, inputs: sent.append(inputs)
+ld.current_settings = lambda demo=False: {"running": {}, "saved": {}, "saved_known": True, "_saved_text": SAVED, "_ekd": ""}
+server.alert = lambda msg: sent.append({"alert": msg})
+res = server.settings_change({"bot": "v4", "mode": "paper", "pin": "000000"}, apply=True, ip="t")
+check("wrong PIN: nothing sent", not res["ok"] and not sent, res.get("error"))
+res = server.settings_change({"bot": "v4", "size": "5", "pin": "246810"}, apply=True, ip="t")
+check("missing LIVE: nothing sent", not res["ok"] and not sent and res.get("needs_live"))
+res = server.settings_change({"bot": "v4", "mode": "paper", "pin": "246810"}, apply=True, ip="t")
+check("right PIN: workflow started once", res["ok"] and res.get("dispatched") and len(sent) == 1
+      and sent[0]["mode"] == "paper" and sent[0]["strategy"].startswith("Lemonn v4"), sent)
+res = server.settings_change({"bot": "v4", "size": "3", "pin": "246810"}, apply=True, ip="t")
+check("no change: nothing sent", not res["ok"] and len(sent) == 1)
+res = server.settings_change({"bot": "v4", "mode": "paper"}, apply=False, ip="t")
+check("check never sends", res["ok"] and len(sent) == 1)
+
+# 5. today's line: points from the bots' books + the AngelOne account, kept in a file per day
+tmp = tempfile.mkdtemp()
+ld.STATE_DIR = tmp
+ld.account_pnl = lambda: (1234.5, 2)
+books = {"adaptive": {"mode": "Live", "today": 800.0}, "v4": {"mode": "Live", "today": -300.0},
+         "etf": {"mode": "Paper", "today": 50.0}}
+calls = []
+
+
+def fake_books(day, fresh=False):
+    calls.append(fresh)
+    return books
+
+
+s = ld.Sampler(fake_books, holidays=["2026-12-25"])
+t = dt.datetime(2026, 12, 9, 10, 1, tzinfo=ld.IST)
+p = s.sample_once(t)
+check("point: live = sum of live bots, paper apart", p["live"] == 500.0 and p["paper"] == 50.0 and p["account"] == 1234.5, p)
+check("sampler asks for fresh books", calls == [True])
+s.sample_once(t.replace(second=40))
+s.sample_once(t.replace(minute=2))
+pts = ld.read_day(t.date())
+check("one point per minute, saved to the day file", [x["t"] for x in pts] == ["10:01", "10:02"], pts)
+ld.account_pnl = lambda: (None, None)
+p = s.sample_once(t.replace(minute=3))
+check("no AngelOne session: account blank, bots still drawn", p["account"] is None and p["live"] == 500.0)
+check("session hours", ld.in_session(t) and not ld.in_session(t.replace(hour=9, minute=10))
+      and not ld.in_session(t.replace(hour=15, minute=50)) and not ld.in_session(dt.datetime(2026, 12, 12, 11, 0, tzinfo=ld.IST))
+      and not ld.in_session(dt.datetime(2026, 12, 25, 11, 0, tzinfo=ld.IST), {"2026-12-25"}))
+
+# 6. the account reader never logs in: no saved session -> nothing, and no login call made
+import importlib  # noqa: E402
+ld2 = importlib.reload(ld)
+import ao_session  # noqa: E402
+logins = []
+orig = (ao_session.read_session, getattr(ao_session, "_login", None))
+ao_session.read_session = lambda: None
+ao_session._login = lambda *a, **k: logins.append(1)
+check("no saved session: no reading, no login", ld2.account_pnl() == (None, None) and not logins)
+
+
+class FakeSmart:
+    def position(self):
+        return {"data": [{"pnl": "1500.5", "netqty": "-65"}, {"realised": "-200", "unrealised": "0", "netqty": "0"}]}
+
+
+ao_session.read_session = lambda: {"jwt": "x"}
+ao_session._attach = lambda sess, timeout: FakeSmart()
+check("account P&L = sum of positions, open count", ld2.account_pnl() == (1300.5, 1) and not logins)
+ao_session.read_session = orig[0]
+
+print(f"\n{sum(results)}/{len(results)} passed")
+sys.exit(0 if all(results) else 1)
