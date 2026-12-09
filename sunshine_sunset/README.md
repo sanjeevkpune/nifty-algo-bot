@@ -15,6 +15,7 @@ so the live Adaptive Strangle's session is left alone.
 | Only when | weekly expiry is today or the next trading day | same |
 | Morning | hedges 09:21, sell ATM straddle 09:22, exit 10:16 | hedges 09:21, sell 09:22, exit 10:30 |
 | Afternoon | hedges 14:26, sell 14:27, exit 15:20 | hedges 13:34, sell 13:35, exit 15:20 |
+| Afternoon skipped | when Adaptive + Lemonn v3 + v4 + this bot are together at ₹0 or better at the hedge time (`pm_gate.py`, 9 Dec 2026) | same |
 | Stop loss | 50% on each short leg; only that leg closes | same |
 | Trailing stop | none | one for the whole day, per lot: at ₹2,000/lot profit lock ₹750/lot, +₹10/lot for every further ₹20/lot (5 lots: ₹10,000 → ₹3,750, +₹50 per ₹100). When hit, everything closes and the afternoon is not traded |
 
