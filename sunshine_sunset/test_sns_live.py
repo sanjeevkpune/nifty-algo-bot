@@ -10,7 +10,7 @@ import tempfile
 
 TMP = tempfile.mkdtemp()
 OTH = tempfile.mkdtemp()
-os.environ.update(SNS_STATE_DIR=TMP, SNS_OTHERS_DIR=OTH, GSHEET_ID_V2="", LIVE_LEDGER_OFF="1", LIVE_LEDGER_SHEET_ID="",
+os.environ.update(PM_GATE="0", SNS_STATE_DIR=TMP, SNS_OTHERS_DIR=OTH, GSHEET_ID_V2="", LIVE_LEDGER_OFF="1", LIVE_LEDGER_SHEET_ID="",
                   TELEGRAM_BOT_TOKEN="", TELEGRAM_CHAT_ID="", SNS_GSHEET_ID="", SNS_LOTS="5", SNS_POLL_SECS="3",
                   SNS_PAPER_MODE="0")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -193,6 +193,11 @@ P.run(today=mon, broker=br, sheet=None, contracts_loader=lambda i, d: contracts(
 am = P.Day(mon, br, None).load()["sessions"]["AM"]
 check(am["legs"]["SCE"]["reason"] == "SL 50%" and am["legs"]["SCE"]["exit_at"] < "09:41", "live SL bought back the CE at 09:40")
 check(am["legs"]["SPE"]["reason"] == "TIME EXIT" and all(v == 0 for v in br.smart.pos.values()), "rest closed at 10:16, flat")
+hce = am["legs"]["HCE"]
+hce_sells = [o for o in br.smart.orders.values() if o["tradingsymbol"] == hce["symbol"] and o["transactiontype"] == "SELL"]
+check(hce["reason"] == "CE short stopped" and hce["exit_at"] < "09:41", "live: CE hedge sold right after the CE stop (8 Dec 2026)")
+check(int(hce_sells[0]["filledshares"]) == 325, "CE hedge sale (the AM one) is exactly the bot's own 325")
+check(am["legs"]["HPE"]["reason"] == "TIME EXIT", "PE hedge stays with the PE short until 10:16")
 
 # another bot (live Lemonn v4 on AngelOne) is short the same ATM CE: S&S closes only its own 325
 import json as _json  # noqa: E402

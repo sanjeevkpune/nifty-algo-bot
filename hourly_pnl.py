@@ -71,7 +71,8 @@ def lemonn_book(day, fname, name):
 
 
 def sns_book(day):
-    st = read_json(os.path.join(HERE, "sunshine_sunset", "state", f"sns_{day:%Y%m%d}.json"))
+    st = read_json(os.path.join(os.environ.get("SNS_STATE_DIR") or os.path.join(HERE, "sunshine_sunset", "state"),
+                             f"sns_{day:%Y%m%d}.json"))
     if not st or not st.get("sessions"):
         return None
     realised, legs = 0.0, []

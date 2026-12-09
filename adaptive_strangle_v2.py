@@ -168,6 +168,14 @@ OHLC_RETRY_SECS = env_int("OHLC_RETRY_SECS", 120)
 POLL_SECS = env_float("POLL_SECS", 1.5)
 DATA_FAIL_ALERT_SECS = env_int("DATA_FAIL_ALERT_SECS", 15)
 DATA_FAIL_EXIT_SECS = env_int("DATA_FAIL_EXIT_SECS", 60)
+# 9 Dec 2026: the bot was force-exited after 65 s without prices (10:41). Now, when the main price call fails,
+# the prices are read one by one from AngelOne's other price endpoint (ltpData, its own request limit), and
+# while every short leg's backup stop is confirmed resting at AngelOne (and the hedges are held) the bot waits
+# up to DATA_FAIL_EXIT_PROTECTED_SECS before the blind forced exit. Without confirmed stops: DATA_FAIL_EXIT_SECS.
+DATA_FAIL_EXIT_PROTECTED_SECS = env_int("DATA_FAIL_EXIT_PROTECTED_SECS", 300)
+DATA_FAIL_RETRY_SECS = env_float("DATA_FAIL_RETRY_SECS", 3.0)   # wait between tries while prices are missing
+DATA_FAIL_STOPS_RECHECK_SECS = env_int("DATA_FAIL_STOPS_RECHECK_SECS", 60)
+LTP_FALLBACK = env_bool("ADAPTIVE_LTP_FALLBACK", True)
 STATUS_EVERY_MIN = env_int("STATUS_EVERY_MIN", 90)          # Telegram P&L update while positions are open (0 = off)
 
 # --- Safety -----------------------------------------------------------
@@ -309,6 +317,8 @@ class Bot:
         self.lock_path = ""
         self.stop_requested = False
         self.initial_premium = 0.0
+        self.feed_error = ""          # why the last price call failed (request limit, token, timeout)
+        self.fallback_used = False
 
     def login(self):
         """AngelOne session: the one shared by every AngelOne bot on the VM (ao_session.py logs in at
@@ -378,10 +388,86 @@ class Bot:
                     p = float(q.get("ltp", 0) or 0)
                     if p > 0:
                         out[str(q.get("symbolToken"))] = p
+                self.feed_error = ""
                 return out
+            self.feed_error = f"answer {str(res)[:160]}"
         except Exception as e:
-            print(f"LTP fetch error: {e}")
+            self.feed_error = f"error {str(e)[:160]}"
+        self._log_feed_error()
         return {}
+
+    def _log_feed_error(self):
+        # the reason (request limit, bad token, timeout) goes to the log, at most every 10 s
+        if time.time() - getattr(self, "_feed_err_logged", 0) >= 10:
+            self._feed_err_logged = time.time()
+            print(f"{now_ist():%H:%M:%S} LTP fetch failed: {self.feed_error}")
+
+    def ltp_fallback(self, items: List[tuple]) -> Dict[str, float]:
+        """Prices one by one from AngelOne's ltpData endpoint, which has its own request limit.
+        items: (exchange, tradingsymbol, token)."""
+        out = {}
+        for exch, sym, tok in items:
+            try:
+                res = self.smart.ltpData(exch, sym, str(tok))
+                p = float(((res or {}).get("data") or {}).get("ltp") or 0) if (res or {}).get("status") else 0.0
+                if p > 0:
+                    out[str(tok)] = p
+                elif len(out) == 0 and not (res or {}).get("status"):
+                    print(f"{now_ist():%H:%M:%S} ltpData {sym} failed: {str(res)[:160]}")
+            except Exception as e:
+                print(f"{now_ist():%H:%M:%S} ltpData {sym} error: {str(e)[:160]}")
+            time.sleep(0.15)     # stay well under 10 calls a second
+        return out
+
+    def read_prices(self, legs: List["Leg"]) -> Dict[str, float]:
+        """Spot + every open leg: the batch LTP call, then ltpData for whatever it did not return."""
+        q = self.get_ltps({"NSE": [NIFTY_SPOT_TOKEN], "NFO": [l.token for l in legs]})
+        missing = [("NSE", "Nifty 50", NIFTY_SPOT_TOKEN)] if NIFTY_SPOT_TOKEN not in q else []
+        missing += [("NFO", l.symbol, l.token) for l in legs if l.token not in q]
+        if missing and LTP_FALLBACK:
+            got = self.ltp_fallback(missing)
+            if got:
+                if not getattr(self, "fallback_used", False):
+                    self.fallback_used = True
+                    tg(f"ℹ️ Main AngelOne price call failed ({getattr(self, 'feed_error', '') or 'no data'}); "
+                       "using the backup price endpoint (ltpData).")
+                q.update(got)
+        return q
+
+    def protected_by_stops(self) -> bool:
+        """True when every open short leg has its full backup stop resting at AngelOne and both hedges are held,
+        so a few minutes without prices cannot become an unlimited loss."""
+        if PAPER_MODE or not BACKUP_SL:
+            return False
+        shorts = [l for l in self.active() if l.side == "SELL"]
+        if not shorts:
+            return False
+        if HEDGE_ENABLED:
+            for o in ("CE", "PE"):
+                if any(l.opt_type == o for l in shorts) and not self.active(f"HEDGE_{o}"):
+                    return False
+        pend = self.open_orders()
+        if pend is None:
+            return False
+        live = {str(o.get("orderid")): o for o in pend}
+        for l in shorts:
+            if not l.sl_order_ids or not all(i in live for i in l.sl_order_ids):
+                return False
+            if sum(int(float(live[i].get("quantity") or 0)) for i in l.sl_order_ids) < l.qty:
+                return False
+        return True
+
+    def feed_loss_limit(self, stale: float, outage: Dict) -> int:
+        """Seconds without prices allowed before the forced exit. Rechecks the backup stops at AngelOne
+        every DATA_FAIL_STOPS_RECHECK_SECS (order book: a different endpoint from the price calls)."""
+        if outage.get("checked") is None or stale - outage["checked"] >= DATA_FAIL_STOPS_RECHECK_SECS:
+            outage["checked"] = stale
+            was = outage.get("protected")
+            outage["protected"] = self.protected_by_stops()
+            if was and not outage["protected"]:
+                tg("⚠️ Backup stops at AngelOne are no longer all in place; forced exit after "
+                   f"{DATA_FAIL_EXIT_SECS}s without prices.")
+        return DATA_FAIL_EXIT_PROTECTED_SECS if outage.get("protected") else DATA_FAIL_EXIT_SECS
 
     def get_ltp_retry(self, exch, token, tries=3) -> Optional[float]:
         for i in range(tries):
@@ -1043,6 +1129,8 @@ class Bot:
             if not have:
                 ws.append_row(headers)
             elif len(have) < len(headers) and have == headers[:len(have)]:   # add new header cells (Margin_Used)
+                if ws.col_count < len(headers):   # grow the grid first, or the new header cells fail
+                    ws.add_cols(len(headers) - ws.col_count)
                 for i in range(len(have), len(headers)):
                     ws.update_cell(1, i + 1, headers[i])
             ws.append_row(row)
@@ -1447,7 +1535,7 @@ class Bot:
                         "OPEN", 0.0, 0.0, 0.0])
 
         exit_reason, force_market = "N/A", False
-        last_ok, feed_alerted = time.time(), False
+        last_ok, feed_alerted, outage = time.time(), False, {}
         last_status = now_ist()        # first P&L update STATUS_EVERY_MIN after entry (09:45 -> 11:15, 12:45, 14:15)
 
         while True:
@@ -1461,20 +1549,25 @@ class Bot:
 
             active_legs = self.active()
             need = [NIFTY_SPOT_TOKEN] + [l.token for l in active_legs]
-            q = self.get_ltps({"NSE": [NIFTY_SPOT_TOKEN], "NFO": [l.token for l in active_legs]})
-            
+            q = self.read_prices(active_legs)
+
             if any(t not in q for t in need):
                 stale = time.time() - last_ok
-                if stale >= DATA_FAIL_EXIT_SECS:
+                limit = self.feed_loss_limit(stale, outage) if stale >= DATA_FAIL_ALERT_SECS else DATA_FAIL_EXIT_SECS
+                if stale >= limit:
                     exit_reason, force_market = f"Data feed lost {int(stale)}s - forced exit", True
                     break
-                if stale >= DATA_FAIL_ALERT_SECS and not feed_alerted:
-                    tg(f"⚠️ No market data for {int(stale)}s. Forced exit at {DATA_FAIL_EXIT_SECS}s.")
-                    feed_alerted = True
-                time.sleep(1)
+                if stale >= DATA_FAIL_ALERT_SECS and feed_alerted != limit:
+                    why = (f"backup stops are resting at AngelOne, so the bot waits up to {limit}s"
+                           if limit == DATA_FAIL_EXIT_PROTECTED_SECS else f"forced exit at {limit}s")
+                    tg(f"⚠️ No market data for {int(stale)}s ({getattr(self, 'feed_error', '') or 'no data'}); {why}.")
+                    feed_alerted = limit
+                time.sleep(DATA_FAIL_RETRY_SECS)
                 continue
-                
-            last_ok, feed_alerted = time.time(), False
+
+            if feed_alerted:
+                tg(f"✅ Market data back after {int(time.time() - last_ok)}s; positions kept.")
+            last_ok, feed_alerted, outage = time.time(), False, {}
             self.last_q = q
             spot_now = q[NIFTY_SPOT_TOKEN]
 

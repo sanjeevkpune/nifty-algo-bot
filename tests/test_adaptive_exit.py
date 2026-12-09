@@ -15,6 +15,7 @@ Scenarios
   6. Watchdog decisions, incl. a run lock left from before a VM restart (pid numbers are reused).
   7. Backup stop at AngelOne: placed per short leg, re-placed after a roll, cancelled before every exit,
      and a stop that filled while the bot was down is booked at its fill price.
+  9. Data feed loss: ltpData fallback, and the longer wait only while the backup stops rest at AngelOne.
   8. The day's log row goes to the 'Sheet1' tab by name, not to whichever tab is first ('Live P&L' since 2 Dec).
 """
 # Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
@@ -303,13 +304,17 @@ import tempfile
 class _NotFound(Exception):
     pass
 class FakeWS:
-    def __init__(self, title):
+    def __init__(self, title, cols=26):
         self.title, self.rows = title, []
+        self.col_count = cols                 # like a real tab: no room past its grid (PR #44 grows it first)
+    def add_cols(self, n):
+        self.col_count += n
     def row_values(self, i):
         return self.rows[i - 1] if len(self.rows) >= i else []
     def append_row(self, r):
         self.rows.append(r)
     def update_cell(self, r, c, v):
+        assert c <= self.col_count, "exceeds grid limits"
         while len(self.rows[r - 1]) < c:
             self.rows[r - 1].append("")
         self.rows[r - 1][c - 1] = v
@@ -325,7 +330,7 @@ class FakeSH:
                 return w
         raise _NotFound(title)
     def add_worksheet(self, title, rows, cols):
-        self.tabs.append(FakeWS(title))
+        self.tabs.append(FakeWS(title, int(cols)))
         return self.tabs[-1]
 tmp = tempfile.mkdtemp()
 sa = os.path.join(tmp, "sa.json"); open(sa, "w").write("{}")
@@ -347,6 +352,7 @@ old_hdr = ["Date", "Timestamp", "Strategy_Version", "Session_Status", "Nifty_Spo
            "Initial_CE_Symbol", "Initial_PE_Symbol", "Initial_Combined_Premium", "Final_CE_Symbol", "Final_PE_Symbol",
            "Active_Qty", "Rolled_Status", "Exit_Reason", "Gross_PnL", "Charges", "Net_PnL"]
 sh.tabs[1].rows.append(list(old_hdr))
+sh.tabs[1].col_count = len(old_hdr)     # the old tab is only 18 columns wide: the bot must grow it first
 bot_mod.gspread = types.SimpleNamespace(
     service_account=lambda filename: types.SimpleNamespace(open_by_key=lambda k: sh),
     exceptions=types.SimpleNamespace(WorksheetNotFound=_NotFound))
@@ -368,6 +374,68 @@ b8.margin_line()
 check("8d margin_used = highest margin seen today (entry 1.8L, later 1.5L)", b8.margin_used == 180000.0, f"{b8.margin_used}")
 bot_mod.gspread = real_gs
 bot_mod.SERVICE_ACCOUNT_FILE, bot_mod.LOCAL_LOG_FILE, bot_mod.GSHEET_ID_V2 = saved
+
+# ---- 9. data feed loss (9 Dec 2026: forced exit after 65 s without prices at 10:41) ----
+class FeedFake(FakeAngel):
+    """getMarketData refused for the request limit; ltpData (its own limit) may still answer."""
+    def __init__(self, *a, ltp_ok=True, **k):
+        super().__init__(*a, **k)
+        self.ltp_ok, self.ltp_calls = ltp_ok, []
+
+    def getMarketData(self, mode, req):
+        if mode == "LTP":
+            raise Exception("Couldn't parse the JSON response received from the server: "
+                            "b'Access denied because of exceeding access rate'")
+        return super().getMarketData(mode, req)
+
+    def ltpData(self, exch, sym, tok):
+        self.ltp_calls.append(sym)
+        if not self.ltp_ok:
+            return {"status": False, "message": "Access denied because of exceeding access rate"}
+        return {"status": True, "data": {"ltp": 26035.0 if tok == bot_mod.NIFTY_SPOT_TOKEN else 70.0}}
+
+def hedged_legs(f):
+    return legs_for(f) + [bot_mod.Leg("HEDGE_CE", "CE", 26850, "HCE", "2001", "BUY", 260, 5.0),
+                          bot_mod.Leg("HEDGE_PE", "PE", 24850, "HPE", "2002", "BUY", 260, 5.0)]
+
+f = FeedFake({CE: -260, PE: -260})
+b = make_bot(f); b.legs = legs_for(f); b.initial_premium = 125.0
+q = b.read_prices(b.active())
+check("9a batch LTP refused -> spot + both legs read from ltpData",
+      set(q) == {bot_mod.NIFTY_SPOT_TOKEN, f.tokens[CE], f.tokens[PE]} and "exceeding access rate" in b.feed_error,
+      f"q={q} calls={f.ltp_calls}")
+f = FeedFake({CE: -260, PE: -260}, ltp_ok=False)
+b = make_bot(f); b.legs = legs_for(f); b.initial_premium = 125.0
+check("9b both endpoints refused -> no prices", b.read_prices(b.active()) == {})
+# stops resting + hedges held -> wait up to the protected limit
+f = FeedFake({CE: -260, PE: -260, "HCE": 260, "HPE": 260}, ltp_ok=False)
+b = make_bot(f); b.legs = hedged_legs(f); b.initial_premium = 125.0
+b.ensure_backup_stops()
+out = {}
+check("9c backup stops resting + hedges held -> waits DATA_FAIL_EXIT_PROTECTED_SECS",
+      b.feed_loss_limit(20, out) == bot_mod.DATA_FAIL_EXIT_PROTECTED_SECS and out["protected"] is True)
+# a stop disappears (cancelled at AngelOne) -> next recheck falls back to the short limit
+for o in f.orders:
+    if o["ordertype"] == "STOPLOSS_LIMIT" and o["tradingsymbol"] == PE:
+        o["orderstatus"] = "cancelled"
+check("9d same outage, before the recheck -> still protected", b.feed_loss_limit(40, out) == bot_mod.DATA_FAIL_EXIT_PROTECTED_SECS)
+check("9e a backup stop gone at the recheck -> forced exit at DATA_FAIL_EXIT_SECS",
+      b.feed_loss_limit(20 + bot_mod.DATA_FAIL_STOPS_RECHECK_SECS, out) == bot_mod.DATA_FAIL_EXIT_SECS)
+# no hedges held -> not protected
+f = FeedFake({CE: -260, PE: -260}, ltp_ok=False)
+b = make_bot(f); b.legs = legs_for(f); b.initial_premium = 125.0
+b.ensure_backup_stops()
+check("9f stops resting but no hedges -> DATA_FAIL_EXIT_SECS", b.feed_loss_limit(20, {}) == bot_mod.DATA_FAIL_EXIT_SECS)
+saved_hedge = bot_mod.HEDGE_ENABLED
+bot_mod.HEDGE_ENABLED = False
+check("9g hedges switched off + stops resting -> protected", b.feed_loss_limit(20, {}) == bot_mod.DATA_FAIL_EXIT_PROTECTED_SECS)
+bot_mod.HEDGE_ENABLED = saved_hedge
+# order book unreadable -> not protected
+f = FeedFake({CE: -260, PE: -260, "HCE": 260, "HPE": 260}, ltp_ok=False)
+b = make_bot(f); b.legs = hedged_legs(f); b.initial_premium = 125.0
+b.ensure_backup_stops()
+f.orderBook = lambda: {"status": False, "message": "Access denied because of exceeding access rate"}
+check("9h order book unreadable -> DATA_FAIL_EXIT_SECS", b.feed_loss_limit(20, {}) == bot_mod.DATA_FAIL_EXIT_SECS)
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

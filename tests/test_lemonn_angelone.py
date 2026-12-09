@@ -9,7 +9,7 @@ simulated clock, so a whole trading day runs in about a second.
     python3 tests/test_lemonn_angelone.py
 
 Scenarios:
-  1. v4 paper: filters pass, straddle sold at 10:00, combined 40% stop closes both legs.
+  1. v4 paper: filters pass, straddle sold at 10:20 (entry from 8 Dec 2026), combined 40% stop closes both legs.
   2. v4 live: real order path; backup stops placed; time exit 15:15 cancels them and buys back only the
      bot's own quantity while ANOTHER live bot (v3 on AngelOne) is short the same strike; the other
      bot's position is left untouched and the bot's share is verified flat.
@@ -29,6 +29,7 @@ _REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _REPO not in _sys.path:
     _sys.path.insert(0, _REPO)
 _os.chdir(_REPO)
+_os.environ["PM_GATE"] = "0"   # afternoon "day green" gate (pm_gate.py) has its own test: tests/test_pm_gate.py
 import datetime as dt
 import json
 import os
@@ -221,6 +222,8 @@ def setup(mod, clock, fake, paper):
     ab.load_index_master = lambda today, state_dir, log=print: master()
     mod.PAPER_MODE = paper
     mod.is_holiday = lambda d: False
+    if hasattr(mod, "EXPIRY_DAY_MODE"):
+        mod.EXPIRY_DAY_MODE = "same"    # DAY is a NIFTY expiry Tuesday; the v3 expiry-day rule has its own test (W9)
     br = ab.AngelBroker(log=lambda m: None, alert=lambda m: None)
     br.smart = fake
     br.login = lambda: None
@@ -247,7 +250,9 @@ def t1_v4_paper_combined_stop():
     bot = v4.LemonnV4AngelBot(broker=setup(v4, clock, fake, paper=True))
     bot.run()
     st = json.load(open(bot.state_path))
-    check("v4 paper: traded at 10:00", st["info"].get("entry_time") == "10:00", st["info"])
+    check("v4 paper: traded at 10:20", st["info"].get("entry_time") == "10:20", st["info"])
+    check("v4 paper: range measured 09:15-09:59 and straddle read at 10:20",
+          st["info"].get("orb_pts") is not None and st["info"].get("straddle_1000"), st["info"])
     check("v4 paper: combined stop closed both legs",
           all(l["exit_reason"] == "COMBINED_STOP_40" and not l["active"] for l in st["legs"]) and len(st["legs"]) == 4
           and sum(l["is_hedge"] for l in st["legs"]) == 2,
@@ -298,8 +303,9 @@ def t3_v3_live_stop_and_survivor():
     bot = v3.LemonnDualAngelBot(broker=br)
     bot.run()
     st = json.load(open(bot.state_path))
-    m = [l for l in st["legs"] if l["session"] == "MORNING_OTM2"]
-    a = [l for l in st["legs"] if l["session"] == "AFTERNOON_ATM"]
+    # short legs only (each session also has its two hedges since 8 Dec 2026; test_v3_hedges.py covers them)
+    m = [l for l in st["legs"] if l["session"] == "MORNING_OTM2" and not l["is_hedge"]]
+    a = [l for l in st["legs"] if l["session"] == "AFTERNOON_ATM" and not l["is_hedge"]]
     ce = [l for l in m if l["opt_type"] == "CE"][0]
     pe = [l for l in m if l["opt_type"] == "PE"][0]
     check("v3 live: morning CE stopped at the exchange", ce["exit_reason"] == "50%_SL_HIT", ce)
@@ -309,10 +315,11 @@ def t3_v3_live_stop_and_survivor():
     check("v3 live: afternoon traded", len(a) == 2, a)
     check("v3 live: all flat at the end", all(v == 0 for v in fake.net.values()), fake.net)
     row = bot._row(bot.legs[0])
-    check("v3 sheet row: Source + the session's margin in the last two columns (Margin ₹)",
-          len(row) == len(v3.LEG_HEADER) == 14 and row[12] == "AngelOne"
-          and isinstance(row[13], (int, float)) and row[13] > 0
-          and row[13] == bot.info.get(f"{bot.legs[0].session}_margin"), row[-3:])
+    H = v3.LEG_HEADER
+    check("v3 sheet row: Source + the session's margin (Margin ₹)",
+          len(row) == len(H) and row[H.index("Source")] == "AngelOne"
+          and isinstance(row[H.index("Margin ₹")], (int, float)) and row[H.index("Margin ₹")] > 0
+          and row[H.index("Margin ₹")] == bot.info.get(f"{bot.legs[0].session}_margin"), row[-6:])
     check("v3 live: phase done", st["phase"] == "done")
     v3.tg = TG3
 
@@ -485,10 +492,45 @@ def t10_event_day_skip():
               and st["info"].get("decision", "").startswith("SKIP: event day"), (sent, st["info"]))
 
 
+def t11_sheet_header_grows_grid():
+    """7 Dec 2026: AO_v4_Daily was 24 columns wide, the bot's header had grown to 27 names, writing the new header
+    cells failed with 'exceeds grid limits' and the day row (the one the dashboard reads) was never written."""
+    class WS:
+        def __init__(self, header, cols):
+            self.grid = [list(header) + [""] * (cols - len(header))]
+            self.col_count = cols
+        def row_values(self, r):
+            return [v for v in self.grid[r - 1] if v != ""]
+        def add_cols(self, n):
+            self.col_count += n
+            for row in self.grid:
+                row.extend([""] * n)
+        def update_cell(self, r, c, v):
+            if c > self.col_count:
+                raise RuntimeError("exceeds grid limits")
+            self.grid[r - 1][c - 1] = v
+        def append_row(self, row, value_input_option=None):
+            if len(row) > self.col_count:
+                raise RuntimeError("exceeds grid limits")
+            self.grid.append(list(row) + [""] * (self.col_count - len(row)))
+    old = v4.LemonnV4AngelBot.HEADER[:23] + ["Source"]
+    ws = WS(old, 24)
+    row = [str(i) for i in range(len(v4.LemonnV4AngelBot.HEADER))]
+    v4.LemonnV4AngelBot._append_by_header(ws, v4.LemonnV4AngelBot.HEADER, row)
+    hdr = ws.row_values(1)
+    check("v4 day row written past the old grid", len(ws.grid) == 2 and ws.col_count >= len(v4.LemonnV4AngelBot.HEADER) + 1,
+          f"cols {ws.col_count}, rows {len(ws.grid)}")
+    check("v4 new header cells after Source", hdr[24:] == v4.LemonnV4AngelBot.HEADER[23:], hdr[23:])
+    check("v4 value lands under its own header", ws.grid[1][hdr.index("Hedge cost")] == row[v4.LemonnV4AngelBot.HEADER.index("Hedge cost")])
+    ws = WS(v3.LEG_HEADER[:13], 13)
+    ab.add_header_cells(ws, 14, v3.LEG_HEADER[13:])
+    check("v3 Margin header added to a 13-column tab", ws.row_values(1) == v3.LEG_HEADER, ws.row_values(1))
+
+
 if __name__ == "__main__":
     for t in (t1_v4_paper_combined_stop, t2_v4_live_time_exit_with_other_bot, t3_v3_live_stop_and_survivor,
               t4_trade_partial, t5_margin_skip, t6_adaptive_clash, t7_restart_reconcile, t8_relogin, t9_squared_off_by_angelone,
-              t10_event_day_skip):
+              t10_event_day_skip, t11_sheet_header_grows_grid):
         try:
             t()
         except Exception as e:

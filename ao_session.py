@@ -18,13 +18,18 @@ login) could end another bot's session. Now:
   * 15:45 IST  `python3 ao_session.py logout`  waits until no AngelOne bot is still running (their cron
                locks, the Adaptive Strangle's run lock), at most until 15:58, then logs out and deletes the file.
   * No bot logs out by itself any more: terminateSession through a shared session does nothing.
+  * price calls (getMarketData / ltpData) are counted for the whole account in state/ao_quota.json, because
+               AngelOne allows 500 a minute and 5000 an hour per endpoint for ALL bots together. From 80% of
+               that, bots not on AO_QUOTE_PRIORITY (default: the live Adaptive Strangle) wait 3 s per price call;
+               a refused call ("exceeding access rate") rings Telegram with the counts. `status` shows them.
 
 The session belongs to the app key it was made with, so every bot uses API_KEY (the optional
 LEMONN_AO_API_KEY / EKD_API_KEY / SNS_API_KEY are used only with AO_SHARED_SESSION=0).
 
 Settings (config.env, all optional): AO_SHARED_SESSION=1 (0 = every bot logs in on its own, as before),
 AO_SESSION_FILE, AO_SESSION_WAIT_UNTIL=09:14, AO_SESSION_LOGIN_UNTIL=09:30, AO_SESSION_LOGOUT_LATEST=15:58,
-AO_SESSION_MAX_RENEWS=4.
+AO_SESSION_MAX_RENEWS=4, AO_QUOTE_PRIORITY=adaptive strangle, AO_QUOTE_HOUR_LIMIT=5000, AO_QUOTE_MIN_LIMIT=500,
+AO_QUOTE_SOFT_PCT=80, AO_QUOTE_SLOW_SECS=3.
 
 Usage:  python3 ao_session.py login | logout | status
 """
@@ -68,6 +73,18 @@ LOGIN_UNTIL = _env("AO_SESSION_LOGIN_UNTIL", "09:30")
 LOGOUT_LATEST = _env("AO_SESSION_LOGOUT_LATEST", "15:58")
 MAX_RENEWS = int(_env("AO_SESSION_MAX_RENEWS", "4"))
 TOKEN_ERRORS = ("invalid token", "ag8001", "ag8002", "ag8003", "token expired", "tokenexception")
+RATE_ERRORS = ("exceeding access rate", "access denied because of exceeding", "ab1004", "too many requests")
+# Price calls and AngelOne's published limit for each (10/s, 500/min, 5000/hour, per endpoint). Every bot shares
+# ONE API key and session, so the limit is for all of them together (9 Dec 2026: Adaptive was force-exited after
+# 65 s without prices at 10:41, while 5 bots were polling prices).
+QUOTE_CALLS = ("getMarketData", "ltpData")
+QUOTA_FILE = _env("AO_QUOTA_FILE", os.path.join(os.path.dirname(SESSION_FILE), "ao_quota.json"))
+QUOTE_HOUR_LIMIT = int(_env("AO_QUOTE_HOUR_LIMIT", "5000"))
+QUOTE_MIN_LIMIT = int(_env("AO_QUOTE_MIN_LIMIT", "500"))
+QUOTE_SOFT_PCT = float(_env("AO_QUOTE_SOFT_PCT", "80"))        # from here on, non-priority bots slow down
+QUOTE_SLOW_SECS = float(_env("AO_QUOTE_SLOW_SECS", "3"))       # extra wait per price call for them
+# Bots whose price calls are never slowed (the live Adaptive Strangle force-exits without prices).
+QUOTE_PRIORITY = {x.strip().lower() for x in _env("AO_QUOTE_PRIORITY", "adaptive strangle").split(",") if x.strip()}
 ORDER_CALLS = ("placeOrder", "modifyOrder", "cancelOrder")
 # Cron locks of the AngelOne bots (setup_vm_extras.sh / setup_etf_dukan.sh); the logout waits while one is held.
 BOT_LOCKS = ["/tmp/lemonn_ao_v4.lock", "/tmp/lemonn_ao_v3.lock", "/tmp/sns_paper.lock", "/tmp/etf_dukan.lock",
@@ -212,6 +229,61 @@ def _get_or_login(who, timeout, log, stale_jwt=None):
         return smart, True
 
 
+# ------------------------------------------------------------------ account-wide price-call meter
+def is_rate_error(x) -> bool:
+    """True for an answer or exception that says AngelOne's request limit was hit."""
+    if x is None or isinstance(x, bytes) or (isinstance(x, dict) and x.get("status")):
+        return False
+    txt = str(x)[:400].lower()
+    return any(s in txt for s in RATE_ERRORS)
+
+
+def quote_meter(endpoint="getMarketData", add=0, now=None):
+    """Price calls the whole account made (every bot on the VM, one shared file): (last 60 min, last minute).
+    add=1 counts one more call first. Never raises: a meter problem must not stop a bot."""
+    now = now or time.time()
+    minute = int(now // 60)
+    try:
+        import fcntl
+        os.makedirs(os.path.dirname(QUOTA_FILE), exist_ok=True)
+        with open(QUOTA_FILE + ".lock", "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            try:
+                with open(QUOTA_FILE) as f:
+                    data = json.load(f)
+            except Exception:
+                data = {}
+            per = {int(k): int(v) for k, v in (data.get(endpoint) or {}).items() if minute - int(k) < 60}
+            if add:
+                per[minute] = per.get(minute, 0) + add
+                data[endpoint] = {str(k): v for k, v in per.items()}
+                tmp = QUOTA_FILE + ".tmp"
+                with open(tmp, "w") as f:
+                    json.dump(data, f)
+                os.replace(tmp, QUOTA_FILE)
+            return sum(per.values()), per.get(minute, 0)
+    except Exception:
+        return 0, 0
+
+
+def quote_status(endpoint="getMarketData") -> str:
+    hour, minute = quote_meter(endpoint)
+    return (f"{endpoint}: {hour} calls in the last 60 min (AngelOne limit {QUOTE_HOUR_LIMIT}), "
+            f"{minute} this minute (limit {QUOTE_MIN_LIMIT})")
+
+
+_rate_told = {}
+
+
+def _tell_rate_limit(who, endpoint, log):
+    """AngelOne refused a price call for the request limit: say so (Telegram at most every 10 min)."""
+    msg = f"AngelOne request limit hit ({who}). {quote_status(endpoint)}."
+    log(f"⚠️ {msg}")
+    if time.time() - _rate_told.get(endpoint, 0) >= 600:
+        _rate_told[endpoint] = time.time()
+        _tg("⚠️ " + msg + " Prices may be missing for a while.", loud=True)
+
+
 # ------------------------------------------------------------------ what the bots use
 class SharedSmart:
     """Wraps a SmartConnect. Every call goes to the real object; a rejected token is answered by taking
@@ -242,12 +314,18 @@ class SharedSmart:
             return attr
 
         def call(*a, **k):
+            if name in QUOTE_CALLS:
+                self._before_quote(name)
             try:
                 res = getattr(self._smart, name)(*a, **k)
             except Exception as e:
+                if name in QUOTE_CALLS and is_rate_error(e):
+                    _tell_rate_limit(self._who, name, self._log)
                 if not is_token_error(e) or not self.reauth():
                     raise
                 return getattr(self._smart, name)(*a, **k)
+            if name in QUOTE_CALLS and is_rate_error(res):
+                _tell_rate_limit(self._who, name, self._log)
             if is_token_error(res):
                 if self.reauth():
                     return getattr(self._smart, name)(*a, **k)
@@ -263,6 +341,19 @@ class SharedSmart:
                     return getattr(self._smart, name)(*a, **k)
             return res
         return call
+
+    def _before_quote(self, endpoint):
+        """Count this price call in the account-wide meter. Near AngelOne's limit, a bot that is not on
+        AO_QUOTE_PRIORITY waits AO_QUOTE_SLOW_SECS first, so the live Adaptive Strangle keeps getting prices."""
+        hour, minute = quote_meter(endpoint, add=1)
+        if str(self._who).lower() in QUOTE_PRIORITY:
+            return
+        if (hour >= QUOTE_HOUR_LIMIT * QUOTE_SOFT_PCT / 100.0 or minute >= QUOTE_MIN_LIMIT * QUOTE_SOFT_PCT / 100.0):
+            if not getattr(self, "_slow_told", False):
+                object.__setattr__(self, "_slow_told", True)
+                self._log(f"⚠️ Near AngelOne's price-request limit ({hour}/h, {minute}/min for the whole account): "
+                          f"{self._who} slows its price calls by {QUOTE_SLOW_SECS:g}s to leave room for the priority bot.")
+            time.sleep(QUOTE_SLOW_SECS)
 
     def reauth(self) -> bool:
         """Swap in a valid session: the one another bot already renewed, or one new login."""
@@ -409,6 +500,8 @@ def cmd_status():
     print(json.dumps({k: v for k, v in (s or {}).items() if k not in ("jwt", "refresh", "feed")} or "no session today",
                      indent=1))
     print("busy:", busy_bots() or "none")
+    for ep in QUOTE_CALLS:
+        print("price calls:", quote_status(ep))
     return 0
 
 
