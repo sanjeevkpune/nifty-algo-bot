@@ -895,25 +895,30 @@ class LemonnDualAngelBot:
                 self.info.get(f"{l.session}_hedge_pe") or "", self.info.get(f"{l.session}_hedge_cost") or ""]
 
     def ledger_live_legs(self):
-        """LIVE mode only: every closed leg also goes to the 'Live P&L' tab (sent once per leg, by its ref)."""
+        """LIVE mode only: each session goes to the 'Live P&L' tab as ONE row once all its legs (shorts and hedges)
+        are closed (9 Dec 2026: was one row per leg, which mixed leg lines with the other bots' trade rows).
+        Sent once per session, by its ref; live_ledger_check.py (15:48) adds it from AO_Dual_v3 if it was lost."""
         if PAPER_MODE:
             return
         done = self.__dict__.setdefault("_ledger_refs", set())
-        for l in self.legs:
-            ref = f"ao_v3-{self.today}-{l.session}-{l.side}-{l.symbol}"
-            if l.active or l.exit_px is None or ref in done:
+        for session in dict.fromkeys(l.session for l in self.legs):
+            legs = [l for l in self.legs if l.session == session]
+            ref = f"ao_v3-{self.today}-{session}"
+            if ref in done or any(l.active or l.exit_px is None for l in legs):
                 continue
+            shorts = [l for l in legs if not l.is_hedge]
             live_ledger.record("Lemonn v3 dual session",
-                               f"{INDEX} {l.session} {l.side} {l.symbol}" + (" (hedge)" if l.is_hedge else ""),
-                               l.qty, l.pnl(l.exit_px),
-                               live_ledger.option_charges(l.side, l.qty, l.entry_px, l.exit_px, EXCH),
-                               l.exit_reason, ref=ref)
+                               f"{INDEX} {session} " + " / ".join(l.symbol for l in shorts)
+                               + (" + hedges" if any(l.is_hedge for l in legs) else ""),
+                               max((l.qty for l in legs), default=0), sum(l.pnl(l.exit_px) for l in legs),
+                               sum(live_ledger.option_charges(l.side, l.qty, l.entry_px, l.exit_px, EXCH) for l in legs),
+                               ", ".join(sorted({l.exit_reason for l in shorts if l.exit_reason})), ref=ref)
             done.add(ref)
 
     def flush_sheet(self, force: bool = False, include_open: bool = False):
+        self.ledger_live_legs()        # Live P&L has its own sheet settings and outbox (live_ledger.py)
         if not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
             return
-        self.ledger_live_legs()
         todo = [l for l in self.legs if not l.sheet_logged and (include_open or not l.active)]
         if not todo or (not force and time.time() < self._sheet_retry_at):
             return
