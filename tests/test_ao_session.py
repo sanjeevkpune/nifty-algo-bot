@@ -182,5 +182,51 @@ os.environ["API_KEY"] = "key2"
 check("a session made with another app key is ignored", S.read_session() is None)
 os.environ["API_KEY"] = "key1"
 
+# 9. account-wide price-call meter (9 Dec 2026: Adaptive lost prices for 65 s with 5 bots polling)
+reset()
+CLOCK[0] = dt.datetime(2026, 12, 3, 9, 20, tzinfo=S.IST)
+S.cmd_login()
+try:
+    os.remove(S.QUOTA_FILE)
+except OSError:
+    pass
+slept = []
+S.time.sleep = lambda s: slept.append(s)
+a = S.connect("adaptive strangle", log=lambda *x: None)
+b = S.connect("lemonn", log=lambda *x: None)
+for _ in range(3):
+    a.ltpData(); b.ltpData()
+check("price calls of every bot are counted in one meter", S.quote_meter("ltpData")[0] == 6, S.quote_meter("ltpData"))
+check("meter file sits next to the session file", os.path.dirname(S.QUOTA_FILE) == os.path.dirname(S.SESSION_FILE))
+check("below 80% of the limit nobody is slowed", slept == [], slept)
+saved = S.QUOTE_HOUR_LIMIT
+S.QUOTE_HOUR_LIMIT = 8                           # 6 calls already + this one = 7 >= 80% of 8
+b.ltpData()
+check("near the limit a non-priority bot waits before its price call", slept == [S.QUOTE_SLOW_SECS], slept)
+slept.clear()
+a.ltpData()
+check("the priority bot (Adaptive) is never slowed", slept == [], slept)
+S.QUOTE_HOUR_LIMIT = saved
+# old minutes drop out of the 60-minute window
+import time as _t
+check("calls older than 60 min are not counted", S.quote_meter("ltpData", now=_t.time() + 3700)[0] == 0)
+# a refused price call is reported with the counts (log + Telegram at most every 10 min)
+said, logs = [], []
+S._tg = lambda text, loud=None: said.append(text)
+def refused(*a, **k):
+    raise Exception("Couldn't parse the JSON response received from the server: b'Access denied because of exceeding access rate'")
+FakeSmart.getMarketData = refused
+c = S.connect("adaptive strangle", log=logs.append)
+for _ in range(2):
+    try:
+        c.getMarketData("LTP", {"NSE": ["99926000"]})
+    except Exception:
+        pass
+check("request-limit refusal: logged each time, Telegram once", len(logs) >= 2 and len(said) == 1
+      and "calls in the last 60 min" in said[0], (logs, said))
+check("is_rate_error spots the AB1004 answer", S.is_rate_error({"status": False, "errorcode": "AB1004"})
+      and not S.is_rate_error({"status": True}))
+S.time.sleep = lambda s: None
+
 print(f"\n{ok}/{ok + len(fails)} passed")
 sys.exit(1 if fails else 0)
