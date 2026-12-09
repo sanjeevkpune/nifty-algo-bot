@@ -9,7 +9,7 @@ import tempfile
 import types
 
 TMP = tempfile.mkdtemp()
-os.environ.update(SNS_STATE_DIR=TMP, GSHEET_ID_V2="", LIVE_LEDGER_OFF="1", LIVE_LEDGER_SHEET_ID="", TELEGRAM_BOT_TOKEN="", TELEGRAM_CHAT_ID="", SNS_GSHEET_ID="", SNS_LOTS="5", SNS_POLL_SECS="3")
+os.environ.update(PM_GATE="0", SNS_STATE_DIR=TMP, GSHEET_ID_V2="", LIVE_LEDGER_OFF="1", LIVE_LEDGER_SHEET_ID="", TELEGRAM_BOT_TOKEN="", TELEGRAM_CHAT_ID="", SNS_GSHEET_ID="", SNS_LOTS="5", SNS_POLL_SECS="3")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sns_paper as P  # noqa: E402
 
@@ -133,8 +133,11 @@ rc, st, br, clock = run_day(mon, "NIFTY", 26000, 50, 65, move=jump, expiry=tue)
 am = st["sessions"]["AM"]
 check(st["dte"] == 1, "Monday before Tuesday expiry = 1 DTE, traded")
 check(am["legs"]["SCE"]["reason"] == "SL 50%" and am["legs"]["SCE"]["exit_at"].startswith("09:40"), "CE stopped at 09:40")
-check(am["legs"]["SPE"]["reason"] == "TIME EXIT" and am["legs"]["HCE"]["reason"] == "TIME EXIT",
-      "PE and hedges stay on until 10:16")
+check(am["legs"]["HCE"]["reason"] == "CE short stopped" and am["legs"]["HCE"]["exit_at"].startswith("09:40"),
+      "CE hedge sold as soon as the CE short is stopped (8 Dec 2026)")
+check(am["legs"]["SPE"]["reason"] == "TIME EXIT" and am["legs"]["HPE"]["reason"] == "TIME EXIT",
+      "PE short and PE hedge stay on until 10:16")
+check(any("Hedge " + am["legs"]["HCE"]["symbol"] + " sold" in m for m in SENT), "Telegram says the CE hedge was sold")
 
 # 3. Wednesday with SENSEX expiry next Thursday + 1 week -> no trade (expiry too far)
 wed = dt.date(2026, 12, 2)

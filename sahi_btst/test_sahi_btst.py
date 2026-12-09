@@ -414,6 +414,9 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(len(sl), 1)
         self.assertEqual(sl[0]["transactiontype"], "SELL")
         self.assertEqual(float(sl[0]["triggerprice"]), p["sl"])
+        # NSE: limit at most 20% below the trigger (8 Dec 2026 a limit exactly 20% below was refused)
+        gap = (p["sl"] - float(sl[0]["price"])) / p["sl"]
+        self.assertTrue(0 < gap <= 0.10 + 1e-9, gap)
         self.assertEqual(sm.net[p["token"]], 65)
         # MACD (live) also holds 130 of the same token: the bot must sell only its own 65
         os.makedirs(os.path.dirname(MACD_STATE), exist_ok=True)

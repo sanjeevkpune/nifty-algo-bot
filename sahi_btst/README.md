@@ -50,7 +50,7 @@ STT on the sell, exchange, SEBI, stamp and GST.
   `angelone_broker.py`), so AngelOne's 15:25 intraday square-off never touches the overnight buy.
 * Before a buy: funds must cover 1.2x the premium; a strike that the live Adaptive Strangle or the live MACD HA spread
   holds is refused. A buy that does not fill completely is sold back (up to 3 tries a side).
-* On the buy day a resting **STOPLOSS_LIMIT** sell at the SL (limit 20% below) protects the position if the VM dies
+* On the buy day a resting **STOPLOSS_LIMIT** sell at the SL (limit 10% below, `SB_SL_LIMIT_PCT`) protects the position if the VM dies
   (`SB_EXCHANGE_SL=0` turns it off). Its status is read every 15 s. Before any other exit it is cancelled and the
   cancel is confirmed; if it cannot be confirmed, no sell is sent (that could sell twice) and Telegram rings.
 * Exits sell only the bot's own quantity: AngelOne's CARRYFORWARD net minus what the MACD HA spread holds. The MACD bot
@@ -80,7 +80,7 @@ file, and the dashboard's *Indices today* card.
 `SB_PAPER_MODE` (1), `SB_LOTS` (1), `SB_INDEX_SET` (7; set by the Bot settings workflow, see below), `SB_ENABLED` (1), `SB_INDICES` (NIFTY,BANKNIFTY,SENSEX; used only when `SB_INDEX_SET` is not set), `SB_PREMIUM_PCT` (0.36, % of spot),
 `SB_BAND_PCT` (20), `SB_TARGET_PREMIUM` / `SB_PREMIUM_MIN` / `SB_PREMIUM_MAX` (62.5 / 50 / 75, used only when `SB_PREMIUM_PCT=0`), `SB_TRIGGER_X` (1.3), `SB_SL_PCT` (50), `SB_TRAIL_PCT` (15),
 `SB_PICK_AT` (09:25), `SB_ENTRY_FROM` / `SB_ENTRY_UNTIL` (11:00 / 15:25), `SB_EXIT_FROM` / `SB_EXIT_BY` (09:15 / 10:30),
-`SB_STOP_AT` (15:38), `SB_POLL_SECS` (2), `SB_EXCHANGE_SL` (1).
+`SB_STOP_AT` (15:38), `SB_POLL_SECS` (2), `SB_EXCHANGE_SL` (1), `SB_SL_LIMIT_PCT` (10: the SL order's limit is this % below its trigger; NSE allows at most 20%, capped at 15).
 
 ## Commands
 

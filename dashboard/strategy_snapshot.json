@@ -25,29 +25,29 @@
    "NIFTY weekly options, nearest expiry. Sell ATM CE + ATM PE (spot rounded to 50), HEDGED (from 3 Dec 2026, PR #36): one OTM CE + one OTM PE, the strike nearest ATM at ₹5 or less.",
    "Intraday (MIS), one trade a day",
    "Only 0 to 3 NSE trading days before the weekly expiry. With the Tuesday expiry: Thu, Fri, Mon, Tue (Wed skipped).",
-   "10:00-10:05, only when every filter passes: opening gap <= 0.5%, 9:15-9:59 range <= 140 pts, and at least 2 of 4 sideways signs (India VIX <= previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:00 cheaper than the same strike at 9:20; 5-min ADX(14) < 20). Hedges are bought FIRST and confirmed (filled in full; live: shown in AngelOne positions as this bot's own) before the straddle is sold; if a hedge is not confirmed, any hedge bought is sold back and there is no trade that day.",
+   "10:20-10:25 (moved from 10:00 on 8 Dec 2026, user), only when every filter passes: opening gap <= 0.5%, 9:15-9:59 range <= 140 pts, and at least 2 of 4 sideways signs (India VIX <= previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:20 cheaper than the same strike at 9:20; 5-min ADX(14) < 20). Hedges are bought FIRST and confirmed (filled in full; live: shown in AngelOne positions as this bot's own) before the straddle is sold; if a hedge is not confirmed, any hedge bought is sold back and there is no trade that day.",
    "Time exit 15:15 (from 7 Dec 2026; was 15:06 from 2 Dec; the backtest used 15:20). Every exit closes the short legs first, then the hedges.",
    "Combined stop: exit both legs when CE + PE premium is 40% above the combined entry premium (checked every ~2 s). Backup exchange stop on each leg at 2.5x entry. Daily hard stop -₹45,000.",
    "Opening gap > 0.5%; 9:15-9:59 range > 140 pts; more than 3 trading days to expiry; fewer than 2 sideways signs; weekends and NSE holidays.",
    "5 lots = 325 qty. Margin about ₹3.7-5.4L with hedges (estimate; about ₹6.8-9.8L without). The bot logs AngelOne's margin with and without hedges on every trade.",
-   "Backtest is the Tradetron mirror (template 999505270), WITHOUT hedges. It counted calendar days to expiry; the bot counts trading days since 28 Nov 2026. Hedges cost an estimated ₹500-1,500 per trade at 5 lots (time decay + 4 extra orders) and cap the loss on a big spike.",
+   "Backtest is the Tradetron mirror (template 999505270), WITHOUT hedges, with the old 10:00 entry. 8 Dec 2026 backtest on own 1-min data (Feb 2020-Oct 2026, 5 lots, Rs5 hedges, all costs + 0.5% slippage): 10:00 Rs2.23L / DD -3.08L; 10:20 with range 9:15-9:59 Rs2.30L / DD -3.10L (chosen). It counted calendar days to expiry; the bot counts trading days since 28 Nov 2026. Hedges cost an estimated ₹500-1,500 per trade at 5 lots (time decay + 4 extra orders) and cap the loss on a big spike.",
    "Bot code + Tradetron backtest ttbt-999417618261122"
   ],
   [
    "v3",
    "Lemonn v3 dual-session",
    "VM bot",
-   "AngelOne VM bot (lemonn_dual_session_v3_angelone.py, cron 09:12); live or paper and lots: Bot settings workflow",
-   "Mon/Tue/Fri NIFTY (strike step 50), Wed/Thu SENSEX (strike step 100); nearest weekly expiry.",
+   "AngelOne VM bot (lemonn_dual_session_v3_angelone.py, cron 09:12 + watchdog); LIVE since 8 Dec 2026 (3 lots); live or paper and lots: Bot settings workflow",
+   "Mon/Tue/Fri NIFTY (strike step 50), Wed/Thu SENSEX (strike step 100); nearest weekly expiry; on that index's own expiry day the NEXT expiry (from 10 Dec 2026; skipped 8-9 Dec, PR #50). HEDGED (PR #45, 8 Dec 2026): in each session one OTM CE beyond the short CE + one OTM PE beyond the short PE, the strike nearest the short at ₹5 or less, bought and confirmed before selling.",
    "Intraday (MIS), two sessions a day",
-   "Every weekday: NIFTY Mon, Tue, Fri; SENSEX Wed, Thu.",
-   "Morning 9:50-10:00: premium-matched OTM2 short strangle. Afternoon: synthetic-future ATM short straddle, NIFTY 14:16-14:30, SENSEX 13:35-13:45.",
-   "Morning session: 14:15 (NIFTY) / 13:30 (SENSEX). Afternoon session: 15:10.",
-   "50% stop on each short leg (resting SL-limit order at the exchange). Once one leg is stopped, the other leg's stop moves to its entry +10%. Daily hard stop -₹45,000.",
-   "Whole day skipped if the index opens > 0.5% from the previous close. Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX). Afternoon skipped if both morning legs were stopped or the morning P&L is <= -₹12,000. Weekends and exchange holidays.",
-   "5 lots (NIFTY 325 / SENSEX 100 qty). Margin about ₹8-10L.",
-   "Backtest is the Tradetron mirror (template 999489342). Tradetron has SENSEX options only from Aug 2023, so the test starts there.",
-   "Bot code + Tradetron backtest ttbt-999403058261120"
+   "Every weekday: NIFTY Mon, Tue, Fri; SENSEX Wed, Thu. On the index's own expiry day (NIFTY Tue, SENSEX Thu, or a holiday-moved date) both sessions trade the next expiry (from 10 Dec 2026).",
+   "Morning 9:50-10:00: premium-matched OTM2 short strangle. Afternoon: synthetic-future ATM short straddle, NIFTY 14:16-14:30, SENSEX 13:35-13:45. Each session buys its hedges FIRST and confirms them (filled in full; live: shown in AngelOne positions as this bot's own) before selling; if a hedge is not confirmed, any hedge bought is sold back and that session is not traded.",
+   "Morning session: 14:15 (NIFTY) / 13:30 (SENSEX). Afternoon session: 15:10 (from 7 Dec 2026, PR #37; was 15:03; the backtest used 15:28). Every exit closes the short legs first, then the hedges. When a short leg is stopped, the hedge on the same side is sold at once (from 8 Dec 2026, PR #50; only this bot's quantity).",
+   "50% stop on each short leg (resting SL-limit order at the exchange). Once one leg is stopped, the other leg's stop moves to its entry +10% and the stopped leg's hedge is sold. Daily hard stop -₹45,000.",
+   "Expiry days are not skipped any more: the next expiry is traded (real expiry date from the scrip master; AO_V3_EXPIRY_DAY=skip / same for the old rules). Whole day skipped if the index opens > 0.5% from the previous close. Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX). Afternoon skipped if both morning legs were stopped or the morning P&L is <= -₹12,000. Weekends and exchange holidays.",
+   "5 lots (NIFTY 325 / SENSEX 100 qty). Margin about ₹4.5-6L with hedges (estimate; about ₹8-10L without). The bot logs AngelOne's margin with and without hedges for each session.",
+   "Backtest of the rules as they run from 10 Dec 2026 (8 Dec 2026, user's own 1-min NIFTY/SENSEX option data, ₹5 hedges, next expiry on expiry days, 5 lots, ₹20/order + GST, STT, exchange charges, 0.3% slippage per short-leg side): Aug 2023-Oct 2026 +₹2.59L, DD -₹1.49L daily / -₹1.09L month-end, 17/39 losing months. Expiring contracts traded: +₹74.5k, DD -₹1.70L; expiry days skipped: +₹1.66L. Sep 2025-Oct 2026 (Tue/Thu expiries): expiring -₹3k, next +₹1.09L (DD -₹73k), skip +₹82k (DD -₹51k). The next-expiry edge is fill-sensitive (premiums ~6x bigger). Fills at the minute's traded price (no bid/ask). The older Tradetron mirror (template 999489342, no hedges, expiry days traded) showed ₹9.04L. No SENSEX option data before Aug 2023.",
+   "Bot code + own-data backtest 8 Dec 2026 (REPORT.md); older Tradetron backtest ttbt-999403058261120"
   ],
   [
    "adaptive",
@@ -91,7 +91,7 @@
    "Only the index's weekly expiry day and the trading day before it (NIFTY Mon/Tue with the Tuesday expiry; SENSEX Wed/Thu).",
    "Same as all days: hedges 9:21, ATM straddle 9:22; afternoon NIFTY 14:27 / SENSEX 13:35 after hedges.",
    "Same as all days: 10:16 / 10:30 morning, 15:20 afternoon.",
-   "Same as all days: 50% per leg, SENSEX trailing stop.",
+   "Same as all days: 50% per leg, SENSEX trailing stop. Bot: when a short leg is stopped, the hedge on its side is sold at once (from 8 Dec 2026).",
    "Any day that is not the expiry day or the day before; Fridays.",
    "Same as all days.",
    "Derived from the all-days trades (no separate run). With the old Thursday NIFTY expiry (before Sep 2025) NIFTY Mon/Tue were not near expiry, so 2021-2023 have no trades before SENSEX data starts. Jan-Aug 2025 SENSEX expired on Tuesday, so those months have no trades either.",
@@ -256,31 +256,31 @@
   [
    "v3",
    "Lemonn v3 dual-session",
-   "VM bot, paper",
+   "VM bot, LIVE",
    "Aug 2023 - Oct 2026",
    "39",
-   "904377",
-   "23.19",
-   "-53270",
+   "258863",
+   "6.64",
+   "-83271",
    "2025-03",
-   "6",
-   "-53270",
-   "-71592",
-   "914983",
-   "24.73",
-   "5",
-   "-53270",
+   "17",
+   "-108811",
+   "-148629",
+   "276341",
+   "7.47",
+   "16",
+   "-108811",
    "800000",
    "1000000",
    "",
    "",
-   "97812",
-   "318946",
-   "328095",
-   "159524",
-   "https://tradetron.tech/bt/view/27db2457876f85cfc3651f75ea53ae21",
-   "Tradetron mirror (template 999489342). No SENSEX option data before Aug 2023. Backup stop orders and the -₹45k daily stop are not modelled.",
-   "2026-11-30"
+   "-16947",
+   "114875",
+   "110588",
+   "50347",
+   "",
+   "Rules from 10 Dec 2026: ₹5 hedges bought first, NEXT expiry on the index's expiry day (9 Dec 2026, user). Own 1-min option data (backtest 8 Dec 2026), net of ₹20/order + GST, STT 0.15%, exchange charges, 0.3% slippage per short-leg side; fills at the minute's traded price. Other rules, same run: expiring contracts +₹74.5k (DD -₹1.70L); skipping expiry days +₹1.66L (DD -₹1.49L). Sep 2025-Oct 2026: expiring -₹3k, next +₹1.09L, skip +₹82k. Next-expiry edge is fill-sensitive (premiums ~6x bigger). Older Tradetron mirror (no hedges, expiry days traded): ₹9.04L, https://tradetron.tech/bt/view/27db2457876f85cfc3651f75ea53ae21",
+   "2026-12-09"
   ],
   [
    "adaptive",
@@ -818,7 +818,7 @@
   [
    "2023-08",
    "-38819",
-   "28241",
+   "18397",
    "",
    "13864",
    "20647",
@@ -831,7 +831,7 @@
   [
    "2023-09",
    "6344",
-   "-38848",
+   "-35875",
    "",
    "-4739",
    "2387",
@@ -844,7 +844,7 @@
   [
    "2023-10",
    "-17486",
-   "41687",
+   "48352",
    "-13174",
    "10672",
    "-5318",
@@ -857,7 +857,7 @@
   [
    "2023-11",
    "-18984",
-   "10528",
+   "-14398",
    "-2093",
    "-11598",
    "-22875",
@@ -870,7 +870,7 @@
   [
    "2023-12",
    "43551",
-   "56204",
+   "-33423",
    "-13206",
    "21140",
    "3526",
@@ -883,7 +883,7 @@
   [
    "2024-01",
    "94329",
-   "25486",
+   "27663",
    "13866",
    "1655",
    "8558",
@@ -896,7 +896,7 @@
   [
    "2024-02",
    "-14824",
-   "42529",
+   "-11000",
    "60284",
    "21817",
    "36798",
@@ -909,7 +909,7 @@
   [
    "2024-03",
    "33678",
-   "65277",
+   "17585",
    "25269",
    "29171",
    "46380",
@@ -922,7 +922,7 @@
   [
    "2024-04",
    "23000",
-   "26834",
+   "-3342",
    "8909",
    "12433",
    "15530",
@@ -935,7 +935,7 @@
   [
    "2024-05",
    "68078",
-   "38212",
+   "16239",
    "-5027",
    "10068",
    "29693",
@@ -948,7 +948,7 @@
   [
    "2024-06",
    "-27538",
-   "34707",
+   "-40219",
    "11315",
    "53426",
    "21202",
@@ -961,7 +961,7 @@
   [
    "2024-07",
    "54816",
-   "6418",
+   "-25628",
    "28415",
    "10714",
    "-28165",
@@ -974,7 +974,7 @@
   [
    "2024-08",
    "99050",
-   "-22397",
+   "-38425",
    "23595",
    "17129",
    "55676",
@@ -987,7 +987,7 @@
   [
    "2024-09",
    "281",
-   "40631",
+   "17213",
    "-9522",
    "18023",
    "34802",
@@ -1000,7 +1000,7 @@
   [
    "2024-10",
    "50951",
-   "37841",
+   "53120",
    "25941",
    "23093",
    "11117",
@@ -1013,7 +1013,7 @@
   [
    "2024-11",
    "-52328",
-   "-23068",
+   "16869",
    "4734",
    "44816",
    "61687",
@@ -1026,7 +1026,7 @@
   [
    "2024-12",
    "31077",
-   "46476",
+   "18240",
    "17098",
    "-518",
    "41213",
@@ -1039,7 +1039,7 @@
   [
    "2025-01",
    "125887",
-   "83930",
+   "70208",
    "49490",
    "0",
    "-3500",
@@ -1052,7 +1052,7 @@
   [
    "2025-02",
    "28249",
-   "42896",
+   "69802",
    "23715",
    "0",
    "21823",
@@ -1065,7 +1065,7 @@
   [
    "2025-03",
    "-10948",
-   "-53270",
+   "-83271",
    "22222",
    "0",
    "-45438",
@@ -1078,7 +1078,7 @@
   [
    "2025-04",
    "93296",
-   "9796",
+   "-4447",
    "-1966",
    "0",
    "-72097",
@@ -1091,7 +1091,7 @@
   [
    "2025-05",
    "19954",
-   "102241",
+   "2190",
    "18160",
    "0",
    "95230",
@@ -1104,7 +1104,7 @@
   [
    "2025-06",
    "-16577",
-   "19327",
+   "29312",
    "-13294",
    "0",
    "6812",
@@ -1117,7 +1117,7 @@
   [
    "2025-07",
    "-10488",
-   "-14035",
+   "-26272",
    "14617",
    "0",
    "12872",
@@ -1130,7 +1130,7 @@
   [
    "2025-08",
    "68400",
-   "34932",
+   "-5498",
    "17771",
    "0",
    "10330",
@@ -1143,7 +1143,7 @@
   [
    "2025-09",
    "46508",
-   "14545",
+   "-16398",
    "8109",
    "43984",
    "43984",
@@ -1156,7 +1156,7 @@
   [
    "2025-10",
    "80191",
-   "20837",
+   "19889",
    "4435",
    "-5401",
    "-5401",
@@ -1169,7 +1169,7 @@
   [
    "2025-11",
    "41560",
-   "19032",
+   "12454",
    "30098",
    "-12471",
    "-12471",
@@ -1182,7 +1182,7 @@
   [
    "2025-12",
    "44496",
-   "47866",
+   "21342",
    "4947",
    "-3049",
    "-3049",
@@ -1195,7 +1195,7 @@
   [
    "2026-01",
    "1185",
-   "-30526",
+   "-35004",
    "-23720",
    "-23363",
    "-23363",
@@ -1208,7 +1208,7 @@
   [
    "2026-02",
    "31811",
-   "33610",
+   "-14278",
    "-508",
    "53804",
    "53804",
@@ -1221,7 +1221,7 @@
   [
    "2026-03",
    "0",
-   "3227",
+   "16535",
    "4778",
    "40471",
    "40471",
@@ -1234,7 +1234,7 @@
   [
    "2026-04",
    "0",
-   "25320",
+   "24180",
    "2871",
    "53022",
    "53022",
@@ -1247,7 +1247,7 @@
   [
    "2026-05",
    "-34574",
-   "12292",
+   "-9177",
    "10997",
    "-9362",
    "-9362",
@@ -1260,7 +1260,7 @@
   [
    "2026-06",
    "7972",
-   "3735",
+   "23523",
    "-2694",
    "31150",
    "31150",
@@ -1273,7 +1273,7 @@
   [
    "2026-07",
    "23963",
-   "33036",
+   "49207",
    "19497",
    "35232",
    "35232",
@@ -1286,7 +1286,7 @@
   [
    "2026-08",
    "11069",
-   "57480",
+   "-1669",
    "6446",
    "-6434",
    "-6434",
@@ -1299,7 +1299,7 @@
   [
    "2026-09",
    "-4765",
-   "20659",
+   "-5420",
    "22043",
    "20339",
    "20339",
@@ -1312,7 +1312,7 @@
   [
    "2026-10",
    "23904",
-   "691",
+   "-3054",
    "-3502",
    "1218",
    "1218",

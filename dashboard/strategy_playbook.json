@@ -68,18 +68,18 @@
     ],
     [
       "09:50",
-      "Lemonn v3 morning strangle",
+      "Lemonn v3 morning: hedges, then OTM2 strangle",
       "v3"
-    ],
-    [
-      "10:00",
-      "Lemonn v4 straddle entry window (10:00-10:05)",
-      "v4"
     ],
     [
       "10:16",
       "Sunshine & Sunset morning exit (NIFTY; SENSEX 10:30)",
       "sns"
+    ],
+    [
+      "10:20",
+      "Lemonn v4 straddle entry window (10:20-10:25)",
+      "v4"
     ],
     [
       "10:30",
@@ -98,12 +98,12 @@
     ],
     [
       "13:35",
-      "SENSEX days: Lemonn v3 and Sunshine & Sunset afternoon entries",
+      "SENSEX days: Lemonn v3 and Sunshine & Sunset afternoon entries (hedges first)",
       "v3"
     ],
     [
       "14:16",
-      "NIFTY days: Lemonn v3 afternoon straddle (Sunshine & Sunset 14:27)",
+      "NIFTY days: Lemonn v3 afternoon hedges + straddle (Sunshine & Sunset 14:27)",
       "v3"
     ],
     [
@@ -326,8 +326,8 @@
             "Measures gap and 9:15-9:59 range"
           ],
           [
-            "10:00",
-            "Buy + confirm both hedges, then sell ATM CE + PE (till 10:05)"
+            "10:20",
+            "Buy + confirm both hedges, then sell ATM CE + PE (till 10:25)"
           ],
           [
             "15:15",
@@ -348,11 +348,11 @@
       },
       {
         "kind": "entry",
-        "title": "Entry, 10:00-10:05",
+        "title": "Entry, 10:20-10:25 (from 8 Dec 2026; was 10:00)",
         "items": [
           "Opening gap 0.5% or less.",
           "9:15-9:59 range 140 points or less.",
-          "At least 2 of 4 sideways signs: India VIX at most previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:00 cheaper than the same strike at 9:20; 5-min ADX(14) below 20.",
+          "At least 2 of 4 sideways signs: India VIX at most previous close +3%; NIFTY future within 0.25% of VWAP; ATM straddle at 10:20 cheaper than the same strike at 9:20; 5-min ADX(14) below 20.",
           "Buy both hedges first; sell the straddle only after both are filled in full (live: shown in AngelOne positions as this bot's own), else any hedge bought is sold back and there is no trade that day."
         ]
       },
@@ -399,8 +399,8 @@
     ]
   },
   "v3": {
-    "tagline": "Two short-premium sessions a day: a morning strangle and an afternoon straddle.",
-    "style": "Intraday · two sessions",
+    "tagline": "Two hedged short-premium sessions a day (a morning strangle and an afternoon straddle), on the index's expiry day the next expiry.",
+    "style": "Intraday · two sessions, hedged",
     "facts": [
       [
         "Broker",
@@ -408,7 +408,7 @@
       ],
       [
         "Index",
-        "NIFTY Mon/Tue/Fri · SENSEX Wed/Thu"
+        "NIFTY Mon/Tue/Fri · SENSEX Wed/Thu (next expiry on its expiry day)"
       ],
       [
         "Size",
@@ -416,7 +416,7 @@
       ],
       [
         "Margin",
-        "≈ ₹8-10L"
+        "≈ ₹4.5-6L per session with hedges (≈ ₹8-10L without; estimate, AngelOne's figure is logged each session)"
       ],
       [
         "Bot",
@@ -425,7 +425,7 @@
     ],
     "timelines": [
       {
-        "label": "NIFTY days (Mon, Tue, Fri)",
+        "label": "NIFTY days (Mon, Fri; Tue only when it is not the NIFTY expiry)",
         "steps": [
           [
             "09:12",
@@ -433,24 +433,24 @@
           ],
           [
             "09:50",
-            "Morning OTM2 strangle (till 10:00)"
+            "Buy + confirm both hedges, then sell the OTM2 strangle (till 10:00)"
           ],
           [
             "14:15",
-            "Morning exit"
+            "Morning exit: shorts first, then hedges"
           ],
           [
             "14:16",
-            "Afternoon ATM straddle (till 14:30)"
+            "New hedges, then the ATM straddle (till 14:30)"
           ],
           [
             "15:10",
-            "Afternoon exit"
+            "Afternoon exit: shorts first, then hedges"
           ]
         ]
       },
       {
-        "label": "SENSEX days (Wed, Thu)",
+        "label": "SENSEX days (Wed; Thu only when it is not the SENSEX expiry)",
         "steps": [
           [
             "09:12",
@@ -458,19 +458,19 @@
           ],
           [
             "09:50",
-            "Morning OTM2 strangle (till 10:00)"
+            "Buy + confirm both hedges, then sell the OTM2 strangle (till 10:00)"
           ],
           [
             "13:30",
-            "Morning exit"
+            "Morning exit: shorts first, then hedges"
           ],
           [
             "13:35",
-            "Afternoon ATM straddle (till 13:45)"
+            "New hedges, then the ATM straddle (till 13:45)"
           ],
           [
             "15:10",
-            "Afternoon exit"
+            "Afternoon exit: shorts first, then hedges"
           ]
         ]
       }
@@ -481,7 +481,8 @@
         "title": "Instrument",
         "items": [
           "NIFTY (strike step 50) on Mon, Tue, Fri; SENSEX (strike step 100) on Wed, Thu.",
-          "Nearest weekly expiry."
+          "Nearest weekly expiry; on that index's own expiry day the next one (from 10 Dec 2026; 8-9 Dec the day was skipped).",
+          "Hedges (from 8 Dec 2026): in each session one OTM call beyond the short call and one OTM put beyond the short put, the strike nearest the short at ₹5 or less (never a strike the Adaptive Strangle holds)."
         ]
       },
       {
@@ -489,7 +490,8 @@
         "title": "Entry",
         "items": [
           "Morning 9:50-10:00: premium-matched OTM2 short strangle.",
-          "Afternoon: ATM short straddle around the synthetic future (spot + ATM CE - ATM PE). NIFTY 14:16-14:30, SENSEX 13:35-13:45."
+          "Afternoon: ATM short straddle around the synthetic future (spot + ATM CE - ATM PE). NIFTY 14:16-14:30, SENSEX 13:35-13:45.",
+          "Each session buys both hedges first; it sells only after both are filled in full (live: shown in AngelOne positions as this bot's own), else any hedge bought is sold back and that session is not traded."
         ]
       },
       {
@@ -498,7 +500,8 @@
         "items": [
           "50% stop on each short leg, resting SL-limit order at the exchange.",
           "Once one leg is stopped, the other leg's stop moves to its entry +10%.",
-          "Daily hard stop at -₹45,000."
+          "Daily hard stop at -₹45,000.",
+          "Stops apply to the short legs; when a short is stopped, the hedge on the same side is sold at once (from 8 Dec 2026)."
         ]
       },
       {
@@ -513,16 +516,19 @@
         "title": "Exit",
         "items": [
           "Morning: 14:15 (NIFTY) / 13:30 (SENSEX).",
-          "Afternoon: 15:10."
+          "Afternoon: 15:10.",
+          "Every exit buys back the short legs first, then sells the hedges. The morning hedges go at the morning exit; the afternoon buys its own."
         ]
       },
       {
         "kind": "filter",
         "title": "Filters",
         "items": [
+          "On the index's own weekly expiry day (from 10 Dec 2026): NIFTY Tuesday, SENSEX Thursday, or the day a holiday moves it to, both sessions trade the NEXT expiry (strikes and hedges).",
           "Whole day skipped if the index opens more than 0.5% from the previous close.",
           "Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX).",
           "Afternoon skipped if both morning legs were stopped or the morning P&L is -₹12,000 or worse.",
+          "Afternoon skipped if the 4 intraday bots together are at ₹0 or better at the afternoon entry (from 9 Dec 2026).",
           "Weekends and exchange holidays."
         ]
       },
@@ -530,8 +536,8 @@
         "kind": "size",
         "title": "Sizing",
         "items": [
-          "5 lots, MIS (NIFTY 325 qty, SENSEX 100 qty).",
-          "Optional protection wings are off (tested worse)."
+          "5 lots, MIS (NIFTY 325 qty, SENSEX 100 qty), plus the same quantity of hedges.",
+          "Margin check before each session on the hedged position (live: skip if free funds are below margin x 1.10). AO_V3_HEDGE=0 turns hedging off; AO_V3_EXPIRY_DAY=skip skips expiry days, =same trades the expiring contracts."
         ]
       }
     ]
@@ -846,6 +852,73 @@
       }
     ]
   },
+  "hmh": {
+    "tagline": "Hourly scan of every F&O stock: a fresh 1-hour RSI breakout that the daily chart agrees with.",
+    "style": "Scan · alerts only",
+    "facts": [
+      [
+        "Where",
+        "VM cron + Telegram"
+      ],
+      [
+        "Universe",
+        "NSE F&O stocks (today's list)"
+      ],
+      [
+        "Chart",
+        "1 hour, confirmed on 1 day"
+      ],
+      [
+        "Data",
+        "Yahoo Finance (no AngelOne calls)"
+      ],
+      [
+        "Repeats",
+        "Same stock at most once in 5 trading days"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Each trading day",
+        "steps": [
+          [
+            "10:17 ... 15:17",
+            "Scan after each hourly candle closes"
+          ],
+          [
+            "15:32",
+            "Scan after the last (15:15-15:30) candle"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "Indicator",
+        "items": [
+          "RSI(9) with a green line (EMA 3 of RSI) and a red line (WMA 21 of RSI), same as the weekly alerts."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Buy opportunity",
+        "items": [
+          "The 1-hour candle that just closed is the first one with RSI above 50 and above both lines.",
+          "Daily chart agrees: daily RSI (today's candle at the current price) is above 50 and above both lines.",
+          "20-day average turnover above ₹5 crore."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Not a full strategy",
+        "items": [
+          "No exit or sizing is signalled; it is a list of opportunities.",
+          "Backtest Mar 2024-Dec 2026 (point-in-time F&O list, 0.18% a side, buy at the next hourly open): about 250 signals a month, average -1.0% vs NIFTY when held until daily RSI < 50, and behind NIFTY 10 and 20 days later in every year. Treat alerts as a watch-list, not buy orders."
+        ]
+      }
+    ]
+  },
   "sns": {
     "tagline": "Hedged ATM straddles on NIFTY and SENSEX, only on the expiry day and the day before.",
     "style": "Intraday · hedged straddle",
@@ -952,7 +1025,7 @@
         "kind": "sl",
         "title": "Stop loss",
         "items": [
-          "50% stop on each short leg; only the leg that hits closes.",
+          "50% stop on each short leg; only the leg that hits closes, and the hedge on its side is sold with it (from 8 Dec 2026).",
           "SENSEX trailing stop for the whole day: at ₹10,000 profit lock ₹3,750, then ₹50 more for every ₹100."
         ]
       },
@@ -976,7 +1049,8 @@
         "title": "No-trade days",
         "items": [
           "Days that are not the expiry day or the day before it.",
-          "Fridays, weekends and exchange holidays."
+          "Fridays, weekends and exchange holidays.",
+          "Afternoon session skipped if the 4 intraday bots together are at ₹0 or better at the afternoon hedge time (from 9 Dec 2026)."
         ]
       },
       {
@@ -1007,14 +1081,14 @@
     {
       "id": "v4",
       "days": "NIFTY expiry week: 0-3 trading days to expiry (Thu, Fri, Mon, Tue)",
-      "entry": "10:00-10:05 am (hedges bought and confirmed first)",
+      "entry": "10:20-10:25 am (hedges bought and confirmed first)",
       "exit": "3:15 pm, or the 40% combined stop",
       "holding": "Intraday"
     },
     {
       "id": "v3",
-      "days": "NIFTY Mon, Tue, Fri · SENSEX Wed, Thu",
-      "entry": "AM 9:50-10:00 · PM NIFTY 2:16-2:30, SENSEX 1:35-1:45",
+      "days": "NIFTY Mon, Tue, Fri · SENSEX Wed, Thu · next expiry on the index's expiry day",
+      "entry": "AM 9:50-10:00 · PM NIFTY 2:16-2:30, SENSEX 1:35-1:45 (hedges bought and confirmed first)",
       "exit": "AM NIFTY 2:15 / SENSEX 1:30 · PM 3:10",
       "holding": "Intraday, 2 sessions"
     },
@@ -1066,6 +1140,13 @@
       "entry": "3:15 pm: CE spot +3%, PE spot −3%",
       "exit": "3:15 pm first day ≤21 days left; daily 3:15 pm stop at 1.5x credit",
       "holding": "Positional, about 3 weeks"
+    },
+    {
+      "id": "hmh",
+      "days": "Mon-Fri, every hourly candle",
+      "entry": "Alert 2 min after each 1-hour candle closes",
+      "exit": "None signalled (scan only)",
+      "holding": "Your call"
     }
   ],
   "mha": {
