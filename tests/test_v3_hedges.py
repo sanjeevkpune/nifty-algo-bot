@@ -21,8 +21,9 @@ Scenarios (NIFTY day; the SENSEX path is the same code with BFO strikes)
   W7. Sheet: rows written under the real tab's own header by column name; new hedge columns added at the end.
   W8. LIVE, only the CE short stopped (8 Dec 2026): the CE hedge is sold at once for the bot's own quantity; the PE
       short and PE hedge stay on until the morning exit.
-  W9. Expiry day (8 Dec 2026): master expiry = today -> no order, both sessions skipped, Telegram says so (live and
-      paper); a non-expiry day (nearest expiry next week) trades both sessions as before.
+  W9. Expiry day (9 Dec 2026, AO_V3_EXPIRY_DAY=next, the default): the master has today's and next week's expiry ->
+      both sessions trade only next week's contracts (shorts and hedges), Telegram says so (live and paper).
+      AO_V3_EXPIRY_DAY=skip: no order, both sessions skipped. A non-expiry day trades the nearest expiry as before.
 """
 # The repo root (bots, helpers) goes on the path and is the working folder, as for the other tests in tests/.
 import os as _os
@@ -252,12 +253,25 @@ def w8_one_short_stopped():
 
 
 def w9_expiry_day_skipped():
-    """8 Dec 2026 (user): no v3 session on the index's own expiry day (date from the scrip master)."""
+    """Expiry day: 9 Dec 2026 (user) trade the NEXT expiry; the 8 Dec skip stays as AO_V3_EXPIRY_DAY=skip."""
+    real_master = T.ab.load_index_master
+    nxt = (T.DAY + T.dt.timedelta(days=7)).isoformat()
+
+    def two_expiries(today, state_dir, log=print):
+        # next week's contracts keep the priced tokens; today's expiring ones get unpriced "X" tokens
+        m = T.master()
+        today_rows = [dict(r, token="X" + r["token"], symbol=r["symbol"] + "X") for r in m["options"]]
+        for r in m["options"]:
+            r["expiry"] = nxt
+        m["options"] += today_rows
+        return m
+
     for paper in (False, True):
         clock = Clock(at(9, 12))
         fake = FakeSmart(clock, make_prices(lambda t: 24000))
         br = T.setup(v3, clock, fake, paper=paper)
-        v3.SKIP_EXPIRY_DAY = True
+        T.ab.load_index_master = two_expiries
+        v3.EXPIRY_DAY_MODE = "next"
         msgs = []
         v3.tg = lambda m: msgs.append(m)
         try:
@@ -265,22 +279,46 @@ def w9_expiry_day_skipped():
             bot.run()
             st = json.load(open(bot.state_path))
         finally:
-            v3.tg, v3.SKIP_EXPIRY_DAY = TG3, False
+            v3.tg, v3.EXPIRY_DAY_MODE, T.ab.load_index_master = TG3, "same", real_master
         mode = "paper" if paper else "live"
-        check(f"W9 {mode}: expiry day (master expiry = today) -> no order, no leg, phase done",
+        legs = st.get("legs") or []
+        check(f"W9 {mode}: expiry day, next mode -> both sessions trade next week's expiry only (shorts and hedges)",
+              {l["session"] for l in legs} == {"MORNING_OTM2", "AFTERNOON_ATM"}
+              and all(not l["token"].startswith("X") for l in legs)
+              and any(l["is_hedge"] for l in legs) and st["info"].get("expiry") == nxt
+              and st["info"].get("expiry_day") == "next",
+              ([(l["session"], l["token"]) for l in legs], st.get("info")))
+        check(f"W9 {mode}: Telegram says the expiry day trades the next expiry",
+              any("expiry day" in m and "NEXT" in m for m in msgs), msgs[:3])
+
+    for paper in (False, True):
+        clock = Clock(at(9, 12))
+        fake = FakeSmart(clock, make_prices(lambda t: 24000))
+        br = T.setup(v3, clock, fake, paper=paper)
+        v3.EXPIRY_DAY_MODE = "skip"
+        msgs = []
+        v3.tg = lambda m: msgs.append(m)
+        try:
+            bot = v3.LemonnDualAngelBot(broker=br)
+            bot.run()
+            st = json.load(open(bot.state_path))
+        finally:
+            v3.tg, v3.EXPIRY_DAY_MODE = TG3, "same"
+        mode = "paper" if paper else "live"
+        check(f"W9 {mode}: skip mode, expiry day -> no order, no leg, phase done",
               fake.orders == [] and not st.get("legs") and st.get("phase") == "done"
               and st.get("info", {}).get("decision") == "SKIP: expiry day", (len(fake.orders), st.get("info")))
-        check(f"W9 {mode}: Telegram says both sessions are skipped for the expiry day",
+        check(f"W9 {mode}: skip mode, Telegram says both sessions are skipped for the expiry day",
               any("expiry day" in m and "skipped" in m for m in msgs), msgs[-2:])
-    # the day before / after expiry (master's nearest expiry is a later date): trades as usual
+
+    # not an expiry day (master's nearest expiry is a later date): trades the nearest expiry as before
     clock = Clock(at(9, 12))
     fake = FakeSmart(clock, make_prices(lambda t: 24000))
     br = T.setup(v3, clock, fake, paper=False)
-    v3.SKIP_EXPIRY_DAY = True
-    real_master = T.ab.load_index_master
+    v3.EXPIRY_DAY_MODE = "next"
+
     def later_expiry(today, state_dir, log=print):
-        m = real_master(today, state_dir, log=log)
-        nxt = (T.DAY + T.dt.timedelta(days=7)).isoformat()
+        m = T.master()
         for r in m["options"]:
             r["expiry"] = nxt
         return m
@@ -292,9 +330,10 @@ def w9_expiry_day_skipped():
         bot.run()
         st = json.load(open(bot.state_path))
     finally:
-        v3.tg, v3.SKIP_EXPIRY_DAY, T.ab.load_index_master = TG3, False, real_master
+        v3.tg, v3.EXPIRY_DAY_MODE, T.ab.load_index_master = TG3, "same", real_master
     check("W9 not an expiry day (nearest expiry next week): both sessions trade as before",
-          {l["session"] for l in st["legs"]} == {"MORNING_OTM2", "AFTERNOON_ATM"} and not any("expiry day" in m for m in msgs),
+          {l["session"] for l in st["legs"]} == {"MORNING_OTM2", "AFTERNOON_ATM"} and not any("expiry day" in m for m in msgs)
+          and "expiry_day" not in st["info"],
           [l["session"] for l in st["legs"]])
 
 

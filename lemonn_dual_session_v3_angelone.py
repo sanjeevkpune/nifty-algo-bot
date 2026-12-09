@@ -8,12 +8,14 @@ The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dh
 
   * Mon / Tue / Fri -> NIFTY  (NFO, strike step 50,  ORB limit 140 pts)
     Wed / Thu       -> SENSEX (BFO, strike step 100, ORB limit 450 pts)
-    ... but never on that index's own expiry day (see EXPIRY DAYS SKIPPED): normally NIFTY Mon + Fri, SENSEX Wed.
-    Nearest weekly expiry, AO_V3_NUM_LOTS lots (default 5), intraday.
-  * EXPIRY DAYS SKIPPED (8 Dec 2026, user): no session on the traded index's own weekly expiry day (NIFTY Tuesday,
-    SENSEX Thursday, or the day a holiday moved it to; the real date from the scrip master). Telegram says so.
-    AO_V3_SKIP_EXPIRY=0 turns this off. Backtest Sep 2025-Oct 2026, 5 lots: current rules -Rs3k; skipping
-    expiry days +Rs82k, drawdown -Rs51k (vs -Rs80k).
+    Nearest weekly expiry, AO_V3_NUM_LOTS lots (default 5), intraday ... except on expiry days (below).
+  * EXPIRY DAYS -> NEXT EXPIRY (9 Dec 2026, user; replaces the 8 Dec skip): on the traded index's own weekly expiry
+    day (NIFTY Tuesday, SENSEX Thursday, or the day a holiday moved it to; the real date from the scrip master) both
+    sessions trade the NEXT expiry instead (strikes, hedges, everything). Same rules otherwise. Telegram says so.
+    AO_V3_EXPIRY_DAY = next (default) | skip (no session that day, the 8 Dec rule) | same (trade the expiring
+    contracts, the old rule). Backtest Sep 2025-Oct 2026, 5 lots, net: same -Rs3k (expiry days -Rs85k);
+    next +Rs109k (expiry days +Rs27k), drawdown -Rs73k; skip +Rs82k, drawdown -Rs51k. The next-expiry edge
+    is fill-sensitive: next-week premiums are ~6x bigger, so slippage costs more (SENSEX next-week chain is thinner).
   * Day skipped if the index opens more than 0.50% away from the previous close.
   * MORNING 09:50-10:00: only if the 09:15-09:50 range is within the ORB limit.
     Premium-matched OTM1-OTM4 short strangle (default OTM2).
@@ -124,9 +126,12 @@ M_ENTRY, M_ENTRY_LAST, M_EXIT = (9, 50), (10, 0), P["m_exit"]
 A_ENTRY, A_ENTRY_LAST, A_EXIT = P["a_entry"], P["a_last"], (15, 10)  # 7 Dec 2026 (user)
 
 # --- Hedges (8 Dec 2026, user): bought and confirmed BEFORE each session's legs are sold ---
-# --- Expiry days skipped (8 Dec 2026, user): no session on the traded index's own weekly expiry day (NIFTY Tue,
-# SENSEX Thu, or the day the exchange moved it to for a holiday: the real expiry date from the scrip master) ---
-SKIP_EXPIRY_DAY = os.environ.get("AO_V3_SKIP_EXPIRY", "1").strip() != "0"
+# --- Expiry days (9 Dec 2026, user): on the traded index's own weekly expiry day (NIFTY Tue, SENSEX Thu, or the day the
+# exchange moved it to for a holiday: the real expiry date from the scrip master) trade the NEXT expiry.
+# "skip" = no session that day (8 Dec rule), "same" = trade the expiring contracts (the old rule) ---
+EXPIRY_DAY_MODE = os.environ.get("AO_V3_EXPIRY_DAY", "next").strip().lower()
+if EXPIRY_DAY_MODE not in ("next", "skip", "same"):
+    EXPIRY_DAY_MODE = "next"
 HEDGE_ENABLED = os.environ.get("AO_V3_HEDGE", "1").strip() != "0"
 HEDGE_MAX_PREMIUM = float(os.environ.get("AO_V3_HEDGE_MAX_PREMIUM", "5"))
 HEDGE_SCAN_STRIKES = int(os.environ.get("AO_V3_HEDGE_SCAN_STRIKES", "40"))
@@ -234,6 +239,7 @@ class LemonnDualAngelBot:
         self.broker = broker or ab.AngelBroker(log=log, alert=tg)
         self.options: List[dict] = []
         self.expiry = None
+        self.expiry_day = False      # today is the traded index's own expiry day
         self.lot_size = 0
         self.today = now_ist().date()
         self.legs: List[Leg] = []
@@ -294,7 +300,16 @@ class LemonnDualAngelBot:
             opts = [r for r in opts if spot * 0.85 < r["strike"] < spot * 1.15]
         if not opts:
             raise RuntimeError(f"Scrip master has no {INDEX} options on/after {self.today}.")
-        self.expiry = datetime.date.fromisoformat(sorted({r["expiry"] for r in opts})[0])
+        expiries = sorted({r["expiry"] for r in opts})
+        self.expiry = datetime.date.fromisoformat(expiries[0])
+        self.expiry_day = self.expiry == self.today
+        if self.expiry_day and EXPIRY_DAY_MODE == "next":
+            if len(expiries) < 2:
+                raise RuntimeError(f"Expiry day and the scrip master has no next {INDEX} expiry.")
+            self.expiry = datetime.date.fromisoformat(expiries[1])      # 9 Dec 2026 (user): next expiry today
+        self.info["expiry"] = self.expiry.isoformat()
+        if self.expiry_day:
+            self.info["expiry_day"] = EXPIRY_DAY_MODE
         self.options = [r for r in opts if r["expiry"] == self.expiry.isoformat()]
         lots = [r["lot"] for r in self.options if r["lot"] > 0]
         self.lot_size = max(set(lots), key=lots.count) if lots else 0
@@ -940,7 +955,10 @@ class LemonnDualAngelBot:
            f"exch SL {'ON' if USE_EXCHANGE_SL and not PAPER_MODE else 'OFF'}")
         self.reconcile_positions()
 
-        if self.phase == "init" and SKIP_EXPIRY_DAY and self.expiry == self.today:
+        if self.phase == "init" and self.expiry_day and EXPIRY_DAY_MODE == "next":
+            tg(f"📅 Lemonn v3 ({INDEX}): today is the {INDEX} weekly expiry day, so both sessions trade the NEXT "
+               f"expiry ({self.expiry:%a %d %b}) instead (rule from 9 Dec 2026).")
+        if self.phase == "init" and self.expiry_day and EXPIRY_DAY_MODE == "skip":
             self.phase, self.info["decision"] = "done", "SKIP: expiry day"
             self.save_state()
             return tg(f"📅 Lemonn v3 ({INDEX}): no trade today, it is the {INDEX} weekly expiry day "

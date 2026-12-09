@@ -399,7 +399,7 @@
     ]
   },
   "v3": {
-    "tagline": "Two hedged short-premium sessions a day (a morning strangle and an afternoon straddle), never on the index's expiry day.",
+    "tagline": "Two hedged short-premium sessions a day (a morning strangle and an afternoon straddle), on the index's expiry day the next expiry.",
     "style": "Intraday · two sessions, hedged",
     "facts": [
       [
@@ -408,7 +408,7 @@
       ],
       [
         "Index",
-        "NIFTY Mon/Tue/Fri · SENSEX Wed/Thu (not on its expiry day)"
+        "NIFTY Mon/Tue/Fri · SENSEX Wed/Thu (next expiry on its expiry day)"
       ],
       [
         "Size",
@@ -480,8 +480,8 @@
         "kind": "universe",
         "title": "Instrument",
         "items": [
-          "NIFTY (strike step 50) on Mon, Tue, Fri; SENSEX (strike step 100) on Wed, Thu; never on that index's own expiry day (from 8 Dec 2026).",
-          "Nearest weekly expiry.",
+          "NIFTY (strike step 50) on Mon, Tue, Fri; SENSEX (strike step 100) on Wed, Thu.",
+          "Nearest weekly expiry; on that index's own expiry day the next one (from 10 Dec 2026; 8-9 Dec the day was skipped).",
           "Hedges (from 8 Dec 2026): in each session one OTM call beyond the short call and one OTM put beyond the short put, the strike nearest the short at ₹5 or less (never a strike the Adaptive Strangle holds)."
         ]
       },
@@ -524,7 +524,7 @@
         "kind": "filter",
         "title": "Filters",
         "items": [
-          "Whole day skipped on the index's own weekly expiry day (from 8 Dec 2026): NIFTY Tuesday, SENSEX Thursday, or the day a holiday moves it to.",
+          "On the index's own weekly expiry day (from 10 Dec 2026): NIFTY Tuesday, SENSEX Thursday, or the day a holiday moves it to, both sessions trade the NEXT expiry (strikes and hedges).",
           "Whole day skipped if the index opens more than 0.5% from the previous close.",
           "Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX).",
           "Afternoon skipped if both morning legs were stopped or the morning P&L is -₹12,000 or worse.",
@@ -536,7 +536,7 @@
         "title": "Sizing",
         "items": [
           "5 lots, MIS (NIFTY 325 qty, SENSEX 100 qty), plus the same quantity of hedges.",
-          "Margin check before each session on the hedged position (live: skip if free funds are below margin x 1.10). AO_V3_HEDGE=0 turns hedging off; AO_V3_SKIP_EXPIRY=0 trades expiry days again."
+          "Margin check before each session on the hedged position (live: skip if free funds are below margin x 1.10). AO_V3_HEDGE=0 turns hedging off; AO_V3_EXPIRY_DAY=skip skips expiry days, =same trades the expiring contracts."
         ]
       }
     ]
@@ -1018,7 +1018,7 @@
     },
     {
       "id": "v3",
-      "days": "NIFTY Mon, Tue, Fri · SENSEX Wed, Thu · not on the index's expiry day",
+      "days": "NIFTY Mon, Tue, Fri · SENSEX Wed, Thu · next expiry on the index's expiry day",
       "entry": "AM 9:50-10:00 · PM NIFTY 2:16-2:30, SENSEX 1:35-1:45 (hedges bought and confirmed first)",
       "exit": "AM NIFTY 2:15 / SENSEX 1:30 · PM 3:10",
       "holding": "Intraday, 2 sessions"

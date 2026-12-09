@@ -221,8 +221,8 @@ def setup(mod, clock, fake, paper):
     ab.load_index_master = lambda today, state_dir, log=print: master()
     mod.PAPER_MODE = paper
     mod.is_holiday = lambda d: False
-    if hasattr(mod, "SKIP_EXPIRY_DAY"):
-        mod.SKIP_EXPIRY_DAY = False     # DAY is a NIFTY expiry Tuesday; the v3 expiry-day skip has its own test (W9)
+    if hasattr(mod, "EXPIRY_DAY_MODE"):
+        mod.EXPIRY_DAY_MODE = "same"    # DAY is a NIFTY expiry Tuesday; the v3 expiry-day rule has its own test (W9)
     br = ab.AngelBroker(log=lambda m: None, alert=lambda m: None)
     br.smart = fake
     br.login = lambda: None
