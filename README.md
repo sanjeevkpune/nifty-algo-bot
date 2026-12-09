@@ -371,6 +371,12 @@ Run locks carry the boot id, so a pid number reused after the reboot is never ta
 | Hilega-Milega, hourly P&L, daily summary | Only the slot inside the outage is missed. |
 | Shared AngelOne login | Booted after 09:05: the first bot logs in and shares it. |
 
+### If the VM is lost: rebuild it
+
+`vm_recovery/vm_recovery.sh` (run in Google Cloud Shell) saves the VM's settings, protects its disk, schedules daily
+snapshots and, on a bad day, rebuilds the same VM with its disk (or a snapshot) and the static IP. Runbook:
+[vm_recovery/VM_RECOVERY.md](vm_recovery/VM_RECOVERY.md).
+
 ### GCP instance schedule (VM on/off)
 
 The schedule must keep the VM up from before the first bot to after the 15:45 summary. GCP can run a
