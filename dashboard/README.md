@@ -40,8 +40,11 @@ The tables still list every row with its marker.
 
 1. GitHub → Settings → Developer settings → Fine-grained tokens → Generate: repository access **only
    nifty-algo-bot**, permission **Actions: Read and write** (nothing else), expiry 1 year.
-2. On the VM (GCP console → SSH): `sudo nano /etc/trade-config/dashboard.env`, add `DASH_GH_TOKEN=<token>`, save,
-   then `sudo systemctl restart strategy-dashboard`.
+2. GitHub repo → Settings → Secrets and variables → Actions → New repository secret: name `DASH_GH_TOKEN`, value
+   the token. Then run **Deploy to VM** after 15:45 (it copies the secret to the VM metadata key `dash-gh-token`;
+   `setup_dashboard.sh` writes it into `/etc/trade-config/dashboard.env` on every boot, so a rebuilt VM gets it back).
+   (By hand instead: add `DASH_GH_TOKEN=<token>` to that file and `sudo systemctl restart strategy-dashboard`;
+   that copy is lost only if the VM is rebuilt from scratch.)
 3. The settings PIN was sent to Telegram when `setup_dashboard.sh` first ran after this change (it is in
    `dashboard.env` as `DASH_SETTINGS_PIN`). Without the token or the PIN the switches stay greyed out.
 

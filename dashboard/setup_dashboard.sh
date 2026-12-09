@@ -40,6 +40,15 @@ if ! grep -q '^DASH_SETTINGS_PIN=' "${ENV_FILE}"; then
     NEW_PIN=$(python3 -c 'import secrets; print(f"{secrets.randbelow(10**6):06d}")')
     printf '\n# PIN for the bot switches (Live desk). Change it here, then restart the service.\nDASH_SETTINGS_PIN=%s\n' "${NEW_PIN}" >> "${ENV_FILE}"
 fi
+# GitHub token for the switches: from the GitHub secret DASH_GH_TOKEN, which "Deploy to VM" puts in the VM metadata
+# key dash-gh-token. Written here on every boot, so a rebuilt VM gets it back. An empty secret leaves the file alone.
+META_TOKEN=$(curl -sf -H "Metadata-Flavor: Google" \
+     "http://metadata.google.internal/computeMetadata/v1/instance/attributes/dash-gh-token" 2>/dev/null || true)
+if [ -n "${META_TOKEN}" ] && ! grep -qxF "DASH_GH_TOKEN=${META_TOKEN}" "${ENV_FILE}"; then
+    sed -i '/^DASH_GH_TOKEN=/d' "${ENV_FILE}"
+    echo "DASH_GH_TOKEN=${META_TOKEN}" >> "${ENV_FILE}"
+    echo "GitHub token for the switches written from the VM metadata."
+fi
 # HTTPS with a self-signed certificate (made once, 5 years). DASH_TLS=0 in the env file goes back to plain HTTP.
 TLS_DIR=/etc/trade-config/dashboard_tls
 if ! grep -q '^DASH_TLS=' "${ENV_FILE}"; then
