@@ -353,12 +353,12 @@ def _ltp_readonly(legs):
         return {}
 
 
-def intraday_books(day):
+def intraday_books(day, fresh=False):
     """{strategy id: {"mode": "Live"/"Paper", "today": booked + open (before charges), "open_legs": n,
     "unpriced": n}} from the state files the bots write during the day (same files as the hourly
     Telegram P&L). Empty when the files are not there (demo, or a PC). Cached DASH_INTRADAY_SECS."""
     now = time.time()
-    if _intraday["day"] == day and now - _intraday["at"] < INTRADAY_SECS:
+    if not fresh and _intraday["day"] == day and now - _intraday["at"] < INTRADAY_SECS:
         return _intraday["books"]
     books = {}
     try:
@@ -977,6 +977,129 @@ def get_data():
         return _cache["data"]
 
 
+# ---------------------------------------------------------------- live desk: today's line, live bots, switches
+import live_desk  # noqa: E402  (dashboard/ is on sys.path when server.py runs)
+
+GH_TOKEN = CFG.get("DASH_GH_TOKEN", "")
+GH_REPO = CFG.get("DASH_GH_REPO", "sanjeevkpune/nifty-algo-bot")
+PIN = live_desk.PinGuard(CFG.get("DASH_SETTINGS_PIN", ""))
+_runs = {"at": 0.0, "runs": []}
+_apply_lock = threading.Lock()
+
+
+def switches_off_reason():
+    if not CFG.get("DASH_SETTINGS_PIN"):
+        return "Add DASH_SETTINGS_PIN to /etc/trade-config/dashboard.env to turn the switches on."
+    if not GH_TOKEN and not DEMO:
+        return "Add DASH_GH_TOKEN (GitHub token, this repo, Actions read and write) to /etc/trade-config/dashboard.env."
+    return ""
+
+
+def settings_runs():
+    if time.time() - _runs["at"] > 30:
+        _runs.update(at=time.time(), runs=live_desk.recent_runs(GH_TOKEN, GH_REPO))
+    return _runs["runs"]
+
+
+def demo_points():
+    import math
+    pts, t = [], 9 * 60 + 15
+    while t <= 15 * 60 + 30:
+        k = (t - 555) / 375
+        live = round(4200 * math.sin(k * 3.1) + 2600 * k + 300 * math.sin(k * 23), 0)
+        pts.append({"t": f"{t // 60:02d}:{t % 60:02d}", "account": live + 180, "account_open": 4, "live": live,
+                    "paper": round(900 * k, 0), "bots": {"adaptive": round(live * .4), "v4": round(live * .35),
+                                                          "sns": round(live * .25)}})
+        t += 5
+    return pts
+
+
+def hm_hourly():
+    """Hourly Hilega-Milega scan results, if that scanner has written its file (hilega_milega/state/hm_hourly.json)."""
+    try:
+        with open(os.path.join(REPO, "hilega_milega", "state", "hm_hourly.json")) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def live_data():
+    today = today_ist()
+    data = get_data()
+    st = live_desk.current_settings(DEMO)
+    run, saved = st["running"], st["saved"]
+    by_id = {s["id"]: s for s in data.get("strategies", [])}
+    bots = []
+    for bid, _, _, _, unit in live_desk.BOTS:
+        s, r = by_id.get(bid, {}), run[bid]
+        nxt = (saved or {}).get(bid)
+        bots.append({"id": bid, "name": s.get("name", bid), "live": r["live"], "size": r["size"], "unit": unit,
+                     "today": s.get("today"), "today_src": s.get("today_src"), "open_legs": s.get("open_legs"),
+                     "unpriced": s.get("unpriced"), "live_pnl": s.get("live_pnl"), "paper_pnl": s.get("paper_pnl"),
+                     "next": nxt, "indices": r.get("indices")})
+    pts = demo_points() if DEMO else live_desk.read_day(today)
+    return {"day": today.isoformat(), "points": pts, "bots": bots,
+            "saved_known": st["saved_known"], "switches_off": switches_off_reason(),
+            "runs": [] if DEMO else settings_runs(), "hm_hourly": hm_hourly(),
+            "headline": data.get("headline"), "sample_secs": SAMPLE_SECS}
+
+
+def settings_change(req, apply, ip):
+    off = switches_off_reason()
+    if off:
+        return {"ok": False, "error": off}
+    try:
+        inputs = live_desk.to_inputs(req)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    st = live_desk.current_settings(DEMO)
+    if not st["saved_known"] and not DEMO:
+        return {"ok": False, "error": "Could not read the saved settings from the VM metadata; nothing changed."}
+    res = live_desk.check(inputs, st.get("_saved_text", ""), st.get("_ekd", ""))
+    if not apply or not res["ok"]:
+        return res
+    if not res["changed"]:
+        return {**res, "ok": False, "error": "Nothing to change."}
+    ok, why = PIN.check(req.get("pin"))
+    if not ok:
+        if why == "locked":
+            alert(f"⚠️ Strategy Desk: 5 wrong settings PINs from {ip}. Switches locked for 30 minutes.")
+            why = "Too many wrong PINs: switches locked for 30 minutes (Telegram told)."
+        return {"ok": False, "error": why}
+    if DEMO:
+        return {**res, "dispatched": False, "note": "Demo mode: nothing sent to GitHub."}
+    with _apply_lock:
+        try:
+            live_desk.dispatch(GH_TOKEN, GH_REPO, inputs)
+        except Exception as e:
+            return {"ok": False, "error": f"Could not start the Bot settings workflow: {e}"}
+    _runs["at"] = 0.0
+    print(f"settings change sent from {ip}: {inputs['strategy']} {inputs['mode']} {inputs['lots'] or inputs['etf_buy_amount']}"
+          f" {inputs['sahi_indices']}", flush=True)
+    return {**res, "dispatched": True}
+
+
+def alert(msg):
+    try:
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        import notify
+        notify.send("", msg, token=CFG.get("TELEGRAM_BOT_TOKEN"), chat_id=CFG.get("TELEGRAM_CHAT_ID"), loud=True)
+    except Exception as e:
+        print(f"alert not sent: {e}", flush=True)
+
+
+SAMPLE_SECS = int(CFG.get("DASH_SAMPLE_SECS", "60"))
+
+
+def holidays():
+    try:
+        return [r["date"] for r in market_calendar() if r.get("type", "").lower().startswith("nse holiday")
+                or "holiday" in str(r.get("type", "")).lower()]
+    except Exception:
+        return []
+
+
 # ---------------------------------------------------------------- web server
 class Handler(BaseHTTPRequestHandler):
     server_version = "StrategyDesk/1.0"
@@ -1009,14 +1132,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
             return self.send(200, b"ok", "text/plain")
-        if not ip_allowed(self.client_address[0]):
-            return self.send(403, b"forbidden", "text/plain")
-        if not self.authed():
-            time.sleep(1)  # slows password guessing
-            self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="Strategy Desk", charset="UTF-8"')
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+        if not self.gate():   # allowed IP, then password (a wrong one waits 1 s, which slows guessing)
             return
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
@@ -1028,11 +1144,63 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, body, "application/json")
             except Exception as e:
                 return self.send(500, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
+        if path == "/api/live":
+            try:
+                return self.send(200, json.dumps(live_data()).encode(), "application/json")
+            except Exception as e:
+                return self.send(500, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
         self.send(404, b"not found", "text/plain")
+
+    def gate(self):
+        """Shared checks for every request: allowed IP and password. True when the request may go on."""
+        if not ip_allowed(self.client_address[0]):
+            self.send(403, b"forbidden", "text/plain")
+            return False
+        if not self.authed():
+            time.sleep(1)
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="Strategy Desk", charset="UTF-8"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return False
+        return True
+
+    def do_POST(self):
+        if not self.gate():
+            return
+        # Only the page itself may post: a custom header (a cross-site form cannot set it) and, when the
+        # browser sends one, an Origin that matches this server.
+        origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
+        if self.headers.get("X-Desk") != "1" or (origin and origin.split("://", 1)[-1] != host):
+            return self.send(403, b"forbidden", "text/plain")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            req = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+        except Exception:
+            return self.send(400, b"bad request", "text/plain")
+        path = self.path.split("?")[0]
+        if path not in ("/api/settings/check", "/api/settings/apply"):
+            return self.send(404, b"not found", "text/plain")
+        res = settings_change(req, apply=path.endswith("apply"), ip=self.client_address[0])
+        return self.send(200 if res.get("ok") else 400, json.dumps(res).encode(), "application/json")
 
 
 if __name__ == "__main__":
     if not PASSWORD:
         raise SystemExit("DASH_PASSWORD is not set (setup_dashboard.sh writes /etc/trade-config/dashboard.env).")
-    print(f"Strategy Desk on port {PORT} (demo={DEMO})", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    if not DEMO:
+        live_desk.Sampler(intraday_books, holidays(), SAMPLE_SECS).start()
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    cert, key = CFG.get("DASH_TLS_CERT", ""), CFG.get("DASH_TLS_KEY", "")
+    scheme = "http"
+    if CFG.get("DASH_TLS", "0") == "1" and cert and key and os.path.exists(cert) and os.path.exists(key):
+        import ssl
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(cert, key)
+        # handshake in the request thread, so a slow or plain-HTTP client can never block accept()
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
+        scheme = "https"
+    print(f"Strategy Desk on {scheme}://0.0.0.0:{PORT} (demo={DEMO}, switches={'off' if switches_off_reason() else 'on'})",
+          flush=True)
+    srv.serve_forever()

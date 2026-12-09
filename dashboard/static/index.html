@@ -217,6 +217,39 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
 .foot i{font-style:normal;color:var(--fg)}
 @media (max-width:640px){.hero .total{font-size:32px}.kpis{margin-left:0}.top .spacer{display:none}.rules{grid-template-columns:1fr}.rule{padding-left:56px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}svg.grow .ln{stroke-dasharray:none;stroke-dashoffset:0}}
+/* live desk */
+.ld-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.ld-top .card .big{font-size:26px;font-weight:720}
+.ld-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.ld-legend span{display:inline-flex;align-items:center;gap:6px}
+.ld-legend i{width:16px;height:0;border-top:2px solid var(--k)}.ld-legend i.dash{border-top-style:dashed}
+#ld-chart{position:relative;min-height:260px}
+#ld-chart svg text{fill:var(--muted);font-size:11px}
+.ld-end{font-size:11px;font-weight:650;fill:var(--fg)!important}
+table.bots td,table.bots th{white-space:nowrap}
+table.bots tr.paper td{opacity:.7}
+table.bots tr.sum td{font-weight:700;border-top:2px solid var(--line)}
+.btn{font:inherit;font-size:12.5px;font-weight:600;border-radius:9px;padding:6px 12px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);cursor:pointer}
+.btn:hover{border-color:var(--accent)}.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font:inherit;font-weight:600;border:0;background:var(--panel);color:var(--muted);padding:7px 16px;cursor:pointer}
+.seg button.on{background:var(--panel2);color:var(--fg)}
+.seg button.on.live{background:color-mix(in srgb,var(--bad) 16%,var(--panel));color:var(--bad)}
+.seg button.on.paper{background:color-mix(in srgb,var(--ok) 16%,var(--panel));color:var(--ok)}
+dialog.sw{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--fg);padding:20px;width:min(460px,94vw);box-shadow:var(--shadow)}
+dialog.sw::backdrop{background:rgba(5,10,20,.55)}
+dialog.sw form{display:flex;flex-direction:column;gap:12px}
+dialog.sw label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:600}
+dialog.sw input[type=text],dialog.sw input[type=number],dialog.sw input[type=password]{font:inherit;font-size:14px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--fg)}
+dialog.sw .checks{display:flex;gap:14px;flex-direction:row}
+dialog.sw .checks label{flex-direction:row;align-items:center;color:var(--fg)}
+dialog.sw pre{white-space:pre-wrap;font:12px/1.45 var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;margin:0;max-height:220px;overflow:auto}
+dialog.sw .warnbox{border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:8px 10px;font-size:12.5px;font-weight:600}
+dialog.sw .acts{display:flex;gap:8px;justify-content:flex-end}
+.hmh-list{display:flex;flex-wrap:wrap;gap:8px}
+.hmh-list .pill{font-size:12.5px;padding:4px 12px;color:var(--fg)}
 </style>
 </head>
 <body>
@@ -258,7 +291,8 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     <button class="tscroll l" id="tleft" type="button" aria-label="Scroll tabs left" tabindex="-1"><span>&#8249;</span></button>
     <nav class="tabs" id="tabs" aria-label="Strategies">
       <span class="ind" id="ind" aria-hidden="true"></span>
-      <button class="tab on" data-t="overview">Overview</button>
+      <button class="tab on" data-t="live">Live desk</button>
+      <button class="tab" data-t="overview">Overview</button>
       <button class="tab" data-t="etf">ETF ki Dukan</button>
       <button class="tab" data-t="v4">Lemonn v4 straddle</button>
       <button class="tab" data-t="v3">Lemonn v3 dual session</button>
@@ -276,7 +310,32 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
     </div>
   </div>
 
-  <section id="overview">
+  <section id="live" hidden>
+    <div class="ld-top" id="ld-top"></div>
+    <div class="panel"><h3>Today's P&amp;L, minute by minute <span class="muted" id="ld-asof"></span></h3>
+      <div class="ld-legend" id="ld-legend"></div>
+      <div id="ld-chart"></div>
+      <p class="muted" id="ld-note">AngelOne account = what AngelOne's positions page shows for today (real money, every product, also anything placed by hand, before charges). Live bots = the sum of what each live bot holds by its own records (booked + open at the last price, before charges). Read every minute from 9:15 to 3:45 pm through the session the 9:10 login saved; the dashboard never logs in itself.</p></div>
+    <div class="panel"><h3>Bots today</h3><div class="tw"><table class="bots" id="ld-bots"></table></div>
+      <p class="muted" id="ld-sw-note">"Now" is what each bot runs with today. "Next start" is what is saved for the next VM start. Change sends the same request as the GitHub "Bot settings" workflow: it is saved at once and applied after market hours (while bots are trading it waits for the next start), and Telegram gets the result. Going live, or more lots while live, asks you to type LIVE.</p></div>
+    <div class="panel"><h3>Hilega-Milega hourly buys <span class="muted" id="hmh-asof"></span></h3><div id="ld-hmh"></div></div>
+    <div class="panel"><h3>Recent settings changes</h3><div class="tw"><table id="ld-runs"></table></div></div>
+    <dialog class="sw" id="sw"><form method="dialog" id="sw-form">
+      <h3 id="sw-title">Change</h3>
+      <div><div class="muted" style="margin-bottom:4px">Mode</div><div class="seg" id="sw-mode"><button type="button" data-m="paper" class="paper">Paper</button><button type="button" data-m="live" class="live">Live</button></div></div>
+      <label id="sw-size-l"><span id="sw-size-t">Lots</span><input type="number" id="sw-size" min="1" step="1" inputmode="numeric"></label>
+      <div id="sw-ind" hidden><div class="muted" style="margin-bottom:4px">SAHI BTST indices</div><div class="checks">
+        <label><input type="checkbox" value="1"> NIFTY</label><label><input type="checkbox" value="2"> BANKNIFTY</label><label><input type="checkbox" value="4"> SENSEX</label></div></div>
+      <pre id="sw-preview">Checking…</pre>
+      <div class="warnbox" id="sw-warn" hidden></div>
+      <label id="sw-live-l" hidden>Type LIVE to allow real orders<input type="text" id="sw-live" autocomplete="off" autocapitalize="characters"></label>
+      <label>Settings PIN<input type="password" id="sw-pin" inputmode="numeric" autocomplete="off"></label>
+      <p class="muted" id="sw-msg"></p>
+      <div class="acts"><button class="btn" value="cancel" type="submit">Cancel</button><button class="btn primary" id="sw-go" type="button">Apply</button></div>
+    </form></dialog>
+  </section>
+
+  <section id="overview" hidden>
     <div class="sgrid" id="ov-cards"></div>
     <div class="panel"><h3>When each strategy trades</h3><div class="tw"><table id="ov-sched"></table></div>
       <p class="muted">Times are IST. Rows come from the playbook (dashboard/strategy_playbook.json); open a strategy's tab for its full rules.</p></div>
@@ -463,6 +522,7 @@ const KIND = {universe: ['What it trades', 'var(--accent)'], entry: ['Entry', 'v
   target: ['Target', 'var(--gold)'], exit: ['Exit', 'var(--violet)'], sl: ['Stop loss', 'var(--bad)'], size: ['Sizing', 'var(--accent2)'],
   filter: ['Filters', 'var(--orange)'], note: ['Note', 'var(--muted)'], time: ['When', 'var(--accent2)']};
 const STRAT = {
+  live: {name: 'Live desk', c: '#ef4444', icon: 'bolt'},
   etf: {name: 'ETF ki Dukan', c: '#f59e0b', icon: 'shop'},
   v4: {name: 'Lemonn v4 sideways straddle', c: '#8b5cf6', icon: 'wave'},
   v3: {name: 'Lemonn v3 dual session', c: '#6366f1', icon: 'split'},
@@ -896,6 +956,7 @@ function render() {
 
   const vis = (id) => !$(id).hidden;
   if (vis('overview')) overview(d);
+  if (vis('live')) liveDesk();
 
   if (vis('etf')) {
     const c = d.etf.capital || {}; banner('etf', S.etf.mode, ['AngelOne']); playbook('etf');
@@ -1051,6 +1112,182 @@ function render() {
   ANIM = false;
 }
 
+// ---------------------------------------------------------------- live desk: today's line, bots, switches
+let LIVE = null, LIVE_AT = 0;
+const LD_SERIES = [
+  {k: 'account', name: 'AngelOne account', c: 'var(--accent)'},
+  {k: 'live', name: 'Live bots', c: 'var(--orange)', dash: true},
+];
+const MIN0 = 9 * 60 + 15, MIN1 = 15 * 60 + 45;
+const tmin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+async function loadLive() {
+  try { const r = await fetch('/api/live', {cache: 'no-store'}); const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status); LIVE = j; LIVE_AT = Date.now(); if (!$('live').hidden) liveDesk(); }
+  catch (err) { $('ld-asof').textContent = '· could not load: ' + err.message; }
+}
+function liveDesk() {
+  const L = LIVE; if (!L) { loadLive(); return; }
+  const pts = L.points || [], last = pts[pts.length - 1] || {};
+  const liveBots = L.bots.filter((b) => b.live), paperBots = L.bots.filter((b) => !b.live);
+  const sumToday = (bs) => bs.reduce((a, b) => a + (isN(b.today) ? b.today : 0), 0);
+  const tile = (label, v, sub) => { const c = el('div', 'card'); c.append(el('span', 'label', label));
+    const b = el('span', 'big num'); if (isN(v)) { countUp(b, v, 'rs'); sign(b, v); } else b.textContent = '—'; c.append(b);
+    if (sub) c.append(el('span', 'muted', sub)); return c; };
+  $('ld-top').replaceChildren(
+    tile('AngelOne account today', last.account, isN(last.account) ? (last.account_open ?? 0) + ' open position' + (last.account_open === 1 ? '' : 's') + ' · at ' + last.t : 'no AngelOne reading yet today'),
+    tile('Live bots today', isN(last.live) ? last.live : liveBots.length ? sumToday(liveBots) : null, liveBots.length + ' live bot' + (liveBots.length === 1 ? '' : 's')),
+    tile('Paper bots today', paperBots.length ? sumToday(paperBots) : null, paperBots.length + ' paper bot' + (paperBots.length === 1 ? '' : 's')),
+    tile('Live money, all time', (L.headline || {}).live_total ?? (DATA || {}).live_total, 'every live trade so far'));
+  stagger($('ld-top'));
+  $('ld-asof').textContent = pts.length ? '· ' + L.day + ', last point ' + last.t + ' IST' : '· ' + L.day;
+  $('ld-legend').replaceChildren(...LD_SERIES.map((s) => { const x = el('span'); const i = el('i', s.dash ? 'dash' : ''); i.style.setProperty('--k', s.c); x.append(i, document.createTextNode(s.name)); return x; }));
+  liveChart(pts);
+  botsTable(L);
+  hmhPanel(L.hm_hourly);
+  table('ld-runs', (L.runs || []).map((r) => ({...r, at: r.at ? new Date(r.at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}) : '', result: r.result || r.status})),
+    [['at', 'Started (IST)'], ['result', 'Result'], ['url', 'Run', 'link']], L.switches_off ? 'Switches are off. ' + L.switches_off : 'No Bot settings runs found.');
+}
+function liveChart(pts) {
+  const box = $('ld-chart'); box.replaceChildren();
+  if (!pts.length) { box.append(el('p', 'muted', 'No points yet today. The line starts at 9:15 am on a trading day and adds one point a minute.')); return; }
+  if (!box.clientWidth) return;
+  const W = Math.max(300, box.clientWidth), H = 260, m = {t: 14, r: 112, b: 24, l: 62};
+  const vals = pts.flatMap((p) => LD_SERIES.map((s) => p[s.k])).filter(isN);
+  let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals); if (lo === hi) hi += 1;
+  const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+  const x = (t) => m.l + (tmin(t) - MIN0) / (MIN1 - MIN0) * (W - m.l - m.r);
+  const y = (v) => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  const svg = sv('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': "Today's P&L by minute"});
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4;
+    svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)', 'stroke-dasharray': '3 4'}));
+    svg.append(sv('text', {x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end'}, short(v))); }
+  svg.append(sv('line', {x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: 'var(--muted)', 'stroke-opacity': '.7'}));
+  ['09:15', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '15:45'].forEach((t) => svg.append(sv('text', {x: x(t), y: H - 6, 'text-anchor': 'middle'}, t)));
+  const ends = [];
+  LD_SERIES.forEach((s) => {
+    const seg = pts.filter((p) => isN(p[s.k])); if (!seg.length) return;
+    const d = seg.map((p, i) => (i ? 'L' : 'M') + x(p.t).toFixed(1) + ' ' + y(p[s.k]).toFixed(1)).join('');
+    svg.append(sv('path', {d, fill: 'none', stroke: s.c, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-dasharray': s.dash ? '6 4' : ''}));
+    const lp = seg[seg.length - 1];
+    svg.append(sv('circle', {cx: x(lp.t), cy: y(lp[s.k]), r: 4, fill: s.c, stroke: 'var(--panel)', 'stroke-width': 2}));
+    ends.push({y: y(lp[s.k]), x: x(lp.t), text: s.name + ' ' + short(lp[s.k])});
+  });
+  ends.sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+  ends.forEach((e) => svg.append(sv('text', {x: e.x + 8, y: e.y + 4, class: 'ld-end'}, e.text)));
+  const tip = el('div', 'tip'); tip.hidden = true;
+  const guide = sv('line', {y1: m.t, y2: H - m.b, stroke: 'var(--muted)', 'stroke-dasharray': '2 3', opacity: 0}); svg.append(guide);
+  const hit = sv('rect', {x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent'});
+  hit.addEventListener('pointermove', (ev) => {
+    const b = box.getBoundingClientRect(), mx = (ev.clientX - b.left) * W / b.width;
+    let best = pts[0]; pts.forEach((p) => { if (Math.abs(x(p.t) - mx) < Math.abs(x(best.t) - mx)) best = p; });
+    tip.replaceChildren(el('b', '', best.t + ' IST'));
+    LD_SERIES.forEach((s) => { if (isN(best[s.k])) tip.append(el('div', '', s.name + ': ' + fmt(best[s.k], 'rs'))); });
+    Object.entries(best.bots || {}).forEach(([k, v]) => tip.append(el('div', 'muted', '  ' + ((STRAT[k] || {}).name || k) + ': ' + fmt(v, 'rs'))));
+    tip.style.whiteSpace = 'pre'; tip.hidden = false;
+    guide.setAttribute('x1', x(best.t)); guide.setAttribute('x2', x(best.t)); guide.setAttribute('opacity', 1);
+    tip.style.left = Math.max(0, Math.min(ev.clientX - b.left + 12, box.clientWidth - tip.offsetWidth)) + 'px'; tip.style.top = '8px'; });
+  hit.addEventListener('pointerleave', () => { tip.hidden = true; guide.setAttribute('opacity', 0); });
+  svg.append(hit); box.append(svg, tip);
+}
+const SB_NAMES = {1: 'NIFTY', 2: 'BANKNIFTY', 4: 'SENSEX'};
+const sbText = (m) => [1, 2, 4].filter((b) => m & b).map((b) => SB_NAMES[b]).join(' + ') || 'none';
+function sizeText(b, v) { return b.unit === 'rupees' ? fmt(v, 'rs') + '/buy' : v + ' lot' + (v === 1 ? '' : 's'); }
+function botsTable(L) {
+  const t = $('ld-bots'), head = el('tr');
+  ['Bot', 'Now', 'Size', 'Today (₹)', 'Open legs', 'Live all-time (₹)', 'Next start', ''].forEach((h, i) => head.append(el('th', [3, 4, 5].includes(i) ? 'n' : '', h)));
+  const tb = el('tbody');
+  const rows = L.bots.slice().sort((a, b) => (b.live - a.live));
+  rows.forEach((b) => {
+    const r = el('tr', b.live ? '' : 'paper'), name = el('td'); const dot = el('span'); dot.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:8px;background:' + ((STRAT[b.id] || {}).c || 'var(--muted)');
+    name.append(dot, document.createTextNode(b.name)); r.append(name);
+    const md = el('td'); md.append(modePill(b.live ? 'Live' : 'Paper')); r.append(md);
+    r.append(el('td', '', sizeText(b, b.size) + (b.id === 'sb' ? ' · ' + sbText(b.indices) : '')));
+    const td = el('td', 'n', isN(b.today) ? fmt(b.today, 'r') : '—'); sign(td, b.today); if (b.today_src) td.title = b.today_src === 'intraday' ? 'booked + open at the last price' : 'from the sheet'; r.append(td);
+    r.append(el('td', 'n', isN(b.open_legs) ? String(b.open_legs) + (b.unpriced ? ' (' + b.unpriced + ' unpriced)' : '') : ''));
+    const lt = el('td', 'n', isN(b.live_pnl) ? fmt(b.live_pnl, 'r') : '—'); sign(lt, b.live_pnl); r.append(lt);
+    const nx = b.next; let nt = L.saved_known ? '' : 'unknown';
+    if (nx) { const diff = nx.live !== b.live || nx.size !== b.size || (b.id === 'sb' && nx.indices !== b.indices);
+      nt = diff ? (nx.live ? 'Live' : 'Paper') + ', ' + sizeText(b, nx.size) + (b.id === 'sb' ? ', ' + sbText(nx.indices) : '') : 'same'; }
+    const nc = el('td', '', nt); if (nt !== 'same') nc.style.fontWeight = '650'; r.append(nc);
+    const ac = el('td'), btn = el('button', 'btn', 'Change'); btn.type = 'button';
+    if (L.switches_off) { btn.disabled = true; btn.title = L.switches_off; }
+    btn.addEventListener('click', () => openSwitch(b)); ac.append(btn); r.append(ac);
+    tb.append(r);
+  });
+  const lv = rows.filter((b) => b.live), sum = el('tr', 'sum');
+  const tot = lv.reduce((a, b) => a + (isN(b.today) ? b.today : 0), 0);
+  sum.append(el('td', '', 'Live bots total'), el('td'), el('td'));
+  const tc = el('td', 'n', fmt(tot, 'r')); sign(tc, tot); sum.append(tc, el('td'), el('td'), el('td'), el('td'));
+  tb.append(sum);
+  t.replaceChildren(el('thead'), tb); t.firstChild.append(head);
+  $('ld-sw-note').hidden = false;
+}
+function hmhPanel(h) {
+  const box = $('ld-hmh'); box.replaceChildren();
+  if (!h) { box.append(el('p', 'muted', 'The hourly Hilega-Milega F&O scan (hourly chart, confirmed on the daily chart) shows its buy signals here once it is running.')); $('hmh-asof').textContent = ''; return; }
+  $('hmh-asof').textContent = h.updated ? '· ' + h.updated : '';
+  const sig = h.signals || h.buys || [];
+  if (!sig.length) { box.append(el('p', 'muted', 'No buy signal in the latest scan.')); return; }
+  const w = el('div', 'hmh-list');
+  sig.forEach((x) => { const p = el('span', 'pill', (x.symbol || x.name || '?') + (isN(x.price) ? ' · ₹' + fmt(x.price, 'p') : '')); if (x.note) p.title = x.note; w.append(p); });
+  box.append(w);
+  if ($('hmh')) { const a = el('button', 'btn', 'Open the scan tab'); a.type = 'button'; a.addEventListener('click', () => show('hmh')); box.append(a); }
+}
+
+// the switch dialog
+let SW = null;
+async function post(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Desk': '1'}, body: JSON.stringify(body), cache: 'no-store'});
+  let j = {}; try { j = await r.json(); } catch (e) { j = {ok: false, error: 'HTTP ' + r.status}; } return j;
+}
+function swReq() {
+  const b = SW.bot, req = {bot: b.id, mode: SW.mode === (b.live ? 'live' : 'paper') ? '' : SW.mode, pin: $('sw-pin').value, confirm: $('sw-live').value.trim()};
+  const v = $('sw-size').value.trim(); if (v && Number(v) !== b.size) req.size = v;
+  if (b.id === 'sb') { const m = [...$('sw-ind').querySelectorAll('input:checked')].reduce((a, c) => a + Number(c.value), 0); if (m !== b.indices) req.indices = m; }
+  return req;
+}
+let swTimer = null;
+async function swCheck() {
+  clearTimeout(swTimer);
+  swTimer = setTimeout(async () => {
+    const req = swReq(); $('sw-preview').textContent = 'Checking…';
+    const j = await post('/api/settings/check', {...req, confirm: 'LIVE'});
+    const plain = await post('/api/settings/check', {...req, confirm: ''});
+    SW.needsLive = !plain.ok && plain.needs_live;
+    $('sw-preview').textContent = j.ok ? j.summary : (j.error || 'Not allowed.');
+    $('sw-warn').hidden = !SW.needsLive; $('sw-warn').textContent = SW.needsLive ? '⚠ ' + (plain.error || '').replace(/ Type LIVE.*$/, '') : '';
+    $('sw-live-l').hidden = !SW.needsLive;
+    $('sw-go').className = 'btn ' + (SW.needsLive ? 'danger' : 'primary'); $('sw-go').disabled = !j.ok || !j.changed;
+    $('sw-go').textContent = SW.needsLive ? 'Apply: real orders' : 'Apply';
+  }, 250);
+}
+function openSwitch(b) {
+  SW = {bot: b, mode: b.live ? 'live' : 'paper', needsLive: false};
+  $('sw-title').textContent = 'Change ' + b.name;
+  $('sw-size-t').textContent = b.unit === 'rupees' ? 'Rupees per buy (new and averaging)' : 'Lots (1-20)';
+  $('sw-size').value = b.size; $('sw-size').min = b.unit === 'rupees' ? 5000 : 1; $('sw-size').max = b.unit === 'rupees' ? 200000 : 20; $('sw-size').step = b.unit === 'rupees' ? 1000 : 1;
+  $('sw-ind').hidden = b.id !== 'sb';
+  $('sw-ind').querySelectorAll('input').forEach((c) => { c.checked = !!(b.indices & Number(c.value)); });
+  $('sw-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.m === SW.mode));
+  $('sw-pin').value = ''; $('sw-live').value = ''; $('sw-msg').textContent = '';
+  $('sw').showModal(); swCheck();
+}
+$('sw-mode').querySelectorAll('button').forEach((x) => x.addEventListener('click', () => { SW.mode = x.dataset.m; $('sw-mode').querySelectorAll('button').forEach((y) => y.classList.toggle('on', y === x)); swCheck(); }));
+$('sw-size').addEventListener('input', swCheck);
+$('sw-ind').addEventListener('change', swCheck);
+$('sw-go').addEventListener('click', async () => {
+  const req = swReq();
+  if (SW.needsLive && req.confirm !== 'LIVE') { $('sw-msg').textContent = 'Type LIVE (capitals) to allow real orders.'; return; }
+  if (!req.pin) { $('sw-msg').textContent = 'Enter the settings PIN.'; return; }
+  $('sw-go').disabled = true; $('sw-msg').textContent = 'Sending…';
+  const j = await post('/api/settings/apply', req);
+  if (j.ok) { $('sw-msg').textContent = j.dispatched ? 'Sent. The Bot settings workflow is running; Telegram will confirm in about a minute.' : (j.note || 'Done.');
+    setTimeout(() => { $('sw').close(); loadLive(); }, 2200); }
+  else { $('sw-msg').textContent = j.error || 'Refused.'; $('sw-go').disabled = false; }
+});
+setInterval(() => { if (!$('live').hidden || Date.now() - LIVE_AT > 120000) loadLive(); }, 30000);
+loadLive();
+
 // ---------------------------------------------------------------- data + navigation
 async function load() {
   try { const r = await fetch('/api/data', {cache: 'no-store'}); const j = await r.json();
@@ -1106,7 +1343,7 @@ TABS.addEventListener('keydown', (e) => {
   const all = [...TABS.querySelectorAll('.tab')], i = all.indexOf(document.activeElement); if (i < 0) return;
   const n = all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length]; e.preventDefault(); n.focus(); show(n.dataset.t);
 });
-show(location.hash && $(location.hash.slice(1)) && $(location.hash.slice(1)).tagName === 'SECTION' ? location.hash.slice(1) : 'overview');
+show(location.hash && $(location.hash.slice(1)) && $(location.hash.slice(1)).tagName === 'SECTION' ? location.hash.slice(1) : 'live');
 tabEdges(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { moveInd(); tabEdges(); tabIntoView(); });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if ($(h) && $(h).tagName === 'SECTION' && $(h).hidden) show(h); });
 let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { moveInd(); tabEdges(); tabIntoView(); ANIM = false; render(); }, 150); });
