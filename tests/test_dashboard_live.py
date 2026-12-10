@@ -6,6 +6,7 @@ settings check runs the Bot settings workflow's own script on a made-up "saved s
 Run:  python3 tests/test_dashboard_live.py        (exit code 0 = all passed)
 """
 import os as _os
+_os.environ.setdefault("HAND_CLOSE_STATE_DIR", __import__("tempfile").mkdtemp(prefix="hc_"))   # never the real book cache
 import sys as _sys
 _REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _REPO not in _sys.path:
@@ -137,7 +138,7 @@ check("no saved session: no reading, no login", ld2.account_pnl() == (None, None
 
 class FakeSmart:
     def position(self):
-        return {"data": [{"pnl": "1500.5", "netqty": "-65"}, {"realised": "-200", "unrealised": "0", "netqty": "0"}]}
+        return {"status": True, "data": [{"pnl": "1500.5", "netqty": "-65"}, {"realised": "-200", "unrealised": "0", "netqty": "0"}]}
 
 
 ao_session.read_session = lambda: {"jwt": "x"}
