@@ -205,7 +205,7 @@ def yahoo_daily(ysym, rng="1y", timeout=20):
                + urllib.parse.urlencode({"range": rng, "interval": "1d"}))
         try:
             try:
-                import requests   # same client as hm_hourly.py, which Yahoo answers from the VM
+                import requests   # same client as hm_daily.py, which Yahoo answers from the VM
                 rr = requests.get(url, headers=UA, timeout=timeout)
                 if rr.status_code == 429:
                     raise RuntimeError("Yahoo 429 (too many requests)")

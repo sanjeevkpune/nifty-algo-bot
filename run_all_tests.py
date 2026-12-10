@@ -64,7 +64,7 @@ SUITES = [
     ("Sunshine & Sunset: live order path", "sunshine_sunset/test_sns_live.py", 300),
     ("Hilega-Milega weekly alerts", "hilega_milega/test_hm_alerts.py", 300),
     ("Hilega-Milega paper trading", "hilega_milega/test_hm_paper.py", 300),
-    ("Hilega-Milega hourly scan", "hilega_milega/test_hm_hourly.py", 120),
+    ("Hilega-Milega daily scan", "hilega_milega/test_hm_daily.py", 120),
     ("ETF ki Dukan universe refresh", "etf_dukan/test_universe_refresh.py", 300),
     ("ETF ki Dukan after a VM restart (watchdog, lock)", "etf_dukan/test_restart.py", 120),
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),

@@ -343,7 +343,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <button class="tab" data-t="adaptive">Adaptive strangle</button>
       <button class="tab" data-t="hm">Hilega-Milega alerts</button>
       <button class="tab" data-t="hmp">Hilega-Milega paper</button>
-      <button class="tab" data-t="hmh">Hilega-Milega hourly</button>
+      <button class="tab" data-t="hmh">Hilega-Milega daily</button>
       <button class="tab" data-t="shop">RSI shopping list</button>
       <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
       <button class="tab" data-t="mha">MACD HA spread</button>
@@ -379,7 +379,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <p class="muted" id="ph-note">Each candle is one bar of the day's running P&amp;L: open, high, low and close over that 1, 5, 15 or 60 minutes (bars start at 9:15 like NSE charts). 1D = one candle per day; its close is that day's P&amp;L at 3:45 pm (before charges). With Both, the account is drawn as candles and Live bots as a dashed line. Scroll or pinch to zoom, drag to move, double-click or Fit to see the whole range. Nights, weekends and holidays are skipped, like a trading chart. Finished days are gzipped on the VM (about 10-25 KB a day).</p></div>
     <div class="panel"><h3>Bots today</h3><div class="tw"><table class="bots" id="ld-bots"></table></div>
       <p class="muted" id="ld-sw-note">"Now" is what each bot runs with today. "Next start" is what is saved for the next VM start. Change sends the same request as the GitHub "Bot settings" workflow: it is saved at once and applied after market hours (while bots are trading it waits for the next start), and Telegram gets the result. Going live, or more lots while live, asks you to type LIVE.</p></div>
-    <div class="panel"><h3>Hilega-Milega hourly buys <span class="muted" id="hmh-asof"></span></h3><div id="ld-hmh"></div></div>
+    <div class="panel"><h3>Hilega-Milega daily buys <span class="muted" id="hmh-asof"></span></h3><div id="ld-hmh"></div></div>
     <div class="panel"><h3>Recent settings changes</h3><div class="tw"><table id="ld-runs"></table></div></div>
     <dialog class="sw" id="sw"><form method="dialog" id="sw-form">
       <h3 id="sw-title">Change</h3>
@@ -470,8 +470,8 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="banner" id="bn-hmh"></div>
     <div class="grid" id="hmh-cards"></div>
     <details class="pb" id="pb-hmh" open></details>
-    <div class="panel"><h3>Today's buy opportunities, newest first</h3><p class="muted" id="hmh-note"></p><div class="tw"><table id="hmh-today"></table></div></div>
-    <div class="panel"><h3>Earlier alerts (last 300)</h3><div class="tw"><table id="hmh-history"></table></div></div>
+    <div class="panel"><h3>Latest scan: fresh daily buy signals, biggest 3-month gain first</h3><p class="muted" id="hmh-note"></p><div class="tw"><table id="hmh-today"></table></div></div>
+    <div class="panel"><h3>Earlier signals (last 400)</h3><div class="tw"><table id="hmh-history"></table></div></div>
   </section>
 
   <section id="shop" hidden>
@@ -652,7 +652,7 @@ const STRAT = {
   adaptive: {name: 'Adaptive strangle', c: '#06b6d4', icon: 'bolt'},
   hm: {name: 'Hilega-Milega weekly F&O alerts', c: '#10b981', icon: 'spread'},
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
-  hmh: {name: 'Hilega-Milega hourly F&O scan', c: '#22c55e', icon: 'bolt'},
+  hmh: {name: 'Hilega-Milega daily F&O scan', c: '#22c55e', icon: 'bolt'},
   shop: {name: 'RSI shopping list', c: '#db2777', icon: 'shop'},
   sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
   mha: {name: 'MACD Heikin-Ashi credit spread', c: '#e11d48', icon: 'spread'},
@@ -1127,12 +1127,12 @@ function render() {
     table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['sell_signal_week', 'Sell signal week'], ['exit_date_next_open', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
   }
   if (vis('hmh')) {
-    const h = d.hm_hourly || {}, today = h.signals || [], day = (h.updated || '').slice(0, 10), hist = (h.history || []).filter((r) => !String(r.time || '').startsWith(day));
+    const h = d.hm_daily || {}, today = h.signals || [], hist = (h.history || []).filter((r) => r.day !== h.day);
     banner('hmh', null, ['Alerts only', 'VM', 'Yahoo data']); playbook('hmh');
-    cards('hmh-cards', [['Buys today', today.length, 'n'], ['Last candle scanned', h.candle || null], ['Stocks scanned', h.scanned ?? null, 'n'], ['Updated', h.updated || null]]);
-    $('hmh-note').textContent = h.updated ? (h.note || '') : 'No scan yet. The scanner (hilega_milega/hm_hourly.py) runs 2 minutes after each hourly candle on trading days.';
-    const cols = [['time', 'Alert time'], ['candle', 'Candle'], ['symbol', 'Symbol'], ['price', 'Price', 'p'], ['h_rsi', '1h RSI', 'p'], ['h_green', '1h green', 'p'], ['h_red', '1h red', 'p'], ['d_rsi', '1D RSI', 'p'], ['d_green', '1D green', 'p'], ['d_red', '1D red', 'p'], ['roc63_pct', '3M %', 'p'], ['turnover_cr', 'Turnover ₹cr', 'p']];
-    table('hmh-today', today, cols, 'No buy opportunity yet today.');
+    cards('hmh-cards', [['Buy signals, latest scan', today.length, 'n'], ['Day scanned', h.day || null], ['Stocks scanned', h.scanned ?? null, 'n'], ['Updated', h.updated || null]]);
+    $('hmh-note').textContent = h.updated ? (h.note || '') : 'No scan yet. The scanner (hilega_milega/hm_daily.py) runs at 15:40 IST on trading days, after the close.';
+    const cols = [['day', 'Signal day'], ['symbol', 'Symbol'], ['price', 'Close', 'p'], ['d_rsi', 'RSI(9)', 'p'], ['d_green', 'Green EMA3', 'p'], ['d_red', 'Red WMA21', 'p'], ['roc63_pct', '3M %', 'p'], ['turnover_cr', 'Turnover ₹cr', 'p']];
+    table('hmh-today', today, cols, 'No fresh daily buy signal in the latest scan.');
     table('hmh-history', hist, cols, 'No earlier alerts.');
   }
   if (vis('shop')) { if (SHOP && Date.now() - SHOP_AT < 55000) shopRender(); else loadShop(); }
@@ -1296,7 +1296,7 @@ function liveDesk() {
   liveChart(pts);
   phShow();
   botsTable(L);
-  hmhPanel(L.hm_hourly);
+  hmhPanel(L.hm_daily);
   table('ld-runs', (L.runs || []).map((r) => ({...r, at: r.at ? new Date(r.at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}) : '', result: r.result || r.status})),
     [['at', 'Started (IST)'], ['result', 'Result'], ['url', 'Run', 'link']], L.switches_off ? 'Switches are off. ' + L.switches_off : 'No Bot settings runs found.');
 }
@@ -1551,7 +1551,7 @@ function botsTable(L) {
 }
 function hmhPanel(h) {
   const box = $('ld-hmh'); box.replaceChildren();
-  if (!h) { box.append(el('p', 'muted', 'The hourly Hilega-Milega F&O scan (hourly chart, confirmed on the daily chart) shows its buy signals here once it is running.')); $('hmh-asof').textContent = ''; return; }
+  if (!h) { box.append(el('p', 'muted', 'The daily Hilega-Milega F&O scan (15:40 IST, after the close) shows its buy signals here once it has run.')); $('hmh-asof').textContent = ''; return; }
   $('hmh-asof').textContent = h.updated ? '· ' + h.updated : '';
   const sig = h.signals || h.buys || [];
   if (!sig.length) { box.append(el('p', 'muted', 'No buy signal in the latest scan.')); return; }

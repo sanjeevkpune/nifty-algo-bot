@@ -47,7 +47,7 @@ The tables still list every row with its marker.
   Protection (user's choice, 9 Dec 2026): HTTPS, a separate **settings PIN** (5 wrong = locked 30 min + Telegram),
   and typing **LIVE** whenever a bot goes live or a live bot's size goes up. Posts must come from the page itself
   (custom header + same origin), on top of the password and `DASH_ALLOW_IPS`.
-- **Hilega-Milega hourly buys.** Shows `hilega_milega/state/hm_hourly.json` once the hourly scanner writes it.
+- **Hilega-Milega daily buys.** Shows `hilega_milega/state/hm_daily.json` once the daily scanner (15:40) writes it.
 
 ### Turning the switches on (once)
 

@@ -210,12 +210,12 @@ def playbook():
         return {}
 
 
-def hm_hourly_scan():
-    """Hourly Hilega-Milega scan (hilega_milega/hm_hourly.py on the VM writes this file); read fresh on every request."""
+def hm_daily_scan():
+    """Daily Hilega-Milega scan (hilega_milega/hm_daily.py on the VM writes this file); read fresh on every request."""
     try:
-        with open(os.path.join(REPO, "hilega_milega", "state", "hm_hourly.json"), encoding="utf-8") as f:
+        with open(os.path.join(REPO, "hilega_milega", "state", "hm_daily.json"), encoding="utf-8") as f:
             d = json.load(f)
-        return {k: d.get(k) for k in ("updated", "candle", "scanned", "note", "signals", "history")}
+        return {k: d.get(k) for k in ("updated", "day", "scanned", "note", "signals", "history")}
     except (OSError, ValueError):
         return {}
 
@@ -1049,7 +1049,7 @@ def get_data():
             _cache["shop"] = raw.get("shop_trades", [])
             _cache["data"] = build(raw, errors)
             _cache["at"] = time.time()
-        return {**_cache["data"], "hm_hourly": hm_hourly_scan()}
+        return {**_cache["data"], "hm_daily": hm_daily_scan()}
 
 
 # ---------------------------------------------------------------- live desk: today's line, live bots, switches
@@ -1142,10 +1142,10 @@ def pnl_history(query):
     return live_desk.history(start, end, tf, today)
 
 
-def hm_hourly():
-    """Hourly Hilega-Milega scan results, if that scanner has written its file (hilega_milega/state/hm_hourly.json)."""
+def hm_daily():
+    """Daily Hilega-Milega scan results, if that scanner has written its file (hilega_milega/state/hm_daily.json)."""
     try:
-        with open(os.path.join(REPO, "hilega_milega", "state", "hm_hourly.json")) as f:
+        with open(os.path.join(REPO, "hilega_milega", "state", "hm_daily.json")) as f:
             return json.load(f)
     except Exception:
         return None
@@ -1182,7 +1182,7 @@ def live_data():
     pts = demo_points() if DEMO else live_desk.read_day(today)
     return {"day": today.isoformat(), "points": pts, "bots": bots,
             "saved_known": st["saved_known"], "switches_off": switches_off_reason(),
-            "runs": [] if DEMO else settings_runs(), "hm_hourly": hm_hourly(),
+            "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(),
             "headline": data.get("headline"), "sample_secs": SAMPLE_SECS}
 
 

@@ -335,7 +335,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
 | 14:45 (sells 15:00, buys 15:10) + watchdog every 5 min 14:50-15:15 | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
 | 10:15, 11:15 ... 15:15 | Hourly P&L of every option strategy with a trade today, paper and live, in one Telegram message | `hourly_pnl.py` | AngelOne prices | n/a | `hourly_pnl.log` |
-| 10:17, 11:17 ... 15:17 and 15:32 | Hilega-Milega hourly F&O buy scan (1h fresh cross + daily confirm; Telegram + dashboard tab, no orders) | `hilega_milega/hm_hourly.py` | Yahoo prices | Alerts only | `hilega_milega/logs/hourly.log` |
+| 15:40 (back-up 16:10) | Hilega-Milega daily F&O buy scan (fresh daily RSI cross; Telegram top 5 + dashboard tab, no orders; replaced the hourly scan 10 Dec 2026) | `hilega_milega/hm_daily.py` | Yahoo prices | Alerts only | `hilega_milega/logs/daily_scan.log` |
 | 15:48 | Day-end check: every LIVE trade in the bots' own tabs is also in `Live P&L`; lost rows added + one Telegram note | `live_ledger_check.py` | none | n/a | `live_ledger_check.log` |
 | 15:50 | Live and paper P&L of every bot to the V2 tab "P&L by mode" | `pnl_tracker.py` | none | n/a | `pnl_tracker.log` |
 | 09:00 | NSE holidays + key event days to the V2 sheet tab "Market Calendar" | `market_calendar_sync.py` | none | n/a | `market_calendar.log` |
