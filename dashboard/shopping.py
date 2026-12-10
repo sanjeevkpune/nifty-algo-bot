@@ -196,6 +196,9 @@ def read_sheet(client_factory, sheet_id, sa_file=""):
 
 
 # ---------------------------------------------------------------- candles (Yahoo, daily)
+YAHOO_ERR = {"last": ""}     # why the last Yahoo call failed (shown on the tab)
+
+
 def yahoo_daily(ysym, rng="1y", timeout=20):
     """{'t': [date], 'o','h','l','c','v': [...]} oldest first, or None. Today's candle is the day so far."""
     last = None
@@ -216,6 +219,7 @@ def yahoo_daily(ysym, rng="1y", timeout=20):
                     j = json.loads(r.read())
             res = ((j.get("chart") or {}).get("result") or [None])[0]
             if not res or not res.get("timestamp"):
+                YAHOO_ERR["last"] = "Yahoo sent no candles"
                 return None
             q = res["indicators"]["quote"][0]
             out = {k: [] for k in "tohlcv"}
@@ -231,10 +235,14 @@ def yahoo_daily(ysym, rng="1y", timeout=20):
                 out["t"].append(d)
                 for k, v in zip("ohlcv", vals):
                     out[k].append(float(v) if v is not None else (c if k != "v" else 0.0))
-            return out if len(out["t"]) >= 30 else None
+            if len(out["t"]) < 30:
+                YAHOO_ERR["last"] = "Yahoo sent too few candles"
+                return None
+            return out
         except Exception as e:
             last = e
             time.sleep(1 + attempt)
+    YAHOO_ERR["last"] = "Yahoo: " + (str(last)[:90] or type(last).__name__)
     print(f"shopping: Yahoo {ysym}: {last}", flush=True)
     return None
 
@@ -971,6 +979,12 @@ class ShopDesk:
         self.digest_at = g("SHOP_DIGEST_AT", "09:00")          # morning view of the bottom 15 ("" = off)
         self.send = self._telegram
         self.news_on = g("SHOP_NEWS", "1") != "0"
+        # No shared session inside the active window (the 08:10 login failed, or it was logged out early):
+        # from SHOP_AO_LOGIN_FROM the tab logs in once and saves the session for everyone, exactly as the bots do
+        # after 09:14 (ao_session.connect). Never after SHOP_ACTIVE_UNTIL, so the 16:25 logout always has the last word.
+        self.ao_login = g("SHOP_AO_LOGIN", "1") != "0"
+        self.ao_login_from = g("SHOP_AO_LOGIN_FROM", "09:15")
+        self.ao_login_tried = 0.0
         self.client_factory, self.v2_sheet, self.sa_file, self.demo = client_factory, v2_sheet, sa_file, demo
         self.lock = threading.Lock()
         self.viewed = 0.0
@@ -979,7 +993,7 @@ class ShopDesk:
                    "analysis": {}, "news": {}, "news_src": "", "news_at": "", "candles_at": "",
                    "ltp": {}, "ltp_at": "", "margin": {}, "margin_at": "", "ao_note": "", "nifty": None,
                    "oi": {}, "oi_at": "", "fut_oi_days": {}, "alerted": {},
-                   "candles_src": "", "candles_note": "", "digest_day": ""}
+                   "candles_src": "", "candles_note": "", "digest_day": "", "candle_fail": {}, "candles_tried": ""}
         self.trade_tokens = set()
         self.scrip = None
         self._load_saved()
@@ -992,7 +1006,8 @@ class ShopDesk:
             with open(ANALYSIS_FILE) as f:
                 saved = json.load(f)
             for k in ("list", "master", "list_src", "list_at", "analysis", "news", "news_src", "news_at",
-                      "candles_at", "ltp", "ltp_at", "margin", "margin_at", "oi", "oi_at", "fut_oi_days", "alerted", "candles_src", "digest_day"):
+                      "candles_at", "ltp", "ltp_at", "margin", "margin_at", "oi", "oi_at", "fut_oi_days", "alerted", "candles_src", "digest_day",
+                      "candle_fail", "candles_tried", "candles_note"):
                 if k in saved:
                     self.st[k] = saved[k]
         except Exception:
@@ -1047,11 +1062,12 @@ class ShopDesk:
         """Daily candles: AngelOne's historical API while the shared session is saved (08:10-16:25), else Yahoo.
         One call per stock (+1 for NIFTY), counted in the shared meter as getCandleData."""
         self.at["candles"] = time.time()
-        smart, aos, why = self._ao()
+        smart, aos, why = self._ao(login=True)
         eq = (self.scrip or {}).get("eq") or {}
-        src, fails = set(), []
+        src, fails, errs = set(), [], {}
 
         def fetch(sym, token, exch="NSE"):
+            ao_err = why or ("no AngelOne token for " + sym)
             if smart and token:
                 try:
                     aos.quote_meter("getCandleData", add=1)
@@ -1060,11 +1076,15 @@ class ShopDesk:
                     if c:
                         src.add("AngelOne")
                         return c
+                    ao_err = "AngelOne sent no candles"
                 except Exception as e:
+                    ao_err = "AngelOne: " + str(e)[:90]
                     print(f"shopping: AngelOne candles {sym}: {e}", flush=True)
             c = yahoo_daily("^NSEI" if sym == "NIFTY" else sym + ".NS")
             if c:
                 src.add("Yahoo")
+            else:
+                errs[sym] = f"{ao_err}; {YAHOO_ERR['last'] or 'Yahoo did not answer'}"
             return c
 
         nifty = fetch("NIFTY", NIFTY_TOKEN)
@@ -1080,14 +1100,25 @@ class ShopDesk:
                 res[s["symbol"]] = analyse(c, nifty)
             except Exception as e:
                 fails.append(s["symbol"])
+                errs[s["symbol"]] = f"chart check failed: {str(e)[:90]}"
                 print(f"shopping: analyse {s['symbol']}: {e}", flush=True)
+        now = now_ist()
         with self.lock:
             if res:
                 self.st["analysis"].update(res)
-                self.st["candles_at"] = now_ist().strftime("%Y-%m-%d %H:%M")
-            self.st["candles_src"] = " + ".join(sorted(src))
-            self.st["candles_note"] = (f"no candles for {', '.join(fails)}" + ("" if smart else f" ({why}; Yahoo did not answer)")
-                                       if fails else "")
+                self.st["candles_at"] = now.strftime("%Y-%m-%d %H:%M")
+            self.st["candles_tried"] = now.strftime("%Y-%m-%d %H:%M")
+            self.st["candle_fail"] = {k: errs.get(k, "no candles") for k in fails}
+            if res:
+                self.st["candles_src"] = " + ".join(sorted(src))
+            if fails:
+                first = errs.get(fails[0], "no candles")
+                self.st["candles_note"] = (f"no chart data for {len(fails)} of {len(fails) + len(res)} stocks "
+                                           f"({first}); trying again in a few minutes")
+            else:
+                self.st["candles_note"] = ""
+        if fails and in_window(self.active_from, self.active_until):
+            self.at["candles"] = time.time() - 900 + 180    # active window: try again in 3 minutes, not 15
 
     def refresh_news(self):
         res, src = {}, set()
@@ -1192,8 +1223,9 @@ class ShopDesk:
             if res:
                 self.st["oi_at"] = now_ist().strftime("%Y-%m-%d %H:%M")
 
-    def _ao(self):
-        """SmartConnect on the saved shared session, or (None, why)."""
+    def _ao(self, login=False):
+        """SmartConnect on the saved shared session, or (None, why). login=True: with no saved session inside
+        SHOP_AO_LOGIN_FROM..SHOP_ACTIVE_UNTIL on a weekday, log in once (at most every 10 min) and save it for all."""
         if REPO not in sys.path:
             sys.path.insert(0, REPO)
         try:
@@ -1201,8 +1233,20 @@ class ShopDesk:
         except Exception as e:
             return None, None, f"AngelOne not available here ({e})"
         sess = ao_session.read_session()
+        if not sess and login and self.ao_login and now_ist().weekday() < 5 \
+                and in_window(self.ao_login_from, self.active_until) and time.time() - self.ao_login_tried > 600:
+            self.ao_login_tried = time.time()
+            try:
+                ao_session._get_or_login("dashboard shopping list", 15, lambda m: print("shopping: " + m, flush=True))
+                print("shopping: no shared AngelOne session, logged in and saved it", flush=True)
+            except Exception as e:
+                print(f"shopping: AngelOne login failed: {e}", flush=True)
+                return None, ao_session, f"no AngelOne session saved and the login failed ({str(e)[:80]})"
+            sess = ao_session.read_session()
         if not sess:
-            return None, ao_session, "no AngelOne session saved (8:10 am login); premiums at the next market day"
+            when = (f"the 8:10 am login; the tab logs in itself from {self.ao_login_from} if it is still missing"
+                    if self.ao_login else "the 8:10 am login")
+            return None, ao_session, f"no AngelOne session saved (AngelOne is used between 8:10 am and 4:25 pm: {when})"
         hour, _ = ao_session.quote_meter("getMarketData")
         if hour >= self.ao_max_pct / 100 * getattr(ao_session, "QUOTE_HOUR_LIMIT", 5000):
             return None, ao_session, f"AngelOne price calls busy ({hour} in the last hour): bots go first"
@@ -1439,7 +1483,8 @@ class ShopDesk:
         fno = sorted((self.scrip or {}).get("opt", {}).keys())
         return {"top": (st.get("list") or {}).get("top", []), "bottom": bottom, "list_at": st["list_at"],
                 "list_src": st["list_src"], "list_error": st["list_error"], "candles_at": st["candles_at"], "candles_src": st.get("candles_src", ""),
-                "candles_note": st.get("candles_note", ""),
+                "candles_note": st.get("candles_note", ""), "candle_fail": st.get("candle_fail") or {},
+                "candles_tried": st.get("candles_tried", ""),
                 "news_src": st["news_src"], "news_at": st["news_at"], "ltp_at": st["ltp_at"],
                 "margin_at": st["margin_at"], "oi_at": st.get("oi_at", ""), "alerted": st.get("alerted", {}),
                 "alerts": {"on": self.alerts_on and bool(self.tg[0] or os.environ.get("TELEGRAM_BOT_TOKEN")),

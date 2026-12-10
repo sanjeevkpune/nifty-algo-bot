@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(_REPO, "dashboard"))
 import shopping as sp  # noqa: E402
@@ -509,7 +510,7 @@ d10.scrip = {**SCRIP, "eq": {"ADANIGREEN": "3563", "TATASTEEL": "NOPE"}}
 d10.st["list"] = {"top": [], "bottom": [{"name": "Adani Green Energy"}, {"name": "Tata Steel"}]}
 d10.st["master"] = {"Adani Green Energy": {"symbol": "ADANIGREEN"}, "Tata Steel": {"symbol": "TATASTEEL"}}
 sys.modules["ao_session"] = Meter(100)
-d10._ao = lambda: (cs, Meter(100), "")
+d10._ao = lambda login=False: (cs, Meter(100), "")
 _yd = sp.yahoo_daily
 sp.yahoo_daily = lambda sym, *a, **k: candles(down) if sym == "TATASTEEL.NS" else None
 _sl = sp.time.sleep
@@ -523,7 +524,56 @@ d10.st["analysis"].clear()
 d10.scrip["eq"]["ADANIGREEN"] = "NOPE"
 d10.refresh_candles()
 check("refresh_candles: nothing from either -> a note on the page, not a silent 'checking'",
-      "no candles for ADANIGREEN, TATASTEEL" in d10.st["candles_note"], d10.st["candles_note"])
+      "no chart data for 2 of 2 stocks" in d10.st["candles_note"], d10.st["candles_note"])
+check("refresh_candles: each stock gets its reason (AngelOne + Yahoo) and the last try time",
+      set(d10.st["candle_fail"]) == {"ADANIGREEN", "TATASTEEL"} and "AngelOne sent no candles" in d10.st["candle_fail"]["ADANIGREEN"]
+      and "Yahoo" in d10.st["candle_fail"]["ADANIGREEN"] and d10.st["candles_tried"], d10.st["candle_fail"])
+snap = d10.snapshot([])
+check("snapshot carries candle_fail + candles_tried for the cards", snap["candle_fail"] and snap["candles_tried"])
+_iw = sp.in_window
+sp.in_window = lambda a, b, t=None: True
+d10.refresh_candles()
+check("refresh_candles: failure in the active window -> due again after 3 minutes",
+      abs((d10.at["candles"] + 900) - (time.time() + 180)) < 5)
+
+# 11b. no shared session in the window: the tab logs in once (like the bots after 09:14), never outside it
+class NoSess(Meter):
+    def __init__(self):
+        super().__init__(100)
+        self.saved, self.logins = None, 0
+
+    def read_session(self):
+        return self.saved
+
+    def _get_or_login(self, who, t, log):
+        self.logins += 1
+        self.saved = {"jwt": "new"}
+        return object(), True
+
+
+ns = NoSess()
+sys.modules["ao_session"] = ns
+d11 = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+_now = sp.now_ist
+sp.now_ist = lambda: dt.datetime(2026, 12, 10, 10, 0, tzinfo=sp.IST)
+smart, _, why = d11._ao()
+check("no session, plain call (prices): no login", smart is None and ns.logins == 0 and "no AngelOne session" in why, why)
+smart, _, why = d11._ao(login=True)
+check("no session in the window, chart check: logs in once and uses it", smart is not None and ns.logins == 1, why)
+ns.saved = None
+smart, _, why = d11._ao(login=True)
+check("login not retried within 10 minutes", smart is None and ns.logins == 1, why)
+sp.in_window = lambda a, b, t=None: a <= sp.now_ist().strftime("%H:%M") < b    # clock-driven for the next checks
+d11.ao_login_tried = 0
+sp.now_ist = lambda: dt.datetime(2026, 12, 10, 16, 26, tzinfo=sp.IST)
+smart, _, why = d11._ao(login=True)
+check("after 16:24 (logout time): never logs in", smart is None and ns.logins == 1, why)
+d12 = sp.ShopDesk({"SHOP_AO_LOGIN": "0"}, lambda: FakeGC(), "V2ID")
+sp.now_ist = lambda: dt.datetime(2026, 12, 10, 10, 0, tzinfo=sp.IST)
+smart, _, why = d12._ao(login=True)
+check("SHOP_AO_LOGIN=0: never logs in", smart is None and ns.logins == 1, why)
+sp.now_ist, sp.in_window = _now, _iw
+sys.modules["ao_session"] = Meter(100)
 sp.yahoo_daily, sp.time.sleep = _yd, _sl
 del sys.modules["ao_session"]
 
