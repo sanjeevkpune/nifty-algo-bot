@@ -461,6 +461,20 @@ def s45_live_holdings():
     return out
 
 
+def history_gap(hist, today, max_gap_days=None):
+    """None when the 15-min history up to yesterday is whole, else what is wrong. A gap of more than
+    MHA_MAX_GAP_DAYS calendar days (default 6: a weekend plus the longest NSE holiday run) between two candles,
+    or between the last candle and today, means AngelOne left a piece out."""
+    max_gap = dt.timedelta(days=max_gap_days or int(env("MHA_MAX_GAP_DAYS", "6")))
+    if not hist:
+        return "no candles"
+    days = sorted({x["t"].date() for x in hist})
+    for a, b in zip(days, days[1:] + [today]):
+        if b - a > max_gap:
+            return f"nothing between {a} and {b}"
+    return None
+
+
 def load_candles(broker, today, now):
     """15-min NIFTY candles: history up to yesterday (cached once a day) + today's so far."""
     os.makedirs(CACHE_DIR, exist_ok=True)
@@ -480,8 +494,17 @@ def load_candles(broker, today, now):
         # in two pieces: AngelOne caps how many 15-min candles one call returns
         mid = start + (end - start) / 2
         for a, b in ((start, mid), (mid + dt.timedelta(minutes=15), end)):
-            hist += broker.candles(SPOT_EXCH, SPOT_TOKEN, "FIFTEEN_MINUTE", a, b)
+            part = []
+            for _ in range(3):                       # a refused call returns nothing: try again before giving up
+                part = broker.candles(SPOT_EXCH, SPOT_TOKEN, "FIFTEEN_MINUTE", a, b)
+                if part:
+                    break
+                time.sleep(2)
+            hist += part
         hist = sorted({x["t"]: x for x in hist}.values(), key=lambda x: x["t"])
+        problem = history_gap(hist, today)
+        if problem:     # 7 Dec 2026: the 2nd piece came back empty, history ended 7 Oct and the MACD was wrong
+            raise RuntimeError(f"15-min candle history incomplete ({problem}); not cached, no signal this run")
         if hist:
             with open(path + ".tmp", "w") as f:
                 json.dump({"date": today.isoformat(), "rows": [{**x, "t": x["t"].isoformat()} for x in hist]}, f)
@@ -836,9 +859,12 @@ class Bot:
                  f"Net P&L {inr(net)} (gross {inr(gross)}, charges {inr(ch)})", loud=not PAPER)
         self.write(TRADES_TAB, TRADE_HEAD, trade_row(pos))
         if not PAPER:
-            import live_ledger   # LIVE spreads also go to the 'Live P&L' tab (paper never does)
-            live_ledger.record("MACD HA credit spread", f"NIFTY {pos['side']} spread {s['symbol']} / {h['symbol']}",
-                               pos["qty"], gross, ch, reason, ref=f"macd_ha-{pos.get('opened_at', '')}-{s['symbol']}")
+            try:
+                import live_ledger   # LIVE spreads also go to the 'Live P&L' tab (paper never does)
+                live_ledger.record("MACD HA credit spread", f"NIFTY {pos['side']} spread {s['symbol']} / {h['symbol']}",
+                                   pos["qty"], gross, ch, reason, ref=f"macd_ha-{pos.get('opened_at', '')}-{s['symbol']}")
+            except Exception as e:
+                log(f"live ledger: {e}")
         return True
 
     def mark(self):
@@ -856,7 +882,16 @@ class Bot:
     # ---- one run
     def run(self):
         now, today = self.now, self.today
-        candles = self.candles_loader()
+        try:
+            candles = self.candles_loader()
+        except RuntimeError as e:      # incomplete candle history: no signal, so no new entry and no reversal
+            log(str(e))
+            key = f"candles {today}"
+            if not self.st["notes"].get(key):
+                self.st["notes"][key] = True
+                self.say(f"⚠️ {TAG}: {e}. An open spread is held as it is; the bot tries again on its next run.",
+                         loud=True)
+            candles = []
         self.sig = compute_signal(candles, now)
         last = self.sig["last"]
         self.st["signal"] = {"text": signal_text(self.sig), "bull": self.sig["bull"], "bear": self.sig["bear"],
