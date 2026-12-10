@@ -6,6 +6,8 @@ name: Deploy to VM (manual)
 # Run this by hand only when something the VM cannot pull by itself has changed:
 #   * a GitHub Secret or Variable (Angel/Dhan logins, Telegram, EKD_PAPER_MODE, EKD_START_DATE, ...)
 #   * startup.sh itself (the VM boots with the copy saved in its metadata)
+#   * the read-only deploy key REPO_DEPLOY_KEY (lets the VM pull code once the repo is private;
+#     see "Private repo" in README.md). Empty secret = the VM pulls over plain HTTPS (public repo only).
 # Plain code changes merged to main need nothing: every boot runs `git reset --hard origin/main`.
 #
 # What it does: copies startup.sh and the secrets into the VM metadata. If the VM is running and you
@@ -52,17 +54,28 @@ jobs:
       - name: Update startup-script and secrets in the VM metadata
         env:
           GCP_SA_RAW: ${{ secrets.GCP_SA_KEY }}
+          REPO_DEPLOY_KEY: ${{ secrets.REPO_DEPLOY_KEY }}
         run: |
           if ! gcloud compute instances describe "$VM_NAME" --zone="$ZONE" --project="$PROJECT_ID" >/dev/null 2>&1; then
             echo "::error::VM $VM_NAME not found in $ZONE. Create it in the GCP console (attach it to the instance schedule), then run this again."
             exit 1
           fi
           GCP_SA_B64=$(echo -n "$GCP_SA_RAW" | base64 -w 0)
+          REPO_KEY_B64=""
+          if [ -n "$REPO_DEPLOY_KEY" ]; then
+            if ! printf '%s' "$REPO_DEPLOY_KEY" | grep -q "PRIVATE KEY"; then
+              echo "::error::REPO_DEPLOY_KEY does not look like a private key (paste the whole file, BEGIN to END lines)."; exit 1
+            fi
+            REPO_KEY_B64=$(printf '%s\n' "$REPO_DEPLOY_KEY" | base64 -w 0)
+            echo "Read-only deploy key found: the VM will pull the code over SSH."
+          else
+            echo "::warning::No REPO_DEPLOY_KEY secret: the VM pulls over plain HTTPS, which stops working once the repo is private."
+          fi
           gcloud compute instances add-metadata "$VM_NAME" \
               --zone="$ZONE" \
               --project="$PROJECT_ID" \
               --metadata-from-file=startup-script=startup.sh \
-              --metadata=api-key="${{ secrets.API_KEY }}",client-code="${{ secrets.CLIENT_CODE }}",pin="${{ secrets.PIN }}",totp-secret="${{ secrets.TOTP_SECRET }}",telegram-token="${{ secrets.TELEGRAM_BOT_TOKEN }}",telegram-chat="${{ secrets.TELEGRAM_CHAT_ID }}",gsheet-v2="${{ secrets.GSHEET_ID_V2 }}",gcp-sa-b64="${GCP_SA_B64}",ekd-paper-mode="${{ vars.EKD_PAPER_MODE }}",ekd-start-date="${{ vars.EKD_START_DATE }}",ekd-capital="${{ vars.EKD_CAPITAL }}",ekd-gsheet-id="${{ vars.EKD_GSHEET_ID }}",ekd-api-key="${{ secrets.EKD_API_KEY }}",lemonn-ao-api-key="${{ secrets.LEMONN_AO_API_KEY }}",dash-gh-token="${{ secrets.DASH_GH_TOKEN }}"
+              --metadata=api-key="${{ secrets.API_KEY }}",client-code="${{ secrets.CLIENT_CODE }}",pin="${{ secrets.PIN }}",totp-secret="${{ secrets.TOTP_SECRET }}",telegram-token="${{ secrets.TELEGRAM_BOT_TOKEN }}",telegram-chat="${{ secrets.TELEGRAM_CHAT_ID }}",gsheet-v2="${{ secrets.GSHEET_ID_V2 }}",gcp-sa-b64="${GCP_SA_B64}",ekd-paper-mode="${{ vars.EKD_PAPER_MODE }}",ekd-start-date="${{ vars.EKD_START_DATE }}",ekd-capital="${{ vars.EKD_CAPITAL }}",ekd-gsheet-id="${{ vars.EKD_GSHEET_ID }}",ekd-api-key="${{ secrets.EKD_API_KEY }}",lemonn-ao-api-key="${{ secrets.LEMONN_AO_API_KEY }}",dash-gh-token="${{ secrets.DASH_GH_TOKEN }}",repo-deploy-key-b64="${REPO_KEY_B64}"
           echo "Metadata updated. The next boot (from the instance schedule) uses it."
 
       - name: Re-run the startup script on the running VM

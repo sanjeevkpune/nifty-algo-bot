@@ -487,11 +487,33 @@ all assume `~/trading-bot/<script>.py`. Moving a script means changing `startup.
 
 Merging during market hours is safe: the running VM only pulls on boot or a manual re-run.
 
+### Private repo (read-only deploy key)
+
+The VM can pull a private repo with a read-only **deploy key**:
+
+1. On any computer: `ssh-keygen -t ed25519 -N "" -C nifty-vm-readonly -f nifty_vm_key` (makes `nifty_vm_key` and
+   `nifty_vm_key.pub`).
+2. Repo **Settings → Deploy keys → Add deploy key**: paste `nifty_vm_key.pub`, leave **Allow write access** unticked.
+3. Repo **Settings → Secrets and variables → Actions → New repository secret** `REPO_DEPLOY_KEY`: paste the whole
+   `nifty_vm_key` file (from `-----BEGIN` to `-----END ... KEY-----`). Then delete both key files from your computer.
+4. After 15:45 IST run **Deploy to VM** → `update metadata only` (or `update + re-run now` if the VM is on).
+5. Next boot, `startup.sh` saves the key as `/etc/trade-config/repo_deploy_key` (600, bot user), GitHub's host keys
+   as `/etc/trade-config/github_known_hosts`, and switches `~/trading-bot` to `git@github.com:...` with the key as
+   `core.sshCommand`, so the workflows' `sudo git fetch origin main` and the Hilega-Milega paper bot (which now reads
+   its alert state with `git fetch origin hilega-milega-state`) use it too. The boot log (`sudo journalctl -u
+   google-startup-scripts`) shows `git fetch origin` with no "Warning: Git fetch failed".
+6. Then make the repo private (Settings → General → Danger Zone → Change visibility).
+
+If the key is missing or wrong, the VM tries plain HTTPS (works only while the repo is public); if that fails too it
+keeps running the code already on its disk and the boot log says why. Actions minutes: private repos get 2,000 free
+minutes a month.
+
 ## Secrets and variables (GitHub → Settings → Secrets and variables → Actions)
 
 Secrets: `GCP_SA_KEY`, `API_KEY`, `CLIENT_CODE`, `PIN`, `TOTP_SECRET`, `DHAN_CLIENT_ID`, `DHAN_PIN`,
 `DHAN_TOTP_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GSHEET_ID_V2`, `EKD_API_KEY` (optional),
-`LEMONN_AO_API_KEY` (optional: separate SmartAPI app key for the Lemonn AngelOne bots).
+`LEMONN_AO_API_KEY` (optional: separate SmartAPI app key for the Lemonn AngelOne bots), `REPO_DEPLOY_KEY`
+(optional: read-only deploy key so the VM can pull a private repo, see "Private repo" above).
 
 Variables (ETF bot): `EKD_PAPER_MODE`, `EKD_START_DATE`, `EKD_CAPITAL`, `EKD_GSHEET_ID`.
 
