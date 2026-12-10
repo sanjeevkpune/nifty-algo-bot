@@ -107,7 +107,12 @@ For each **bottom 15** stock:
   below 35, bullish RSI divergence, bullish candle (engulfing, morning star, piercing, hammer, harami), buying volume
   (1.5x the 20-day average on a green day; heavy volume on a red day costs a point), near support (60-day swing low,
   52-week low, 200 DMA), daily turn (close above yesterday's high / rising 5-day EMA), weekly trend.
-  6+ = strong reversal signs, 3-5 = early signs, 0-2 = still falling.
+  Plus **open interest** from AngelOne in market hours (2 points, refreshed every 15 min): futures short covering or
+  long build-up (+1; short build-up is a warning, -1), and put writers defending (+1: the strike with the most put OI
+  is within 5% below the price and the option-chain PCR is 0.8 or more). The card also shows the futures OI change,
+  PCR and the put / call OI walls. With OI the score is out of 12 (7+ strong, 4-6 early, 0-3 still falling); before
+  9:15 or with no session it is out of 10 (6+ / 3-5 / 0-2). The put strike also moves down to the biggest put-OI
+  strike when that is within 2 expected moves.
 - **News and why it is falling**: Google News RSS (India, English, last 14 days; Yahoo Finance search as backup), both
   reachable from the VM with no key. Headlines are tagged (results, regulator / legal, broker downgrade, stake sale,
   management, sector / macro, positive) and combined with group-wide selling (2+ of the same group in the list), the
@@ -122,18 +127,24 @@ For each **bottom 15** stock:
   books the P&L; "Cancel trade" marks a mistaken entry CANCELLED. Same settings PIN and lock-out as the bot switches.
   Open P&L at AngelOne's last price. These trades are not part of the bots' Live P&L or the header totals.
 
-Limits it respects (everything is lazy: nothing runs unless the tab was opened in the last 30 minutes):
-- Google Sheets: 2 reads per sync of your sheet (every 2 min); the Shopping Trades tab rides in the dashboard's
-  existing V2 batch read; a record or close is 1-3 writes.
-- AngelOne: only the session the 9:10 login saved (never logs in), market hours only, one batched LTP call every
-  5 minutes and one margin call per idea per hour, all counted in the shared `state/ao_quota.json` meter, and skipped
-  whenever the account has used 60% of its hourly limit (`SHOP_AO_MAX_PCT`), so the bots always come first.
+Limits it respects. In market hours (9:15-15:40) it keeps refreshing whether or not the tab is open, so the page is
+always current when you look (`SHOP_MARKET_ALWAYS=0` = only while the tab is open). Outside market hours it refreshes
+only while the tab was opened in the last 30 minutes.
+- Google Sheets: 2 reads per sync of your sheet (every 2 min, about 60 an hour against the shared account's 3,600);
+  the Shopping Trades tab rides in the dashboard's existing V2 batch read; a record or close is 1-3 writes.
+- AngelOne, market hours only, through the session the 9:10 login saved (it never logs in): one batched LTP call every
+  5 minutes, OI every 15 minutes (futures + about 30 strikes per stock in batches of 50, plus 4 OI build-up calls and
+  1 put-call-ratio call), one margin call per idea per hour. About 100-150 price calls an hour, 2-3% of the account's
+  5,000, all counted in the shared `state/ao_quota.json` meter. If the whole account has already used 85% of its
+  hourly limit (`SHOP_AO_MAX_PCT`), the tab waits and retries a minute later (the bots slow themselves from 80%),
+  showing the last prices with their time meanwhile.
 - Yahoo candles every 15 min in market hours (3 h otherwise); news every 30 min. The scrip master (40 MB) is fetched
-  once a day in a child process and slimmed to `state/shop_scrip.json`. The last results are kept in
-  `state/shop_analysis.json`, so an evening view still shows the day's premiums.
+  once a day in a child process and slimmed to `state/shop_scrip.json` (options, futures, lot sizes). The last
+  results are kept in `state/shop_analysis.json`, so an evening view still shows the day's premiums and OI.
 
 Settings (`dashboard.env`, optional): `SHOP_GSHEET_ID`, `SHOP_SYNC_SECS=120`, `SHOP_PRICE_SECS=300`,
-`SHOP_MARGIN_SECS=3600`, `SHOP_NEWS_SECS=1800`, `SHOP_IDLE_MINS=30`, `SHOP_MIN_DTE=12`, `SHOP_AO_MAX_PCT=60`, `SHOP_NEWS=0`.
+`SHOP_MARGIN_SECS=3600`, `SHOP_OI_SECS=900`, `SHOP_NEWS_SECS=1800`, `SHOP_IDLE_MINS=30`, `SHOP_MIN_DTE=12`,
+`SHOP_AO_MAX_PCT=85`, `SHOP_MARKET_ALWAYS=1`, `SHOP_NEWS=0`.
 Test: `python3 tests/test_dashboard_shopping.py` (offline).
 
 ## How it gets there
