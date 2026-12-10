@@ -11,6 +11,7 @@ open legs, so it can never disturb a bot:
   MACD Heikin-Ashi v2          state/macd_v2_<yyyymmdd>.json (positional; written by that bot)
   SAHI BTST option buying      state/sahi_btst_<yyyymmdd>.json (positional; written by that bot)
   45-21 DTE NIFTY strangle     state/s45_<yyyymmdd>.json (positional; written by that bot)
+  ORB Retest credit spread     state/orb_retest_<yyyymmdd>.json (intraday; written by that bot)
 
 Per strategy: realised today + open (mark-to-market at the last price) = total, before charges.
 Nothing is sent when no strategy has a trade today (quiet hours stay quiet).
@@ -145,11 +146,29 @@ def s45_book(day):
     return b
 
 
+def orb_book(day):
+    """ORB Retest credit spread (state/orb_retest_<yyyymmdd>.json, written by orb_retest/orb_retest_bot.py).
+    Intraday: the short and the hedge leg of today's spread, open P&L from the file (net of charges)."""
+    st = read_json(os.path.join(HERE, "state", f"orb_retest_{day:%Y%m%d}.json"))
+    if not st:
+        return None
+    legs = [{"exch": "NFO", "token": str(l.get("token", "")), "symbol": l.get("symbol"), "side": l.get("side"),
+             "qty": int(l.get("qty") or 0), "entry": float(l.get("entry_px") or 0), "last": l.get("ltp")}
+            for l in st.get("legs") or [] if l.get("active", True)]
+    if not legs and not st.get("realized_pnl"):
+        return None
+    b = {"name": "🎯 ORB Retest", "mode": "PAPER" if st.get("paper", True) else "LIVE",
+         "realised": float(st.get("realized_pnl") or 0), "legs": legs}
+    if legs and st.get("unrealized_pnl") is not None:
+        b["open_pnl"] = float(st["unrealized_pnl"])
+    return b
+
+
 def books(day):
     out = [adaptive_book(day),
            lemonn_book(day, f"lemonn_ao_v3_{day:%Y%m%d}.json", "🔷 Lemonn v3 Dual-Session"),
            lemonn_book(day, f"lemonn_ao_v4_{day:%Y%m%d}.json", "🟣 Lemonn v4 Sideways"),
-           sns_book(day), macd_book(day), sahi_book(day), s45_book(day)]
+           sns_book(day), macd_book(day), sahi_book(day), s45_book(day), orb_book(day)]
     return [b for b in out if b and (b["legs"] or b["realised"])]
 
 

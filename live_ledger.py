@@ -167,6 +167,7 @@ REF_MODES = {   # ref prefix: (setting, file, live when the setting is one of ..
     "macd_ha-": ("MHA_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
     "sahi_btst-": ("SB_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
     "s45-": ("S45_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
+    "orb-": ("ORB_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
     "etf-": ("EKD_PAPER_MODE", "/etc/trade-config/etf_dukan.env", ("0",)),
 }
 

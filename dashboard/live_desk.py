@@ -56,6 +56,7 @@ BOTS = [
     ("mha", "MACD Heikin-Ashi credit spread (AngelOne)", "MHA_PAPER_MODE", "MHA_LOTS", "lots"),
     ("sb", "SAHI BTST option buying (AngelOne)", "SB_PAPER_MODE", "SB_LOTS", "lots"),
     ("s45", "45-21 DTE NIFTY Strangle (AngelOne)", "S45_PAPER_MODE", "S45_LOTS", "lots"),
+    ("orb", "ORB Retest credit spread (AngelOne)", "ORB_PAPER_MODE", "ORB_LOTS", "lots"),
     ("etf", "ETF ki Dukan (AngelOne)", "EKD_PAPER_MODE", "EKD_BUY_AMOUNT", "rupees"),
 ]
 BOT_BY_ID = {b[0]: b for b in BOTS}
@@ -209,7 +210,7 @@ def current_settings(demo=False):
     if demo:
         text = ("PAPER_MODE=0\nNUM_LOTS=3\nAO_V3_PAPER_MODE=0\nAO_V3_NUM_LOTS=3\nAO_V4_PAPER_MODE=0\nAO_V4_NUM_LOTS=3\n"
                 "SNS_PAPER_MODE=0\nSNS_LOTS=3\nMHA_PAPER_MODE=0\nMHA_LOTS=3\nSB_PAPER_MODE=0\nSB_LOTS=1\n"
-                "S45_PAPER_MODE=0\nS45_LOTS=1\n")
+                "S45_PAPER_MODE=0\nS45_LOTS=1\nORB_PAPER_MODE=1\nORB_LOTS=3\n")
         eff = bs.effective(bs.parse(text), "")
         return {"running": _view(eff), "saved": _view(eff), "saved_known": True, "_saved_text": text, "_ekd": ""}
     run = dict(bs.DEFAULTS)
