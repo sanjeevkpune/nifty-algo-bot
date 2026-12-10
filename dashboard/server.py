@@ -186,6 +186,8 @@ RANGES = {  # name: (sheet, range)
     "sb_picks": ("v2", "SAHI_BTST_Picks!A1:M5000"),
     "s45_trades": ("v2", "S45_Trades!A1:AF500"),
     "s45_daily": ("v2", "S45_Daily!A1:R3000"),
+    "orb_trades": ("v2", "ORB_Trades!A1:AI3000"),
+    "orb_daily": ("v2", "ORB_Daily!A1:R3000"),
     "strat_rules": ("v2", "'Strategy Rules'!A1:N60"),
     "strat_bt": ("v2", "'Strategy Backtests 5L'!A1:AA60"),
     "strat_monthly": ("v2", "'Strategy Monthly 5L'!A1:Z240"),
@@ -382,7 +384,7 @@ def intraday_books(day, fresh=False):
                "v3": hp.lemonn_book(day, f"lemonn_ao_v3_{day:%Y%m%d}.json", "v3"),
                "v4": hp.lemonn_book(day, f"lemonn_ao_v4_{day:%Y%m%d}.json", "v4"),
                "sns": hp.sns_book(day), "mha": hp.macd_book(day), "sb": hp.sahi_book(day),
-               "s45": hp.s45_book(day)}
+               "s45": hp.s45_book(day), "orb": hp.orb_book(day)}
         raw = {k: b for k, b in raw.items() if b}
         prices = _ltp_readonly([l for b in raw.values() if "open_pnl" not in b for l in b["legs"]])
         for k, b in raw.items():
@@ -779,6 +781,45 @@ def build(raw, errors):
         qb["today"] = round(q_real_before + qb["realised"] + qb["open"] - q_prev_total, 2)
         intraday = {**intraday, "s45": qb}
 
+    # ORB Retest credit spread (orb_retest/orb_retest_bot.py on the VM): intraday NIFTY weekly spread, one a day.
+    # One book per mode; the Daily row's total = realised total (+ the open spread during the day), net of charges.
+    otr, odl = R.get("orb_trades", []), sorted(R.get("orb_daily", []), key=lambda r: str(r.get("date")))
+    o_last = odl[-1] if odl else {}
+    o_mode = str(o_last.get("mode") or "PAPER").upper()
+    o_by_mode = {mm: [r for r in odl if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
+    o_prev = [r for r in o_by_mode.get(o_mode, []) if str(r.get("date")) < tday]
+    o_prev_total = num(o_prev[-1].get("total_p_l")) if o_prev else 0.0
+    o_real_before = num(o_prev[-1].get("realised_total")) if o_prev else 0.0
+    o_closed = [r for r in otr if r.get("status") == "CLOSED" and str(r.get("mode") or "PAPER").upper() == o_mode]
+    o_open = [r for r in otr if r.get("status") in ("OPEN", "OPENING", "CLOSING")]
+    o_days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))}
+              for r in o_by_mode.get(o_mode, [])]
+    orb = {"days": o_days, "daily": list(reversed(odl)),
+           "trades": sorted(otr, key=lambda r: (str(r.get("date") or ""), str(r.get("entry_time") or "")), reverse=True),
+           "summary": {"total": o_last.get("total_p_l"), "realised": o_last.get("realised_total"),
+                       "open_pnl": o_last.get("open_p_l"), "today": o_last.get("trade") or o_last.get("signal"),
+                       "range": (f"{o_last.get('or_low')} - {o_last.get('or_high')} ({o_last.get('or_range')}%)"
+                                 if o_last.get("or_high") not in (None, "") else None),
+                       "dte": o_last.get("dte"), "closed": len(o_closed),
+                       "wins": sum(1 for r in o_closed if num(r.get("net_p_l")) > 0),
+                       "stops": sum(1 for r in o_closed if str(r.get("exit_reason") or "").startswith("STOP")),
+                       "margin": (o_open[0].get("margin") if o_open else o_last.get("margin")),
+                       "open_now": (f"{o_open[0].get('sell_symbol')} / {o_open[0].get('hedge_symbol')}" if o_open else "Flat")}}
+    strategies.append({"id": "orb", "name": "ORB Retest credit spread", "broker": "AngelOne prices",
+                       "basis": "realised (+ open spread in the day), net of charges",
+                       "mode": "Live" if o_mode == "LIVE" else "Paper",
+                       "pnl": round(num(o_last.get("total_p_l")), 2), "trade_days": len([r for r in o_closed]),
+                       "wins": orb["summary"]["wins"], "last": str(o_last.get("date") or ""),
+                       "live_pnl": round(num((o_by_mode["LIVE"] or [{}])[-1].get("total_p_l")), 2),
+                       "paper_pnl": round(num((o_by_mode["PAPER"] or [{}])[-1].get("total_p_l")), 2),
+                       "_hist": round(o_prev_total, 2), "_sheet_today": (round(num(o_last.get("total_p_l")) - o_prev_total, 2)
+                                                                       if str(o_last.get("date")) == tday else None)})
+    ob = intraday.get("orb")
+    if ob:
+        ob = dict(ob)
+        ob["today"] = round(o_real_before + ob["realised"] + ob["open"] - o_prev_total, 2)
+        intraday = {**intraday, "orb": ob}
+
     split_today(strategies, intraday, today)
     head = headline(strategies)
 
@@ -810,6 +851,8 @@ def build(raw, errors):
         for r, ch in diffs(q_by_mode[mm], "total_p_l", 0.0):
             if r.get("position") not in (None, "", "Flat", "FLAT") or ch:
                 s45_rows.append((str(r.get("date")), ch, r.get("margin"), mm == "LIVE"))
+    orb_rows = [(str(r.get("date")), num(r.get("net_p_l")), r.get("margin"), str(r.get("mode") or "").upper() == "LIVE")
+                for r in otr if r.get("status") == "CLOSED"]
     pct_src = {
         "v4": [(str(r.get("date")), num(r.get("day_p_l_before_charges")), r.get("margin_needed"), paper_flag_live(r))
                for r in v4_traded],
@@ -822,6 +865,7 @@ def build(raw, errors):
         "mha": mha_rows,
         "sb": sb_rows,
         "s45": s45_rows,
+        "orb": orb_rows,
         "etf": [(r["date"], ch, etf_cap, etf_mode == "live") for r, ch in diffs(etf_nav, "net_worth", etf_cap)],
         "hmp": [(r["date"], ch, hmp_cap, False) for r, ch in diffs(hmp["curve"], "total", 0.0)],
     }
@@ -852,6 +896,7 @@ def build(raw, errors):
         "mha": mha,
         "sb": sb,
         "s45": s45,
+        "orb": orb,
         "backtests": {"library": strategy_library(raw, errors), "tradetron": R.get("tt_backtests", []), "v4_monthly": R.get("tt_v4_monthly", []),
                       "etf_summary": etf_bt_summary, "etf_yearly": etf_bt_yearly},
     }
@@ -963,6 +1008,24 @@ def demo_raw():
                       ["2026-12-15", "PAPER", "NIFTY 26800 CE / 25250 PE strangle", "2027-01-26", "42", "26050",
                        "41.2", "45.2", "850", "0", "4169", "5019", "231000", "498000", "1",
                        "exit 2027-01-05 15:15 (42 DTE now)", "", "2026-12-15 15:15"]],
+        "orb_trades": [["Trade id", "Mode", "Date", "Direction", "DTE", "Expiry", "Lots", "Qty", "OR high", "OR low",
+                        "OR range %", "First break", "Retest at", "Entry time", "Spot at entry", "Sell symbol", "Sold at",
+                        "Hedge symbol", "Hedge delta", "Hedge bought at", "Credit per unit", "Margin ₹", "Margin source",
+                        "Funds ₹", "Status", "Exit time", "Exit reason", "Short bought back", "Hedge sold", "Gross P&L ₹",
+                        "Charges ₹", "Net P&L ₹", "Short last", "Hedge last", "Note"],
+                       ["ORB-2026-12-10", "PAPER", "2026-12-10", "UP (sell PE spread)", "3", "2026-12-15", "3", "195",
+                        "26050", "26000", "0.192", "09:50", "10:00", "10:01:05", "26060", "SAMPLE26050PE", "143.6",
+                        "SAMPLE25600PE", "0.106", "19.3", "124.3", "135000", "AngelOne API", "500000", "CLOSED",
+                        "15:24:00", "TIME 15:24", "68.5", "5.4", "11957", "158", "11799", "68.5", "5.4", ""]],
+        "orb_daily": [["Date", "Mode", "DTE", "Expiry", "OR high", "OR low", "OR range %", "First break", "Signal",
+                       "Trade", "Realised today ₹", "Realised total ₹", "Open P&L ₹", "Total P&L ₹", "Margin ₹", "Lots",
+                       "Note", "Updated (IST)"],
+                      ["2026-12-09", "PAPER", "4", "2026-12-15", "25990", "25890", "0.385", "DOWN 10:12", "no trade",
+                       "", "0", "0", "0", "0", "", "3", "closed beyond the other side at 10:40 (reversal, not a retest)",
+                       "2026-12-09 15:30"],
+                      ["2026-12-10", "PAPER", "3", "2026-12-15", "26050", "26000", "0.192", "UP 09:50", "retest UP 10:00",
+                       "UP: sell SAMPLE26050PE / buy SAMPLE25600PE", "11799", "11799", "0", "11799", "135000", "3", "",
+                       "2026-12-10 15:30"]],
         "hm_signals": [["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)"],
                        ["2026-11-27 16:45", "2026-11-27", "BUY", "SAMPLE2", "250", "61.2"]],
         "hm_weekly": [["Week ending", "Buy signals", "Sell signals", "Open signals (all)", "Open live signals",

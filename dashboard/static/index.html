@@ -339,6 +339,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <button class="tab" data-t="mha">MACD HA spread</button>
       <button class="tab" data-t="sb">SAHI BTST</button>
       <button class="tab" data-t="s45">45-21 Strangle</button>
+      <button class="tab" data-t="orb">ORB Retest</button>
       <button class="tab" data-t="backtests">Backtests</button>
       <button class="tab" data-t="compare">Backtest comparison</button>
     </nav>
@@ -515,6 +516,17 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="panel"><h3>Days</h3><div class="tw"><table id="sb-daily"></table></div></div>
   </section>
 
+  <section id="orb" hidden>
+    <div class="banner" id="bn-orb"></div>
+    <div class="grid" id="orb-cards"></div>
+    <details class="pb" id="pb-orb" open></details>
+    <div class="panel"><h3>Realised P&amp;L by day (bars) and total P&amp;L (line)</h3><div class="chart" id="orb-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="orb-pct-note"></p><div class="chart" id="orb-pct"></div></div>
+    <div class="panel"><h3>Spreads, newest first</h3><div class="tw"><table id="orb-trades"></table></div>
+      <p class="muted">Opening range = NIFTY 1-minute closes 9:15-9:44. After the first close outside it, a close back inside, then a close outside on the same side within 30 minutes = entry: up → sell the ATM PE and buy the ~0.10-delta PE (hedge bought first), down → the same with calls. Exit when NIFTY closes beyond the other end of the range, else at 3:24 pm. No trade 2 trading days before expiry or on key event days. INTRADAY, one trade a day.</p></div>
+    <div class="panel"><h3>Days</h3><div class="tw"><table id="orb-daily"></table></div></div>
+  </section>
+
   <section id="s45" hidden>
     <div class="banner" id="bn-s45"></div>
     <div class="grid" id="s45-cards"></div>
@@ -622,6 +634,7 @@ const STRAT = {
   mha: {name: 'MACD Heikin-Ashi credit spread', c: '#e11d48', icon: 'spread'},
   sb: {name: 'SAHI BTST option buying', c: '#84cc16', icon: 'bolt'},
   s45: {name: '45-21 DTE NIFTY Strangle', c: '#0d9488', icon: 'wave'},
+  orb: {name: 'ORB Retest credit spread', c: '#a855f7', icon: 'spread'},
   backtests: {name: 'Backtests', c: '#64748b', icon: 'lab'},
   compare: {name: 'Backtest comparison', c: '#0ea5e9', icon: 'lab'},
   sys: {name: 'Desk', c: '#94a3b8'},
@@ -855,7 +868,7 @@ const SERIES = {
   etf: (d) => (d.etf.nav || []).map((r) => r.net_worth), v4: (d) => d.v4.days.map((r) => r.cum), v3: (d) => d.v3.days.map((r) => r.cum),
   adaptive: (d) => d.adaptive.days.map((r) => r.cum), hmp: (d) => ((d.hmp || {}).curve || []).map((r) => r.total), sns: (d) => ((d.sns || {}).days || []).map((r) => r.cum),
   mha: (d) => ((d.mha || {}).days || []).map((r) => r.cum), sb: (d) => ((d.sb || {}).days || []).map((r) => r.cum),
-  s45: (d) => ((d.s45 || {}).days || []).map((r) => r.cum)};
+  s45: (d) => ((d.s45 || {}).days || []).map((r) => r.cum), orb: (d) => ((d.orb || {}).days || []).map((r) => r.cum)};
 function overview(d) {
   const S0 = Object.fromEntries(d.strategies.map((s) => [s.id, s]));
   $('ov-cards').replaceChildren(...d.strategies.map((s) => {
@@ -1161,6 +1174,22 @@ function render() {
       table('mha-bt-years', [Object.fromEntries([['label', 'Net ₹']].concat(bt.years.map((y) => [y.year, y.pnl])))], [['label', '']].concat(bt.years.map((y) => [y.year, y.year, 'r'])));
       $('mha-bt-note').textContent = (p.notes || '') + ' Same numbers as the Backtests tab (id macd_v2).';
     } else { $('mha-bt-cards').replaceChildren(el('p', 'muted', 'The macd_v2 backtest row is not in the Strategy Backtests 5L tab.')); }
+  }
+  if (vis('orb')) {
+    const m = d.orb || {summary: {}, days: [], trades: [], daily: []}, ms = m.summary || {};
+    banner('orb', S.orb ? S.orb.mode : 'Paper', ['AngelOne', 'NIFTY weekly', 'INTRADAY (exit 3:24 pm)', 'mode and lots: Bot settings workflow']); playbook('orb');
+    cards('orb-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Realised', ms.realised, 'rs', 1], ['Open spread P&L', ms.open_pnl, 'rs', 1],
+      ['Position now', ms.open_now], ['Today', ms.today], ['Opening range (closes)', ms.range], ['Days to expiry', ms.dte],
+      ['Closed / winning / stopped', (ms.closed ?? 0) + ' / ' + (ms.wins ?? 0) + ' / ' + (ms.stops ?? 0)], ['Margin', ms.margin, 'rs']]);
+    chart('orb-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: 'ORB Retest P&L', empty: 'No days logged yet. The bot runs 9:10-3:30 pm; it trades only on a retest of the 9:15-9:44 range.'});
+    pctChart(d, 'orb');
+    table('orb-trades', m.trades, [['date', 'Date'], ['direction', 'Direction'], ['dte', 'DTE', 'n'], ['or_range', 'Range %', 'p'], ['first_break', '1st break'],
+      ['retest_at', 'Retest'], ['entry_time', 'Entry'], ['sell_symbol', 'Sold'], ['sold_at', 'Sold at', 'p'], ['hedge_symbol', 'Hedge'], ['hedge_delta', 'Δ', 'p'],
+      ['hedge_bought_at', 'Hedge at', 'p'], ['credit_per_unit', 'Credit / unit', 'p'], ['margin', 'Margin ₹', 'r'], ['status', 'Status'], ['exit_time', 'Exit'],
+      ['exit_reason', 'Exit reason'], ['charges', 'Charges ₹', 'r'], ['net_p_l', 'Net P&L ₹', 'r'], ['mode', 'Mode'], ['note', 'Note']], 'No spreads yet.');
+    table('orb-daily', m.daily, [['date', 'Date'], ['dte', 'DTE', 'n'], ['or_high', 'Range high', 'p'], ['or_low', 'Range low', 'p'], ['or_range', 'Range %', 'p'],
+      ['first_break', '1st break'], ['signal', 'Signal'], ['trade', 'Trade'], ['realised_today', 'Realised today ₹', 'r'], ['realised_total', 'Realised total ₹', 'r'],
+      ['total_p_l', 'Total ₹', 'r'], ['margin', 'Margin ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
   }
   if (vis('s45')) {
     const m = d.s45 || {summary: {}, days: [], trades: [], daily: []}, ms = m.summary || {};

@@ -89,7 +89,7 @@ ORDER_CALLS = ("placeOrder", "modifyOrder", "cancelOrder")
 # Cron locks of the AngelOne bots (setup_vm_extras.sh / setup_etf_dukan.sh); the logout waits while one is held.
 BOT_LOCKS = ["/tmp/lemonn_ao_v4.lock", "/tmp/lemonn_ao_v3.lock", "/tmp/sns_paper.lock", "/tmp/etf_dukan.lock",
              "/tmp/hm_paper.lock", "/tmp/adaptive_strangle.lock", "/tmp/macd_ha.lock",
-             "/tmp/sahi_btst.lock", "/tmp/strangle_45_21.lock"]
+             "/tmp/sahi_btst.lock", "/tmp/strangle_45_21.lock", "/tmp/orb_retest.lock"]
 
 
 def now_ist():

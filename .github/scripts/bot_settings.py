@@ -29,6 +29,7 @@ BOTS = {
     "MACD Heikin-Ashi credit spread (AngelOne)": ("MACD HA credit spread", "MHA_PAPER_MODE", "0", "1", "MHA_LOTS"),
     "SAHI BTST option buying (AngelOne)": ("SAHI BTST option buying", "SB_PAPER_MODE", "0", "1", "SB_LOTS"),
     "45-21 DTE NIFTY Strangle (AngelOne)": ("45-21 DTE NIFTY Strangle", "S45_PAPER_MODE", "0", "1", "S45_LOTS"),
+    "ORB Retest credit spread (AngelOne)": ("ORB Retest credit spread", "ORB_PAPER_MODE", "0", "1", "ORB_LOTS"),
 }
 ETF = "ETF ki Dukan (AngelOne)"
 # The Dhan keys stay below only so settings saved before 2 Dec 2026 still parse; the Dhan bots are retired.
@@ -38,10 +39,11 @@ DEFAULTS = {"PAPER_MODE": "0", "NUM_LOTS": "4", "DHAN_PAPER_MODE": "1", "DHAN_NU
             "EKD_BUY_AMOUNT": "40000", "EKD_AVG_AMOUNT": "40000", "SNS_PAPER_MODE": "1", "SNS_LOTS": "5",
             "AO_V3_PAPER_MODE": "1", "AO_V3_NUM_LOTS": "5", "AO_V4_PAPER_MODE": "1", "AO_V4_NUM_LOTS": "5",
             "MHA_PAPER_MODE": "1", "MHA_LOTS": "5", "SB_PAPER_MODE": "1", "SB_LOTS": "1", "SB_INDEX_SET": "7",
-            "S45_PAPER_MODE": "1", "S45_LOTS": "1"}
+            "S45_PAPER_MODE": "1", "S45_LOTS": "1", "ORB_PAPER_MODE": "1", "ORB_LOTS": "3"}
 OPTION_KEYS = ["PAPER_MODE", "NUM_LOTS", "DHAN_PAPER_MODE", "DHAN_NUM_LOTS", "DHAN_V4_LIVE", "DHAN_V4_NUM_LOTS",
                "SNS_PAPER_MODE", "SNS_LOTS", "AO_V3_PAPER_MODE", "AO_V3_NUM_LOTS", "AO_V4_PAPER_MODE", "AO_V4_NUM_LOTS",
-               "MHA_PAPER_MODE", "MHA_LOTS", "SB_PAPER_MODE", "SB_LOTS", "SB_INDEX_SET", "S45_PAPER_MODE", "S45_LOTS"]
+               "MHA_PAPER_MODE", "MHA_LOTS", "SB_PAPER_MODE", "SB_LOTS", "SB_INDEX_SET", "S45_PAPER_MODE", "S45_LOTS",
+               "ORB_PAPER_MODE", "ORB_LOTS"]
 ETF_KEYS = ["EKD_PAPER_MODE", "EKD_BUY_AMOUNT", "EKD_AVG_AMOUNT"]
 MAX_LOTS = 20                     # NIFTY freeze limit is 1800 qty (27 lots of 65), SENSEX 1000 (50 lots of 20)
 ETF_MIN, ETF_MAX = 5_000, 200_000
