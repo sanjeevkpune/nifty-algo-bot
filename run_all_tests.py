@@ -57,6 +57,7 @@ SUITES = [
     ("Dashboard: live and paper P&L kept apart", "tests/test_dashboard_pnl.py", 120),
     ("Dashboard: live desk (P&L line, bot switches)", "tests/test_dashboard_live.py", 120),
     ("Live P&L ledger (live trades only)", "tests/test_live_ledger.py", 120),
+    ("Live P&L day-end check (lost rows added)", "tests/test_live_ledger_check.py", 120),
     ("Google Sheets quota retry + dashboard reads", "tests/test_gsheet_client.py", 120),
     ("Sunshine & Sunset: paper", "sunshine_sunset/test_sns_paper.py", 300),
     ("Sunshine & Sunset: live order path", "sunshine_sunset/test_sns_live.py", 300),
@@ -73,7 +74,7 @@ SUITES = [
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
 CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
              "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR",
-             "# PNL-BY-MODE"]
+             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK"]
 RETIRED = ["lemonn_nifty_sideways_v4_dhan.py", "dhan_improved_with_filters.py"]
 
 

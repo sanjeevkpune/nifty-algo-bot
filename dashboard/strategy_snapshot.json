@@ -44,7 +44,7 @@
    "Morning 9:50-10:00: premium-matched OTM2 short strangle. Afternoon: synthetic-future ATM short straddle, NIFTY 14:16-14:30, SENSEX 13:35-13:45. Each session buys its hedges FIRST and confirms them (filled in full; live: shown in AngelOne positions as this bot's own) before selling; if a hedge is not confirmed, any hedge bought is sold back and that session is not traded.",
    "Morning session: 14:15 (NIFTY) / 13:30 (SENSEX). Afternoon session: 15:10 (from 7 Dec 2026, PR #37; was 15:03; the backtest used 15:28). Every exit closes the short legs first, then the hedges. When a short leg is stopped, the hedge on the same side is sold at once (from 8 Dec 2026, PR #50; only this bot's quantity).",
    "50% stop on each short leg (resting SL-limit order at the exchange). Once one leg is stopped, the other leg's stop moves to its entry +10% and the stopped leg's hedge is sold. Daily hard stop -₹45,000.",
-   "Expiry days are not skipped any more: the next expiry is traded (real expiry date from the scrip master; AO_V3_EXPIRY_DAY=skip / same for the old rules). Whole day skipped if the index opens > 0.5% from the previous close. Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX). Afternoon skipped if both morning legs were stopped or the morning P&L is <= -₹12,000. Weekends and exchange holidays.",
+   "Expiry days are not skipped any more: the next expiry is traded (real expiry date from the scrip master; AO_V3_EXPIRY_DAY=skip / same for the old rules). Whole day skipped if the index opens > 0.5% from the previous close. Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX). Afternoon skipped if both morning legs were stopped or the morning P&L is <= -₹12,000. Weekends and exchange holidays. Afternoon also skipped when the 4 intraday bots (Adaptive, Lemonn v3, Lemonn v4, Sunshine & Sunset, same mode) are together at ₹0 or better at the afternoon entry (from 10 Dec 2026, pm_gate.py, PR #55; PM_GATE=0 turns it off).",
    "5 lots (NIFTY 325 / SENSEX 100 qty). Margin about ₹4.5-6L with hedges (estimate; about ₹8-10L without). The bot logs AngelOne's margin with and without hedges for each session.",
    "Backtest of the rules as they run from 10 Dec 2026 (8 Dec 2026, user's own 1-min NIFTY/SENSEX option data, ₹5 hedges, next expiry on expiry days, 5 lots, ₹20/order + GST, STT, exchange charges, 0.3% slippage per short-leg side): Aug 2023-Oct 2026 +₹2.59L, DD -₹1.49L daily / -₹1.09L month-end, 17/39 losing months. Expiring contracts traded: +₹74.5k, DD -₹1.70L; expiry days skipped: +₹1.66L. Sep 2025-Oct 2026 (Tue/Thu expiries): expiring -₹3k, next +₹1.09L (DD -₹73k), skip +₹82k (DD -₹51k). The next-expiry edge is fill-sensitive (premiums ~6x bigger). Fills at the minute's traded price (no bid/ask). The older Tradetron mirror (template 999489342, no hedges, expiry days traded) showed ₹9.04L. No SENSEX option data before Aug 2023.",
    "Bot code + own-data backtest 8 Dec 2026 (REPORT.md); older Tradetron backtest ttbt-999403058261120"
@@ -59,9 +59,9 @@
    "Every weekday that passes the filters.",
    "9:45 (up to 5 min grace) if the filters pass (from 3 Dec 2026; was 9:50, and the backtest used 9:50). Hedges are bought FIRST and confirmed in AngelOne's position book before the strangle is sold; if a hedge is not confirmed, any hedge bought is sold back and the strangle is not sold (SKIPPED row with the cost). Live: skipped if free funds are below the margin of the whole hedged position.",
    "Time exit 15:05 for all legs (from 7 Dec 2026; was 15:00 from 2 Dec; the backtest used 15:10). Short legs are bought back first, then the hedges are sold. The hedges stay on through a roll.",
-   "Hard stop: close everything when the total loss reaches 40% of the combined premium collected. Roll: if spot comes within 40 pts of a short strike, that side is moved 100 pts further out, at most once per side.",
+   "Hard stop: close everything when the total loss reaches 40% of the combined premium collected. Roll: if spot comes within 40 pts of a short strike, that side is moved 100 pts further out, at most once per side. Price feed lost (no prices from AngelOne): everything is closed after 60 s; while every short leg's backup stop rests at AngelOne and both hedges are held, it waits up to 300 s first (from 10 Dec 2026, PR #55; the 9 Dec 10:41 forced exit came after 65 s).",
    "Opening gap > 0.6%; 9:15-9:45 range > 140 pts; weekends and holidays; late start, missing contract or margin shortfall (logged as SKIPPED).",
-   "Live 4 lots (260 qty); shown here at 5 lots (325 qty). Margin about ₹4.6-5.6L at 5 lots with hedges (estimate; about ₹8.4-10.1L without). The bot logs AngelOne's margin with and without hedges on every trade.",
+   "Live 3 lots (195 qty) since 8 Dec 2026; shown here at 5 lots (325 qty). Margin about ₹4.6-5.6L at 5 lots with hedges (estimate; about ₹8.4-10.1L without). The bot logs AngelOne's margin with and without hedges on every trade.",
    "Tradetron run was at 4 lots and is scaled x1.25. It has no rolls and no hedges. Test starts Oct 2023 (next-week expiry setup). Hedges cost an estimated ₹300-900 per trade at 5 lots (time decay + 4 extra orders) and cap the loss on a big gap.",
    "Bot code + Tradetron backtest ttbt-999365434261115"
   ],
@@ -92,7 +92,7 @@
    "Same as all days: hedges 9:21, ATM straddle 9:22; afternoon NIFTY 14:27 / SENSEX 13:35 after hedges.",
    "Same as all days: 10:16 / 10:30 morning, 15:20 afternoon.",
    "Same as all days: 50% per leg, SENSEX trailing stop. Bot: when a short leg is stopped, the hedge on its side is sold at once (from 8 Dec 2026).",
-   "Any day that is not the expiry day or the day before; Fridays.",
+   "Any day that is not the expiry day or the day before; Fridays. Bot: afternoon session also skipped when the 4 intraday bots (Adaptive, Lemonn v3, Lemonn v4, Sunshine & Sunset, same mode) are together at ₹0 or better at the afternoon entry (from 10 Dec 2026, pm_gate.py, PR #55; PM_GATE=0 turns it off).",
    "Same as all days.",
    "Derived from the all-days trades (no separate run). With the old Thursday NIFTY expiry (before Sep 2025) NIFTY Mon/Tue were not near expiry, so 2021-2023 have no trades before SENSEX data starts. Jan-Aug 2025 SENSEX expired on Tuesday, so those months have no trades either.",
    "Same trades as all days, filtered"
@@ -227,7 +227,7 @@
   [
    "v4",
    "Lemonn v4 sideways straddle",
-   "VM bot, paper",
+   "VM bot, LIVE",
    "Oct 2021 - Oct 2026",
    "61",
    "1099012",
@@ -279,7 +279,7 @@
    "110588",
    "50347",
    "",
-   "Rules from 10 Dec 2026: ₹5 hedges bought first, NEXT expiry on the index's expiry day (9 Dec 2026, user). Own 1-min option data (backtest 8 Dec 2026), net of ₹20/order + GST, STT 0.15%, exchange charges, 0.3% slippage per short-leg side; fills at the minute's traded price. Other rules, same run: expiring contracts +₹74.5k (DD -₹1.70L); skipping expiry days +₹1.66L (DD -₹1.49L). Sep 2025-Oct 2026: expiring -₹3k, next +₹1.09L, skip +₹82k. Next-expiry edge is fill-sensitive (premiums ~6x bigger). Older Tradetron mirror (no hedges, expiry days traded): ₹9.04L, https://tradetron.tech/bt/view/27db2457876f85cfc3651f75ea53ae21",
+   "Rules from 10 Dec 2026: ₹5 hedges bought first, NEXT expiry on the index's expiry day (9 Dec 2026, user). Own 1-min option data (backtest 8 Dec 2026), net of ₹20/order + GST, STT 0.15%, exchange charges, 0.3% slippage per short-leg side; fills at the minute's traded price. Other rules, same run: expiring contracts +₹74.5k (DD -₹1.70L); skipping expiry days +₹1.66L (DD -₹1.49L). Sep 2025-Oct 2026: expiring -₹3k, next +₹1.09L, skip +₹82k. Next-expiry edge is fill-sensitive (premiums ~6x bigger). Older Tradetron mirror (no hedges, expiry days traded): ₹9.04L, https://tradetron.tech/bt/view/27db2457876f85cfc3651f75ea53ae21 Afternoon green-day gate (from 10 Dec 2026) is not in this run. 9 Dec 2026 minute replay of Adaptive + v3 + v4 + SnS at 3 lots, 2022-Oct 2026, before charges: skipping the v3 and SnS afternoons when the day is green = +₹1.38L vs trading them, drawdown -₹90k -> -₹74k (won 2022/2025/2026, lost 2023 -₹5k and 2024 -₹36k).",
    "2026-12-09"
   ],
   [
@@ -308,7 +308,7 @@
    "178305",
    "36208",
    "https://tradetron.tech/bt/view/53bdf34743b86cca4122888321bc368b",
-   "Run at 4 lots, scaled x1.25 to 5 lots. No strike rolls in the run (the bot rolls each side once). Live bot uses 4 lots.",
+   "Run at 4 lots, scaled x1.25 to 5 lots. No strike rolls in the run (the bot rolls each side once). Live bot uses 3 lots (since 8 Dec 2026).",
    "2026-11-30"
   ],
   [
@@ -337,7 +337,7 @@
    "23063",
    "196078",
    "https://tradetron.tech/bt/view/b69c0690b7e8c751938e488b18c5185a",
-   "Same trades as \"all days\", keeping only each index's expiry day and the day before. Before Aug 2023 this leaves no NIFTY trades (old Thursday expiry), so the early months are 0. Jan-Aug 2025 are also 0: SENSEX then expired on Tuesday, so its Wed/Thu were not near expiry.",
+   "Same trades as \"all days\", keeping only each index's expiry day and the day before. Before Aug 2023 this leaves no NIFTY trades (old Thursday expiry), so the early months are 0. Jan-Aug 2025 are also 0: SENSEX then expired on Tuesday, so its Wed/Thu were not near expiry. Afternoon green-day gate (from 10 Dec 2026) is not in this run. 9 Dec 2026 minute replay of Adaptive + v3 + v4 + SnS at 3 lots, 2022-Oct 2026, before charges: skipping the v3 and SnS afternoons when the day is green = +₹1.38L vs trading them, drawdown -₹90k -> -₹74k (won 2022/2025/2026, lost 2023 -₹5k and 2024 -₹36k).",
    "2026-11-30"
   ],
   [

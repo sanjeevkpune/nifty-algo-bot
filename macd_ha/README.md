@@ -69,7 +69,13 @@ python3 macd_ha/test_macd_ha.py          offline tests (fake AngelOne)
 
 Settings (all optional, config.env or `macd_ha/macd_ha.env`): `MHA_ENABLED`, `MHA_PE_SHORT` 185, `MHA_PE_HEDGE` 85,
 `MHA_CE_SHORT` 150, `MHA_CE_HEDGE` 50, `MHA_HEDGE_MAX_PCT` 2, `MHA_ROLL_DTE` 7, `MHA_ROLL_TIME` 15:15,
-`MHA_ENTRY_FROM` 09:15, `MHA_ENTRY_UNTIL` 15:25, `MHA_HISTORY_DAYS` 120, `MHA_MIN_BARS` 120.
+`MHA_ENTRY_FROM` 09:15, `MHA_ENTRY_UNTIL` 15:25, `MHA_HISTORY_DAYS` 120, `MHA_MIN_BARS` 120, `MHA_MAX_GAP_DAYS` 6.
+
+Candle history check (10 Dec 2026): the history is fetched in two pieces, each tried up to 3 times. If a piece is
+missing (a gap of more than `MHA_MAX_GAP_DAYS` calendar days between candles, or before today) nothing is cached and
+the run takes no signal: no entry, no reversal, an open spread is held, one Telegram alert a day. On 7 Dec 2026 the
+second piece came back empty, the history jumped from 7 Oct to 7 Dec, and the 09:15 reversal into the bull spread was
+computed on that broken history.
 
 Note: the first live check is the moment of truth for the candle history. If AngelOne returns too few 15-min candles,
 the bot does nothing (fewer than 120 closed 2h candles) and the Daily tab says "not enough candles".

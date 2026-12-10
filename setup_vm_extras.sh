@@ -21,7 +21,9 @@
 #   1n. Crontab line: 45-21 DTE NIFTY monthly strangle (paper unless the Bot settings workflow says live), every 5 min
 #       09:00-15:55 IST Mon-Fri with flock (tag "# STRANGLE-45-21"); each run is one short check, positions are NRML and
 #       held for weeks in strangle_45_21/state (entry / stop / exit only at 15:15)
-#   1o. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
+#   1o. Crontab line: live_ledger_check.py at 15:48 IST Mon-Fri: every LIVE trade in the bots' own tabs is also in
+#       the V2 tab "Live P&L"; lost rows are added from the own tabs + one Telegram note (tag "# LIVE-LEDGER-CHECK")
+#   1p. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
 #       check 09:20 and test straddle 09:30 + watchdog every 10 min to 15:10 IST Mon-Fri (tag "# MSTOCK-TEST"), only once
 #       the four MSTOCK_* GitHub secrets exist
 #   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
@@ -123,12 +125,17 @@ MC_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a &&
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MARKET-CALENDAR" ; \
   echo "00 9 * * 1-5 ${MC_CMD} # MARKET-CALENDAR" ) | crontab -u "${USER_NAME}" -
 
+echo "1o. Day-end check that every LIVE trade is in the V2 'Live P&L' tab; adds lost ones from the bots' own tabs (15:48 IST Mon-Fri, tag # LIVE-LEDGER-CHECK)..."
+LC_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 live_ledger_check.py >> ${TARGET_DIR}/live_ledger_check.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# LIVE-LEDGER-CHECK" ; \
+  echo "48 15 * * 1-5 ${LC_CMD} # LIVE-LEDGER-CHECK" ) | crontab -u "${USER_NAME}" -
+
 echo "1l. Live and paper P&L of every bot, kept apart, to the V2 sheet tab 'P&L by mode' (15:50 IST Mon-Fri, tag # PNL-BY-MODE)..."
 PT_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 pnl_tracker.py >> ${TARGET_DIR}/pnl_tracker.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PNL-BY-MODE" ; \
   echo "50 15 * * 1-5 ${PT_CMD} # PNL-BY-MODE" ) | crontab -u "${USER_NAME}" -
 
-echo "1o. m.Stock test bot (paper only): credentials from the VM metadata, cron lines (tag # MSTOCK-TEST)..."
+echo "1p. m.Stock test bot (paper only): credentials from the VM metadata, cron lines (tag # MSTOCK-TEST)..."
 # GitHub secrets MSTOCK_API_KEY / MSTOCK_CLIENT_CODE / MSTOCK_PASSWORD / MSTOCK_TOTP_SECRET reach the VM metadata
 # through the "Deploy to VM" workflow. They go to their own file, readable by the bot user only (not config.env).
 # Until all four exist nothing m.Stock-related is scheduled. The test bot has no order code; it never trades.

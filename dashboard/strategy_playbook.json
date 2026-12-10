@@ -528,7 +528,7 @@
           "Whole day skipped if the index opens more than 0.5% from the previous close.",
           "Morning skipped if the 9:15-9:50 range is above 140 pts (NIFTY) / 450 pts (SENSEX).",
           "Afternoon skipped if both morning legs were stopped or the morning P&L is -₹12,000 or worse.",
-          "Afternoon skipped if the 4 intraday bots together are at ₹0 or better at the afternoon entry (from 9 Dec 2026).",
+          "Afternoon skipped if the 4 intraday bots together are at ₹0 or better at the afternoon entry (from 10 Dec 2026; PM_GATE=0 turns it off).",
           "Weekends and exchange holidays."
         ]
       },
@@ -623,7 +623,8 @@
         "title": "Stop loss",
         "items": [
           "Hard stop: close everything when the loss reaches 40% of the combined premium collected.",
-          "The P&L checked against the stop includes the hedges."
+          "The P&L checked against the stop includes the hedges.",
+          "Price feed lost (no prices from AngelOne): everything is closed after 60 s; while every short leg's backup stop rests at AngelOne and both hedges are held, it waits up to 300 s first (from 10 Dec 2026)."
         ]
       },
       {
@@ -1050,7 +1051,7 @@
         "items": [
           "Days that are not the expiry day or the day before it.",
           "Fridays, weekends and exchange holidays.",
-          "Afternoon session skipped if the 4 intraday bots together are at ₹0 or better at the afternoon hedge time (from 9 Dec 2026)."
+          "Afternoon session skipped if the 4 intraday bots together are at ₹0 or better at the afternoon hedge time (from 10 Dec 2026; PM_GATE=0 turns it off)."
         ]
       },
       {
