@@ -1218,7 +1218,10 @@ function botsTable(L) {
   const rows = L.bots.slice().sort((a, b) => (b.live - a.live));
   rows.forEach((b) => {
     const r = el('tr', b.live ? '' : 'paper'), name = el('td'); const dot = el('span'); dot.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:8px;background:' + ((STRAT[b.id] || {}).c || 'var(--muted)');
-    name.append(dot, document.createTextNode(b.name)); r.append(name);
+    name.append(dot, document.createTextNode(b.name));
+    (b.hand || []).forEach((h) => { const n = el('div', 'muted', '✋ ' + h.symbol + ' closed by hand ' + h.time + (h.px ? ' @ ₹' + Number(h.px).toFixed(2) : ''));
+      n.style.fontSize = '12px'; n.title = 'Booked from ' + (h.src || 'AngelOne') + '. The bot stopped managing this leg.'; name.append(n); });
+    r.append(name);
     const md = el('td'); md.append(modePill(b.live ? 'Live' : 'Paper')); r.append(md);
     r.append(el('td', '', sizeText(b, b.size) + (b.id === 'sb' ? ' · ' + sbText(b.indices) : '')));
     const td = el('td', 'n', isN(b.today) ? fmt(b.today, 'r') : '—'); sign(td, b.today); if (b.today_src) td.title = b.today_src === 'intraday' ? 'booked + open at the last price' : 'from the sheet'; r.append(td);

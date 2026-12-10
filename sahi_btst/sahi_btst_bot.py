@@ -333,8 +333,9 @@ def others_cf(today):
             st = json.load(f)
         pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
         if pos:
-            out[str(pos["short"]["token"])] = out.get(str(pos["short"]["token"]), 0) - int(pos["qty"])
-            out[str(pos["hedge"]["token"])] = out.get(str(pos["hedge"]["token"]), 0) + int(pos["qty"])
+            for leg, sign in ((pos["short"], -1), (pos["hedge"], 1)):
+                if leg.get("exit") is None:                  # a leg closed by hand (hand_close.py) is gone
+                    out[str(leg["token"])] = out.get(str(leg["token"]), 0) + sign * int(pos["qty"])
     except Exception:
         pass
     try:   # the 45-21 DTE strangle bot (strangle_45_21/, from 7 Dec 2026): LIVE short CE + PE, NIFTY monthly
@@ -344,7 +345,7 @@ def others_cf(today):
         for n in ("ce", "pe"):
             leg = (pos or {}).get(n) or {}
             q = int(leg.get("qty") or 0) - int(leg.get("qty_closed") or 0)
-            if q and leg.get("token") is not None:
+            if q and leg.get("token") is not None and leg.get("exit") is None:
                 out[str(leg["token"])] = out.get(str(leg["token"]), 0) - q
     except Exception:
         pass
@@ -493,6 +494,8 @@ class Bot:
         self.last_daily = None
         self.stopping = False
         self._sl_checked = 0.0
+        self._hc_checked = 0.0
+        self._hc_hold = set()
 
     # ---- helpers
     def say(self, text, loud=None):
@@ -792,9 +795,45 @@ class Bot:
         p["seeded"] = today.isoformat()
         return missed
 
+    def sync_hand_close(self, now):
+        """Live: buys the user sold by hand in the AngelOne app (hand_close.py, 10 Dec 2026) are booked at the user's
+        fill (own resting SL cancelled first) and not bought again (the pick stays BOUGHT). Checked every
+        HC_CHECK_EVERY seconds. Positions whose fill price is not known yet go in self._hc_hold: no order on them."""
+        opn = [p for p in self.st["positions"] if p.get("status") == "OPEN"]
+        if PAPER or not opn or self.broker is None:
+            return
+        try:
+            import hand_close as hc
+        except Exception as e:
+            log(f"hand_close not available: {e}")
+            return
+        if not hc.due(self._hc_checked):
+            return
+        self._hc_checked = time.time()
+        legs = [{"key": p["id"], "token": p["token"], "symbol": p["symbol"], "exch": p["exch"], "side": "BUY",
+                 "qty": int(p["qty"]) - int(p.get("qty_sold") or 0), "product": PRODUCT,
+                 "opened_at": p.get("entry_time"), "own_oids": [p.get("sl_oid")]} for p in opn]
+        found = hc.check("sahi_btst", legs, hc.fetch_from(self.broker), now=now,
+                         say=lambda t: self.say(f"{TAG}: {t}", loud=True))
+        self._hc_hold = {f["key"] for f in found if f["action"] == "hold"}
+        for f in found:
+            if f["action"] != "closed":
+                continue
+            p = next((x for x in opn if x["id"] == f["key"]), None)
+            if not p or not self.cancel_exchange_sl(p):     # SL filled (booked as SL) or could not be cancelled
+                continue
+            px = round(f["px"] or p.get("last") or p["entry"], 2)
+            f["px"] = px
+            p["note"] = "; ".join(x for x in (p.get("note"), f"closed by hand @ {px:.2f} ({f['src']})") if x)
+            p["hand_closed"] = True
+            hc.note_event("sahi_btst", p["symbol"], f["qty"], px, f["src"], now=now)
+            self.say(f"{TAG}: " + hc.text(f), loud=True)
+            self.closed(p, px, hc.REASON, now)
+
     def manage_positions(self, now):
         today = now.date()
-        opn = list(self.st["positions"])
+        self.sync_hand_close(now)
+        opn = [p for p in self.st["positions"] if p["id"] not in self._hc_hold]
         if not opn:
             return
         px = self.ltps([(p["exch"], p["token"]) for p in opn])

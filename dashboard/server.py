@@ -1036,12 +1036,25 @@ def hm_hourly():
         return None
 
 
+def hand_closed_today(day):
+    """Legs the user closed by hand in the AngelOne app today, as the bots booked them (hand_close.py)."""
+    try:
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        import hand_close
+        return hand_close.events(day)
+    except Exception as e:
+        print(f"hand-close events not read: {e}", flush=True)
+        return []
+
+
 def live_data():
     today = today_ist()
     data = get_data()
     st = live_desk.current_settings(DEMO)
     run, saved = st["running"], st["saved"]
     by_id = {s["id"]: s for s in data.get("strategies", [])}
+    hand = [] if DEMO else hand_closed_today(today)
     bots = []
     for bid, _, _, _, unit in live_desk.BOTS:
         s, r = by_id.get(bid, {}), run[bid]
@@ -1049,7 +1062,8 @@ def live_data():
         bots.append({"id": bid, "name": s.get("name", bid), "live": r["live"], "size": r["size"], "unit": unit,
                      "today": s.get("today"), "today_src": s.get("today_src"), "open_legs": s.get("open_legs"),
                      "unpriced": s.get("unpriced"), "live_pnl": s.get("live_pnl"), "paper_pnl": s.get("paper_pnl"),
-                     "next": nxt, "indices": r.get("indices")})
+                     "next": nxt, "indices": r.get("indices"),
+                     "hand": [e for e in hand if e.get("id") == bid]})
     pts = demo_points() if DEMO else live_desk.read_day(today)
     return {"day": today.isoformat(), "points": pts, "bots": bots,
             "saved_known": st["saved_known"], "switches_off": switches_off_reason(),

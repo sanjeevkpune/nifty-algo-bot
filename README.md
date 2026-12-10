@@ -374,6 +374,20 @@ use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` f
   endpoint for the whole account. `ao_session.py` counts every bot's `getMarketData` / `ltpData` call in
   `state/ao_quota.json`; from 80% of a limit, bots other than `AO_QUOTE_PRIORITY` (default: the Adaptive Strangle) wait
   3 s per price call, and a refused call ("exceeding access rate") is logged and rings Telegram with the counts.
+* **Positions you close by hand (`hand_close.py`, from 10 Dec 2026):** every LIVE option bot (Adaptive, Lemonn v3/v4,
+  Sunshine & Sunset, MACD HA, SAHI BTST, 45-21) checks AngelOne's position book about once a minute (every run for the
+  cron bots). A leg whose quantity is gone at AngelOne, after taking off what the other bots hold, is booked as
+  `CLOSED BY HAND at AngelOne` at your fill price from AngelOne's trade book, in the bot's own tab, `Live P&L` and the
+  Live desk (✋ note on the bot's row). The bot cancels its own resting stop for that leg, sells its own hedge if the
+  short is gone (same rule as a stopped short), never re-opens the position you closed (MACD HA: not the same side
+  until the opposite signal; Lemonn v3 and Sunshine & Sunset still run their next session of the day as usual), and
+  keeps managing any leg you left open. It is read only: a failed or empty read, a
+  partial close or a leg opened in the last 3 minutes changes nothing, and a close must show on two reads a minute
+  apart (an intraday leg also needs today's closing trade in the book). A carry-forward leg you closed on an earlier
+  day has no fill in today's trade book: the bot then places no order on it, asks on Telegram, and takes the price you
+  type in the V2 tab `Hand exits` (Date closed, Bot, Symbol, Qty, Exit price, Note), or the last price at 15:00. One
+  cached position book (`state/ao_books.json`, under a minute old) serves all bots and the Live desk, so this adds
+  about 60 `getPosition` calls an hour and no price calls. `HAND_CLOSE=0` in config.env turns it off.
 * **Request limits:** the Lemonn bots poll every 3 s and read the order book at most once a second. A session belongs
   to the app key it was made with, so with the shared session every bot uses `API_KEY` (the optional `LEMONN_AO_API_KEY`
   / `EKD_API_KEY` are used only with `AO_SHARED_SESSION=0`).
@@ -447,6 +461,7 @@ daily_summary.py            15:45 Telegram summary of every bot (+ tomorrow's ho
 hourly_pnl.py               10:15-15:15 hourly Telegram: P&L of every option strategy, paper and live
 live_ledger.py              Live trades of every bot to the V2 tab 'Live P&L' (outbox, sent once by ref)
 live_ledger_check.py        15:48 day-end check: live trades missing from 'Live P&L' added from the bots' own tabs
+hand_close.py               Positions closed by hand in the AngelOne app: read-only check shared by every live bot
 market_events.txt           Key market event days (RBI, Budget, election results, Fed): option bots skip them
 market_events.py            Reads market_events.txt and etf_dukan/nse_holidays.txt (event_on(day), calendar())
 market_calendar_sync.py     09:00: both lists to the V2 sheet tab "Market Calendar"

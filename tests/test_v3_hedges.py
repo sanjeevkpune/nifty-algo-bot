@@ -29,6 +29,7 @@ Scenarios (NIFTY day; the SENSEX path is the same code with BFO strikes)
 """
 # The repo root (bots, helpers) goes on the path and is the working folder, as for the other tests in tests/.
 import os as _os
+_os.environ.setdefault("HAND_CLOSE_STATE_DIR", __import__("tempfile").mkdtemp(prefix="hc_"))   # never the real book cache
 import sys as _sys
 _REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _REPO not in _sys.path:

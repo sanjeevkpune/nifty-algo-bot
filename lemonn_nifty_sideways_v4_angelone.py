@@ -51,7 +51,7 @@ import os
 import json
 import time
 import datetime
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Optional, Dict, List, Tuple
 from zoneinfo import ZoneInfo
 
@@ -66,6 +66,7 @@ if os.path.exists(CONFIG_ENV_PATH):
 
 import requests
 import angelone_broker as ab
+import hand_close    # legs the user closed by hand in the AngelOne app (10 Dec 2026)
 from hedge_pick import choose_hedge
 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
 
@@ -236,6 +237,7 @@ class Leg:
     sl_limit_px: float = 0.0
     exit_px: float = 0.0
     exit_reason: str = ""
+    opened_at: float = field(default_factory=time.time)   # epoch; hand_close.py skips a leg opened moments ago
 
     def pnl(self, px: float) -> float:
         return (self.entry_px - px) * self.qty if self.side == "SELL" else (px - self.entry_px) * self.qty
@@ -615,10 +617,23 @@ class LemonnV4AngelBot:
         stop = entry * COMBINED_SL
         last_sl_check = 0.0
         last_ok, alerted = time.time(), False
+        last_hc = time.time()
         while now_ist() < exit_at and not self.halted:
             active = [l for l in self.legs if l.active]
             if not active:
                 break
+            if not PAPER_MODE and hand_close.due(last_hc):
+                last_hc = time.time()
+                if self.sync_hand_close():
+                    rem = [l for l in self.legs if l.active]
+                    if rem:
+                        tg("✋ Both shorts were closed by hand at AngelOne: the bot sells its own hedges and is done "
+                           "for the day (no new trade).")
+                        self.close_all(self.broker.ltp(EXCH, [l.token for l in rem]), "SHORTS_CLOSED_BY_HAND")
+                    break
+                active = [l for l in self.legs if l.active]
+                if not active:
+                    break
             ltp = self.broker.ltp(EXCH, [l.token for l in active])
             if ltp:
                 last_ok, alerted = time.time(), False
@@ -757,6 +772,47 @@ class LemonnV4AngelBot:
             return False
         others = ab.others_expected(self.today, EXCH, ME, STATE_DIR)
         return net.get(str(leg.token), 0) - others.get(str(leg.token), 0) == 0
+
+    def sync_hand_close(self) -> bool:
+        """Live: legs the user closed by hand in the AngelOne app (hand_close.py, 10 Dec 2026). Each one is booked
+        at the user's fill from AngelOne's trade book (reason CLOSED_BY_HAND) after its own resting stop is cancelled
+        (if that stop had filled, it is booked as the stop). Nothing is ever bought or sold here. Returns True when
+        a leg was booked and no short leg is left open."""
+        if PAPER_MODE:
+            return False
+        legs = [{"key": str(i), "token": l.token, "symbol": l.symbol, "exch": EXCH, "side": l.side, "qty": l.qty,
+                 "product": "INTRADAY", "opened_at": l.opened_at, "own_oids": [l.sl_order_id]}
+                for i, l in enumerate(self.legs) if l.active]
+        try:
+            found = hand_close.check(ME, legs, hand_close.fetch_from(self.broker), say=tg)
+        except Exception as e:
+            log(f"hand close check failed: {e}")
+            return False
+        booked = False
+        for f in found:
+            leg = self.legs[int(f["key"])]
+            if f["action"] != "closed" or not leg.active:
+                continue
+            if leg.sl_order_id:
+                info = self.broker.cancel_confirm(leg.sl_order_id, "STOPLOSS")
+                if info is None:
+                    tg(f"⚠️ {leg.symbol} looks closed by hand, but its stop order could not be cancelled yet; "
+                       "trying again in a minute.")
+                    continue
+                filled = self.broker.filled_of(info) or (leg.qty if self.broker.status_of(info) == "complete" else 0)
+                leg.sl_order_id = ""
+                self.save_state()
+                if filled >= leg.qty:
+                    self._book_exit(leg, self.broker.avg_of(info) or leg.sl_px, "SL_HIT_EXCHANGE")
+                    booked = True
+                    continue
+            px = f["px"] or self.broker.ltp(EXCH, [leg.token]).get(str(leg.token)) or leg.entry_px
+            f["px"] = round(px, 2)
+            hand_close.note_event(ME, leg.symbol, leg.qty, f["px"], f["src"])
+            tg(hand_close.text(f))
+            self._book_exit(leg, f["px"], "CLOSED_BY_HAND")
+            booked = True
+        return booked and not any(l.active and l.side == "SELL" for l in self.legs)
 
     def _book_exit(self, leg: Leg, px: float, reason: str):
         leg.exit_px, leg.active, leg.exit_reason = px, False, reason

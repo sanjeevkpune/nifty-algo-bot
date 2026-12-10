@@ -93,8 +93,14 @@ def account_pnl():
         if not sess:
             return None, None
         smart = ao_session._attach(sess, 10)
-        res = smart.position() or {}
-        rows = res.get("data") or []
+        try:     # the bots' shared, cached position book (hand_close.py): one getPosition a minute for the whole VM
+            import hand_close
+            rows, _ = hand_close.book(lambda name: getattr(smart, name)(), "position", max_age=50)
+            if rows is None:
+                return None, None
+        except ImportError:
+            res = smart.position() or {}
+            rows = res.get("data") or []
         total, open_n = 0.0, 0
         for p in rows:
             pnl = p.get("pnl")
