@@ -56,6 +56,7 @@ SUITES = [
     ("Afternoon gate: skip PM straddles when day is green", "tests/test_pm_gate.py", 120),
     ("Dashboard: live and paper P&L kept apart", "tests/test_dashboard_pnl.py", 120),
     ("Dashboard: live desk (P&L line, bot switches)", "tests/test_dashboard_live.py", 120),
+    ("Dashboard: RSI shopping list (check, ideas, trade record)", "tests/test_dashboard_shopping.py", 120),
     ("Live P&L ledger (live trades only)", "tests/test_live_ledger.py", 120),
     ("Live P&L day-end check (lost rows added)", "tests/test_live_ledger_check.py", 120),
     ("Google Sheets quota retry + dashboard reads", "tests/test_gsheet_client.py", 120),

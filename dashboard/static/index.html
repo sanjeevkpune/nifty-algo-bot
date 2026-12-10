@@ -250,6 +250,40 @@ dialog.sw .warnbox{border:1px solid var(--bad);color:var(--bad);border-radius:10
 dialog.sw .acts{display:flex;gap:8px;justify-content:flex-end}
 .hmh-list{display:flex;flex-wrap:wrap;gap:8px}
 .hmh-list .pill{font-size:12.5px;padding:4px 12px;color:var(--fg)}
+/* RSI shopping list tab */
+.shop-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.shop-list{display:flex;flex-direction:column;gap:10px}
+details.si{border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
+details.si[open]{border-color:color-mix(in srgb,var(--v,var(--accent)) 45%,var(--line))}
+details.si>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(150px,1.4fr) repeat(3,minmax(64px,.5fr)) minmax(120px,.9fr) minmax(150px,1.3fr) 110px;gap:12px;align-items:center;padding:12px 14px}
+details.si>summary::-webkit-details-marker{display:none}
+.si .nm b{display:block;font-size:14px}.si .nm small{color:var(--muted);font-size:11.5px}
+.si .kv{display:flex;flex-direction:column;font-size:12.5px;font-variant-numeric:tabular-nums}.si .kv small{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
+.si .score{display:flex;flex-direction:column;gap:4px}
+.si .meter{height:7px;border-radius:5px;background:var(--panel2);overflow:hidden}.si .meter i{display:block;height:100%;background:var(--v);border-radius:5px}
+.si .vd{font-size:11.5px;font-weight:700;color:var(--v)}
+.si .act{font-size:12.5px;font-weight:600}
+.si .spark{width:110px;height:34px}
+.si .body{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;padding:4px 14px 16px}
+.si .body h4{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:6px 0}
+.si ul.sg{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.si ul.sg li{display:grid;grid-template-columns:18px 1fr;gap:6px}.si ul.sg li span.d{color:var(--muted);font-size:11.5px;display:block}
+.si ul.sg li.ok>i{color:var(--ok)}.si ul.sg li.no>i{color:var(--muted)}.si ul.sg li.bad>i{color:var(--bad)}
+.si ul.rs{margin:0;padding-left:18px;font-size:12.5px;display:flex;flex-direction:column;gap:5px}
+.si .news a{color:var(--fg);text-decoration:none}.si .news a:hover{text-decoration:underline}
+.si .news li{font-size:12.5px}.si .news .meta{color:var(--muted);font-size:11px}
+.si .tag{display:inline-block;font-size:10.5px;border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-left:4px;color:var(--muted)}
+.si .idea{border:1px dashed var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12.5px}
+.si .idea .big{font-size:14px;font-weight:700}
+.si .idea table{font-size:12px}.si .idea td,.si .idea th{padding:5px 8px}
+.si .idea .nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px}
+.si .idea .nums div{display:flex;flex-direction:column}.si .idea .nums small{color:var(--muted);font-size:10.5px}
+.shop-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+dialog.sw .legs{display:flex;flex-direction:column;gap:8px}
+dialog.sw .leg{display:grid;grid-template-columns:70px 74px 1fr 80px 60px 80px 24px;gap:6px;align-items:end}
+dialog.sw .leg select,dialog.sw .leg input,dialog.sw select{font:inherit;font-size:13px;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);min-width:0}
+dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:16px}
+@media (max-width:900px){details.si>summary{grid-template-columns:1fr 1fr 1fr}.si .spark{display:none}dialog.sw .leg{grid-template-columns:1fr 1fr 1fr}}
 </style>
 </head>
 <body>
@@ -300,6 +334,7 @@ dialog.sw .acts{display:flex;gap:8px;justify-content:flex-end}
       <button class="tab" data-t="hm">Hilega-Milega alerts</button>
       <button class="tab" data-t="hmp">Hilega-Milega paper</button>
       <button class="tab" data-t="hmh">Hilega-Milega hourly</button>
+      <button class="tab" data-t="shop">RSI shopping list</button>
       <button class="tab" data-t="sns">Sunshine &amp; Sunset</button>
       <button class="tab" data-t="mha">MACD HA spread</button>
       <button class="tab" data-t="sb">SAHI BTST</button>
@@ -413,6 +448,49 @@ dialog.sw .acts{display:flex;gap:8px;justify-content:flex-end}
     <details class="pb" id="pb-hmh" open></details>
     <div class="panel"><h3>Today's buy opportunities, newest first</h3><p class="muted" id="hmh-note"></p><div class="tw"><table id="hmh-today"></table></div></div>
     <div class="panel"><h3>Earlier alerts (last 300)</h3><div class="tw"><table id="hmh-history"></table></div></div>
+  </section>
+
+  <section id="shop" hidden>
+    <div class="banner" id="bn-shop"></div>
+    <div class="grid" id="shop-cards"></div>
+    <p class="err" id="shop-err" hidden></p>
+    <details class="pb" id="pb-shop"></details>
+    <div class="panel"><h3>Bottom 15: reversal check, news and option idea <span class="muted" id="shop-asof"></span></h3>
+      <div class="shop-bar"><div class="seg" id="shop-filter"><button type="button" data-f="all" class="on">All</button><button type="button" data-f="Strong reversal signs">Strong</button><button type="button" data-f="Early signs">Early</button><button type="button" data-f="Still falling">Still falling</button></div>
+        <span class="muted" id="shop-src"></span></div>
+      <div class="shop-list" id="shop-bottom"></div>
+      <p class="muted">A watch-list, not advice: the score counts chart signs only. Strikes, lot sizes and expiries are AngelOne's real contracts; premiums and margin come from AngelOne in market hours ("estimate" when not read yet). No order is ever placed from this page.</p></div>
+    <div class="panel"><h3>My trades on these stocks</h3>
+      <div class="shop-bar"><span class="muted">Recorded in the V2 sheet tab "Shopping Trades". Recording and closing need the settings PIN.</span><button class="btn primary" type="button" id="shop-add">Record a trade</button></div>
+      <div class="grid" id="shop-tcards"></div>
+      <h4 class="muted">Open</h4><div class="tw"><table id="shop-open"></table></div>
+      <h4 class="muted">Closed</h4><div class="tw"><table id="shop-closed"></table></div></div>
+    <div class="panel"><h3>The shopping list as in your sheet <span class="muted" id="shop-list-at"></span></h3>
+      <div class="shop-two"><div><h4 class="muted">Bottom 15 (below 20 DMA)</h4><div class="tw"><table id="shop-raw-bottom"></table></div></div>
+        <div><h4 class="muted">Top 15 (above 20 DMA)</h4><div class="tw"><table id="shop-raw-top"></table></div></div></div></div>
+    <dialog class="sw" id="shop-dlg" style="width:min(640px,96vw)"><form method="dialog" id="shop-form">
+      <h3 id="sd-title">Record a trade</h3>
+      <div id="sd-add">
+        <label>Stock (NSE symbol)<input type="text" id="sd-stock" list="sd-stocks" autocomplete="off" spellcheck="false"></label>
+        <datalist id="sd-stocks"></datalist>
+        <div class="muted" style="margin:8px 0 4px">Legs (a spread = two legs)</div>
+        <div class="legs" id="sd-legs"></div>
+        <button class="btn" type="button" id="sd-addleg" style="align-self:flex-start;margin-top:6px">+ leg</button>
+        <label style="margin-top:8px">Note (optional)<input type="text" id="sd-note" maxlength="200"></label>
+      </div>
+      <div id="sd-close" hidden>
+        <pre id="sd-trade"></pre>
+        <label>Exit price (0 if it expired worthless)<input type="number" id="sd-exit" step="0.05" min="0" inputmode="decimal"></label>
+        <label>Charges ₹ (blank = estimate)<input type="number" id="sd-charges" step="1" min="0" inputmode="decimal"></label>
+      </div>
+      <label>Settings PIN<input type="password" id="sd-pin" inputmode="numeric" autocomplete="off"></label>
+      <p class="err" id="sd-msg"></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+        <button class="btn" type="button" id="sd-cancel-trade" hidden>Cancel trade (entered by mistake)</button>
+        <button class="btn" type="button" id="sd-x">Close</button>
+        <button class="btn primary" type="button" id="sd-go">Save</button>
+      </div>
+    </form></dialog>
   </section>
 
   <section id="sns" hidden>
@@ -551,6 +629,7 @@ const STRAT = {
   hm: {name: 'Hilega-Milega weekly F&O alerts', c: '#10b981', icon: 'spread'},
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
   hmh: {name: 'Hilega-Milega hourly F&O scan', c: '#22c55e', icon: 'bolt'},
+  shop: {name: 'RSI shopping list', c: '#db2777', icon: 'shop'},
   sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
   mha: {name: 'MACD Heikin-Ashi credit spread', c: '#e11d48', icon: 'spread'},
   sb: {name: 'SAHI BTST option buying', c: '#84cc16', icon: 'bolt'},
@@ -1032,6 +1111,7 @@ function render() {
     table('hmh-today', today, cols, 'No buy opportunity yet today.');
     table('hmh-history', hist, cols, 'No earlier alerts.');
   }
+  if (vis('shop')) { if (SHOP && Date.now() - SHOP_AT < 55000) shopRender(); else loadShop(); }
   if (vis('hmp')) {
     const p = d.hmp || {summary: {}}, ps = p.summary || {}; banner('hmp', 'Paper', ['AngelOne prices']); playbook('hmp');
     cards('hmp-cards', [['Net worth', ps.net_worth, 'rs'], ['Total P&L', ps.total_p_l, 'rs', 1], ['Return on ₹40L', ps.return, 'pct', 1],
@@ -1335,6 +1415,153 @@ $('sw-go').addEventListener('click', async () => {
 });
 setInterval(() => { if (!$('live').hidden || Date.now() - LIVE_AT > 120000) loadLive(); }, 30000);
 loadLive();
+
+// ---------------------------------------------------------------- RSI shopping list (your sheet + bottom-15 check + your trades)
+let SHOP = null, SHOP_AT = 0, SHOP_F = 'all';
+const VCOL = {'Strong reversal signs': 'var(--ok)', 'Early signs': 'var(--gold)', 'Still falling': 'var(--bad)'};
+async function loadShop() {
+  try { const r = await fetch('/api/shop', {cache: 'no-store'}); const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status); SHOP = j; SHOP_AT = Date.now(); if (!$('shop').hidden) shopRender(); }
+  catch (err) { $('shop-err').hidden = false; $('shop-err').textContent = 'Could not load the shopping list: ' + err.message; }
+}
+function spark(vals) {
+  const s = sv('svg', {class: 'spark', viewBox: '0 0 110 34', 'aria-hidden': 'true'});
+  if (!vals || vals.length < 2) return s;
+  const lo = Math.min(...vals), hi = Math.max(...vals), k = (hi - lo) || 1;
+  const d = vals.map((v, i) => (i ? 'L' : 'M') + (i / (vals.length - 1) * 108 + 1).toFixed(1) + ' ' + (31 - (v - lo) / k * 28).toFixed(1)).join('');
+  s.append(sv('path', {d, fill: 'none', stroke: vals[vals.length - 1] >= vals[0] ? 'var(--ok)' : 'var(--bad)', 'stroke-width': 1.6}));
+  return s;
+}
+function kv(label, v, f, signed) { const d = el('div', 'kv'); d.append(el('small', '', label)); const b = el('span', '', v === null || v === undefined ? '—' : fmt(v, f)); if (signed) sign(b, v); d.append(b); return d; }
+function legTable(legs, lot) {
+  const t = el('table'), h = el('tr');
+  ['Leg', 'Strike', 'Expiry', 'Last ₹'].forEach((x) => h.append(el('th', '', x))); const th = el('thead'); th.append(h); t.append(th);
+  const tb = el('tbody');
+  legs.forEach((l) => { const r = el('tr'); r.append(el('td', '', l.side + ' ' + l.type), el('td', 'n', fmt(l.strike, 'p')), el('td', '', l.expiry), el('td', 'n', l.ltp === null || l.ltp === undefined ? '—' : fmt(l.ltp, 'p'))); tb.append(r); });
+  t.append(tb); return t;
+}
+function priceBox(p, lot) {
+  const n = el('div', 'nums'); p = p || {};
+  [['Credit per lot', p.credit_lot, 'rs'], ['Margin (' + (p.margin_src || '—') + ')', p.margin, 'rs'], ['Return on margin', p.rom_pct, 'pct'],
+   ['Break-even', p.breakeven, 'p'], ['Strike vs price', p.otm_pct, 'pct'], ['Max loss per lot', p.max_loss_lot, 'rs'], ['Lot size', lot, 'n']]
+    .forEach(([k, v, f]) => { if (v === undefined) return; const d = el('div'); d.append(el('small', '', k), el('b', '', v === null ? '—' : fmt(v, f))); n.append(d); });
+  return n;
+}
+function shopItem(s) {
+  const a = s.analysis || {}, idea = s.idea || {}, m = s.master || {}, v = a.verdict || 'Checking…';
+  const d = el('details', 'si'); d.style.setProperty('--v', VCOL[v] || 'var(--muted)');
+  const sm = el('summary');
+  const nm = el('div', 'nm'); nm.append(el('b', '', s.name), el('small', '', (s.symbol || '?') + (idea.fno === false ? ' · not F&O' : idea.fno ? ' · F&O, lot ' + idea.lot : '')));
+  const sc = el('div', 'score'); const bar = el('div', 'meter'), fill = el('i'); fill.style.width = ((a.score || 0) * 10) + '%'; bar.append(fill);
+  sc.append(el('span', 'vd', a.score === undefined ? 'Checking chart…' : v + ' · ' + a.score + '/10'), bar);
+  sm.append(nm, kv('CMP', s.cmp, 'p'), kv('RSI(14)', s.rsi ?? a.rsi, 'p'), kv('vs 20 DMA', s.vs20_pct, 'pct', 1), sc, el('div', 'act', idea.action || '—'), spark(a.spark));
+  d.append(sm);
+  const body = el('div', 'body');
+  // 1. reversal signs
+  const c1 = el('div'); c1.append(el('h4', '', 'Reversal signs' + (a.day ? ' (' + a.day + ' candle)' : '')));
+  const ul = el('ul', 'sg');
+  (a.signs || []).forEach((g) => { const li = el('li', g.bad ? 'bad' : g.ok ? 'ok' : 'no'); li.append(el('i', '', g.bad ? '✗' : g.ok ? '✓' : '·'));
+    const t = el('div', '', g.label + (g.ok ? ' (+' + g.pts + ')' : '')); t.append(el('span', 'd', g.detail)); li.append(t); ul.append(li); });
+  if (!(a.signs || []).length) ul.append(el('li', 'no', 'Chart check runs within a minute of opening this tab (Yahoo daily candles).'));
+  c1.append(ul);
+  const ctx = el('div', 'muted'); ctx.style.fontSize = '11.5px'; ctx.style.marginTop = '8px';
+  ctx.textContent = [a.chg5 !== undefined && a.chg5 !== null ? '5 days ' + fmt(a.chg5, 'pct') + (a.nifty5 !== undefined ? ' (NIFTY ' + fmt(a.nifty5, 'pct') + ')' : '') : '',
+    a.chg20 !== undefined && a.chg20 !== null ? '1 month ' + fmt(a.chg20, 'pct') : '', m.hi52 ? '52-wk ' + fmt(m.lo52, 'p') + '–' + fmt(m.hi52, 'p') : '', m.tech || ''].filter(Boolean).join(' · ');
+  c1.append(ctx);
+  // 2. why falling + news
+  const c2 = el('div'); c2.append(el('h4', '', 'Why it is falling'));
+  const rs = el('ul', 'rs'); (s.reasons || []).forEach((x) => rs.append(el('li', '', x))); c2.append(rs);
+  c2.append(el('h4', '', 'Latest news'));
+  const nl = el('ul', 'rs news');
+  (s.news || []).forEach((n) => { const li = el('li');
+    if (/^https:\/\//.test(n.link || '')) { const lk = el('a', '', n.title); lk.href = n.link; lk.target = '_blank'; lk.rel = 'noopener noreferrer'; li.append(lk); } else li.append(document.createTextNode(n.title));
+    (n.tags || []).forEach((t) => li.append(el('span', 'tag', t))); li.append(el('div', 'meta', n.source + ' · ' + n.at)); nl.append(li); });
+  if (!(s.news || []).length) nl.append(el('li', 'muted', 'No headlines found in the last 2 weeks (or news not read yet).'));
+  c2.append(nl);
+  // 3. option idea
+  const c3 = el('div'); c3.append(el('h4', '', 'Option-selling idea'));
+  const box = el('div', 'idea'); box.append(el('div', 'big', idea.action || '—'));
+  if (idea.why) box.append(el('div', 'muted', idea.why));
+  if (idea.expiry) box.append(el('div', 'muted', 'Expiry ' + idea.expiry + ' (' + idea.dte + ' days) · expected move ±' + fmt(idea.move, 'r')));
+  if ((idea.legs || []).length) { box.append(legTable(idea.legs, idea.lot), priceBox(idea.price, idea.lot));
+    const b = el('button', 'btn primary', 'Record this trade'); b.type = 'button'; b.addEventListener('click', () => openShopAdd(s.symbol, idea.legs, idea.action)); box.append(b); }
+  if (idea.alt_action) { box.append(el('div', 'act', idea.alt_action));
+    if ((idea.alt_legs || []).length) { box.append(legTable(idea.alt_legs, idea.lot), priceBox(idea.alt_price, idea.lot));
+      const b = el('button', 'btn', 'Record this one'); b.type = 'button'; b.addEventListener('click', () => openShopAdd(s.symbol, idea.alt_legs, idea.alt_action)); box.append(b); } }
+  c3.append(box);
+  body.append(c1, c2, c3); d.append(body);
+  return d;
+}
+function shopRender() {
+  const S = SHOP; if (!S || !DATA) return;
+  banner('shop', null, ['Your Google Sheet, read-only', 'Yahoo charts', S.news_src ? 'News: ' + S.news_src : 'News', 'AngelOne prices']); playbook('shop');
+  $('shop-err').hidden = !S.list_error; $('shop-err').textContent = S.list_error || '';
+  const b = S.bottom || [], cnt = (v) => b.filter((x) => (x.analysis || {}).verdict === v).length, ts = S.trade_summary || {};
+  cards('shop-cards', [['Strong reversal signs', cnt('Strong reversal signs'), 'n'], ['Early signs', cnt('Early signs'), 'n'], ['Still falling', cnt('Still falling'), 'n'],
+    ['F&O stocks in bottom 15', b.filter((x) => (x.idea || {}).fno).length, 'n'], ['My open P&L', ts.open_pnl ?? 0, 'rs', 1], ['My booked P&L', ts.booked ?? 0, 'rs', 1]]);
+  $('shop-asof').textContent = S.list_at ? '· sheet synced ' + S.list_at.slice(11, 16) : '';
+  $('shop-src').textContent = ['Charts ' + (S.candles_at || '—'), 'news ' + (S.news_at || '—'), 'premiums ' + (S.ltp_at || '—'), 'margin ' + (S.margin_at || '—'), S.ao_note].filter(Boolean).join(' · ');
+  const box = $('shop-bottom'), open = new Set([...box.querySelectorAll('details[open]')].map((x) => x.dataset.n));
+  box.replaceChildren(...b.filter((x) => SHOP_F === 'all' || (x.analysis || {}).verdict === SHOP_F).map((x) => { const d = shopItem(x); d.dataset.n = x.name; if (open.has(x.name)) d.open = true; return d; }));
+  if (!b.length) box.append(el('p', 'muted', S.list_error ? 'The sheet could not be read yet.' : 'Reading your sheet…'));
+  const tr = S.trades || [];
+  cards('shop-tcards', [['Open trades', ts.open ?? 0, 'n'], ['Open P&L (last price)', ts.open_pnl ?? 0, 'rs', 1], ['Closed / winners', (ts.closed ?? 0) + ' / ' + (ts.wins ?? 0)], ['Booked P&L, after charges', ts.booked ?? 0, 'rs', 1], ['Total', ts.total ?? 0, 'rs', 1]]);
+  ROWHOOK['shop-open'] = (r, row) => { const td = r.lastChild; const bt = el('button', 'btn', 'Close…'); bt.type = 'button'; bt.addEventListener('click', () => openShopClose(row)); td.append(bt); };
+  table('shop-open', tr.filter((t) => t.status === 'OPEN'), [['entered', 'Entered'], ['stock', 'Stock'], ['side', 'Side'], ['instrument', 'Type'], ['strike', 'Strike', 'p'], ['expiry', 'Expiry'], ['lots', 'Lots', 'n'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['ltp', 'Last', 'p'], ['open_pnl', 'Open P&L ₹', 'r'], ['idea', 'Idea'], ['note', 'Note'], ['_act', '']], 'No open trades. Use "Record a trade" or the button on an idea.');
+  table('shop-closed', tr.filter((t) => t.status !== 'OPEN').reverse(), [['entered', 'Entered'], ['stock', 'Stock'], ['side', 'Side'], ['instrument', 'Type'], ['strike', 'Strike', 'p'], ['expiry', 'Expiry'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['exit_date', 'Closed'], ['exit', 'Exit', 'p'], ['charges', 'Charges ₹', 'r'], ['pnl', 'P&L ₹', 'r'], ['status', 'Status'], ['note', 'Note']], 'No closed trades yet.');
+  $('shop-list-at').textContent = S.list_at ? '· ' + S.list_at + (S.list_src ? ' (' + S.list_src + ')' : '') : '';
+  const rc = [['name', 'Name'], ['cmp', 'CMP', 'p'], ['dma20', '20 DMA', 'p'], ['vs20_pct', 'vs 20D %', 'p'], ['chg1d_pct', '1 day %', 'p'], ['rsi', 'RSI', 'p']];
+  table('shop-raw-bottom', (S.bottom || []).map((x) => ({name: x.name, cmp: x.cmp, dma20: x.dma20, vs20_pct: x.vs20_pct, chg1d_pct: x.chg1d_pct, rsi: x.rsi})), rc, 'Nothing yet.');
+  table('shop-raw-top', S.top || [], rc, 'Nothing yet.');
+}
+$('shop-filter').querySelectorAll('button').forEach((x) => x.addEventListener('click', () => { SHOP_F = x.dataset.f; $('shop-filter').querySelectorAll('button').forEach((y) => y.classList.toggle('on', y === x)); shopRender(); }));
+// record / close dialog
+let SD = null;
+function legRow(l) {
+  const exp = ((SHOP || {}).expiries || {})[$('sd-stock').value.trim().toUpperCase()] || {}, r = el('div', 'leg');
+  const sel = (opts, v) => { const s = el('select'); opts.forEach((o) => { const op = el('option', '', o); op.value = o; s.append(op); }); if (v) s.value = v; return s; };
+  const inst = sel(['PE', 'CE', 'EQ'], l.type || l.instrument), side = sel(['SELL', 'BUY'], l.side);
+  const ex = sel((exp.expiries || []).length ? exp.expiries : [l.expiry || ''], l.expiry);
+  const mk = (ph, v, step) => { const i = el('input'); i.type = 'number'; i.placeholder = ph; i.step = step; if (v !== undefined && v !== null) i.value = v; return i; };
+  const strike = mk('strike', l.strike, '0.05'), lots = mk(l.type === 'EQ' ? 'shares' : 'lots', l.lots || 1, '1'), price = mk('price', l.ltp ?? '', '0.05');
+  const x = el('button', '', '×'); x.type = 'button'; x.title = 'Remove leg'; x.addEventListener('click', () => r.remove());
+  inst.addEventListener('change', () => { const eq = inst.value === 'EQ'; strike.disabled = eq; ex.disabled = eq; lots.placeholder = eq ? 'shares' : 'lots'; });
+  r.append(inst, side, ex, strike, lots, price, x); r._get = () => ({instrument: inst.value, side: side.value, expiry: ex.value, strike: strike.value, lots: lots.value, qty: lots.value, price: price.value});
+  if (inst.value === 'EQ') { strike.disabled = true; ex.disabled = true; }
+  return r;
+}
+function openShopAdd(sym, legs, idea) {
+  SD = {mode: 'add', idea: idea || ''};
+  $('sd-title').textContent = 'Record a trade'; $('sd-add').hidden = false; $('sd-close').hidden = true; $('sd-cancel-trade').hidden = true;
+  const dl = $('sd-stocks'); dl.replaceChildren(...((SHOP || {}).fno || []).map((s) => { const o = el('option'); o.value = s; return o; }));
+  $('sd-stock').value = sym || ''; $('sd-note').value = ''; $('sd-pin').value = ''; $('sd-msg').textContent = '';
+  $('sd-legs').replaceChildren(...(legs && legs.length ? legs : [{type: 'PE', side: 'SELL'}]).map(legRow));
+  $('sd-go').textContent = 'Save trade'; $('sd-go').disabled = false; $('shop-dlg').showModal();
+}
+function openShopClose(t) {
+  SD = {mode: 'close', t};
+  $('sd-title').textContent = 'Close ' + t.stock + ' ' + (t.instrument === 'EQ' ? 'shares' : t.strike + ' ' + t.instrument); $('sd-add').hidden = true; $('sd-close').hidden = false; $('sd-cancel-trade').hidden = false;
+  $('sd-trade').textContent = t.side + ' ' + t.qty + ' × ' + t.symbol + ' at ' + t.entry + ' on ' + t.entered + (t.ltp ? '\nLast price ' + t.ltp + ' · open P&L ₹' + INR.format(t.open_pnl || 0) : '');
+  $('sd-exit').value = t.ltp ?? ''; $('sd-charges').value = ''; $('sd-pin').value = ''; $('sd-msg').textContent = '';
+  $('sd-go').textContent = 'Close trade'; $('sd-go').disabled = false; $('shop-dlg').showModal();
+}
+$('sd-addleg').addEventListener('click', () => $('sd-legs').append(legRow({type: 'PE', side: 'BUY'})));
+$('sd-stock').addEventListener('change', () => { const legs = [...$('sd-legs').children].map((r) => { const g = r._get(); return {...g, type: g.instrument}; }); $('sd-legs').replaceChildren(...legs.map(legRow)); });
+$('sd-x').addEventListener('click', () => $('shop-dlg').close());
+$('shop-add').addEventListener('click', () => openShopAdd('', null, ''));
+async function shopSend(body) {
+  if (!$('sd-pin').value) { $('sd-msg').textContent = 'Enter the settings PIN.'; return; }
+  $('sd-go').disabled = true; $('sd-msg').textContent = 'Saving…';
+  const j = await post(SD.mode === 'add' ? '/api/shop/add' : '/api/shop/close', {...body, pin: $('sd-pin').value});
+  if (j.ok) { $('sd-msg').textContent = j.note || 'Saved to the V2 sheet.'; setTimeout(() => { $('shop-dlg').close(); loadShop(); }, 900); }
+  else { $('sd-msg').textContent = j.error || 'Refused.'; $('sd-go').disabled = false; }
+}
+$('sd-go').addEventListener('click', () => {
+  if (SD.mode === 'add') shopSend({stock: $('sd-stock').value.trim().toUpperCase(), legs: [...$('sd-legs').children].map((r) => r._get()), note: $('sd-note').value, idea: SD.idea});
+  else shopSend({id: SD.t.id, action: 'close', price: $('sd-exit').value, charges: $('sd-charges').value});
+});
+$('sd-cancel-trade').addEventListener('click', () => shopSend({id: SD.t.id, action: 'cancel'}));
+setInterval(() => { if (!$('shop').hidden) loadShop(); }, 60000);
 
 // ---------------------------------------------------------------- data + navigation
 async function load() {
