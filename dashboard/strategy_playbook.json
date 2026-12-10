@@ -920,6 +920,81 @@
       }
     ]
   },
+  "shop": {
+    "tagline": "Your RSI shopping list (Google Sheet), synced every 2 minutes, with a reversal check, news and an option-selling idea for each of the bottom 15 stocks.",
+    "style": "Watch-list · your own trades",
+    "facts": [
+      [
+        "Source",
+        "MySwingTradingTracker → ShoppingList (read-only)"
+      ],
+      [
+        "Sync",
+        "every 2 min while the tab is open"
+      ],
+      [
+        "Charts",
+        "Yahoo daily candles (no AngelOne calls)"
+      ],
+      [
+        "News",
+        "Google News RSS (India), Yahoo Finance as backup"
+      ],
+      [
+        "Premiums / margin",
+        "AngelOne, saved 9:10 session only, every 5 min / hour"
+      ],
+      [
+        "Trades",
+        "V2 sheet tab 'Shopping Trades'"
+      ]
+    ],
+    "rules": [
+      {
+        "kind": "entry",
+        "title": "Reversal check (score out of 10)",
+        "items": [
+          "RSI(14) turning up, 2 points if it hooks up from below 35 in the last 5 days (1 if only ticking up).",
+          "Bullish RSI divergence: a lower price low in the last 5 days with a higher RSI low than the low 6-30 days ago (2).",
+          "Bullish candle today or yesterday: engulfing, morning star, piercing line, hammer, harami (2).",
+          "Buying volume: a green day on 1.5x the 20-day average volume (1). A red day on heavy volume takes 1 point off.",
+          "Near support: within 3% above the 60-day swing low, the 52-week low or the 200 DMA (1).",
+          "Daily turn: close above yesterday's high or above a rising 5-day EMA (1). Weekly: above the 10-week average or weekly RSI turning up from below 40 (1).",
+          "6 or more = strong reversal signs, 3-5 = early signs, 0-2 = still falling."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "Why it is falling",
+        "items": [
+          "Group-wide (2+ stocks of the same group in the bottom 15), with the market (NIFTY 5-day move) or stock-specific.",
+          "Below the 200 DMA (long-term downtrend) or only below the 50 DMA (pullback).",
+          "News headlines of the last 2 weeks tagged: results, regulator / legal, broker downgrade, stake sale, management, sector / macro, positive."
+        ]
+      },
+      {
+        "kind": "add",
+        "title": "Option-selling idea (F&O stocks only)",
+        "items": [
+          "Expiry: the nearest monthly with at least 12 days left, else the next month.",
+          "Put strike: about one expected move below the price (20-day volatility × √days), or at the support if that is lower but within 2 moves.",
+          "Strong signs: sell that put (only if you are happy to own the shares at strike minus premium); a put credit spread is shown as the safer choice.",
+          "Early signs: put credit spread (bought put about 4% of the price lower).",
+          "Still falling: wait. A bear call spread above the 20 DMA is shown as the alternative.",
+          "Margin from AngelOne's margin calculator (carry-forward); 'estimate' = 20% of contract value (naked) or the spread width (spread)."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Your trades",
+        "items": [
+          "Record and close your own trades from the tab with the settings PIN. They go to the V2 sheet tab 'Shopping Trades', not to the bots' Live P&L.",
+          "Open P&L uses AngelOne's last price; closed P&L is net of the charges you enter (or an estimate: ₹20 an order, STT, exchange, GST, stamp).",
+          "No orders are ever placed: this tab only reads prices and records what you did."
+        ]
+      }
+    ]
+  },
   "sns": {
     "tagline": "Hedged ATM straddles on NIFTY and SENSEX, only on the expiry day and the day before.",
     "style": "Intraday · hedged straddle",
