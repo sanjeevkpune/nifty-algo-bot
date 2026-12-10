@@ -68,6 +68,7 @@ Telegram.
 | Hilega-Milega alerts | V2 sheet: `HM_Trades`, `HM_Signals`, `HM_Weekly` (written by the weekly GitHub workflow; every signal, no cap) |
 | Sunshine & Sunset | V2 sheet: `SnS_Paper_Trades`, `SnS_Paper_Daily` |
 | MACD HA spread | V2 sheet: `MACD_HA_Trades`, `MACD_HA_Daily`, `MACD_HA_Signals` (macd_ha/macd_ha_bot.py), plus its Tradetron backtest (id `macd_v2` in the `Strategy ...` tabs) |
+| RSI shopping list | your MySwingTradingTracker sheet (`SHOP_GSHEET_ID`, read-only): `ShoppingList`, `MasterTracker`; your trades in V2 `Shopping Trades` |
 | Backtests | V2 sheet: `Strategy Rules`, `Strategy Backtests 5L`, `Strategy Monthly 5L` (every option-selling strategy on one basis: 5 lots, ₹12L), then `Tradetron Backtests`, `Tradetron v4 Monthly`, `ETF Backtest` |
 | Backtest comparison | the same `Strategy ...` tabs, side by side: return per year bars, a ranking table (incl. return ÷ drawdown, winning months), every strategy's running total on one chart, P&L by year, and the ETF backtest on its own basis |
 
@@ -90,6 +91,50 @@ no Tradetron login. Ask Claude to refresh them after a new backtest.
 
 Nothing private is in the repo: sheet ids come from `/etc/trade-config/*.env`, the sheets are read with the
 existing `service_account.json`, and the login lives in `/etc/trade-config/dashboard.env` on the VM.
+
+## RSI shopping list (tab, 10 Dec 2026)
+
+Your own Google Sheet **MySwingTradingTracker**, tab **ShoppingList** (top 15 above the 20 DMA, bottom 15 below it),
+plus the MasterTracker rows behind it, shown read-only and re-read every 2 minutes while the tab is open
+(`dashboard/shopping.py`). Nothing is ever written to that sheet.
+
+**One-time step:** share that sheet with the service account (the `client_email` in `service_account.json`,
+`algo-logger@...iam.gserviceaccount.com`) as **Viewer**. Until then the tab says so (it can also read the sheet if it
+is shared "anyone with the link can view"). Another sheet: `SHOP_GSHEET_ID=<id>` in `dashboard.env`.
+
+For each **bottom 15** stock:
+- **Reversal check, score 0-10** on Yahoo daily candles (weekly built from them): RSI(14) turning up / hooking up from
+  below 35, bullish RSI divergence, bullish candle (engulfing, morning star, piercing, hammer, harami), buying volume
+  (1.5x the 20-day average on a green day; heavy volume on a red day costs a point), near support (60-day swing low,
+  52-week low, 200 DMA), daily turn (close above yesterday's high / rising 5-day EMA), weekly trend.
+  6+ = strong reversal signs, 3-5 = early signs, 0-2 = still falling.
+- **News and why it is falling**: Google News RSS (India, English, last 14 days; Yahoo Finance search as backup), both
+  reachable from the VM with no key. Headlines are tagged (results, regulator / legal, broker downgrade, stake sale,
+  management, sector / macro, positive) and combined with group-wide selling (2+ of the same group in the list), the
+  NIFTY 5-day move and the 50/200 DMA into a "likely reasons" list.
+- **Option-selling idea, F&O stocks only** (AngelOne scrip master: real strikes, lot sizes, monthly expiries; nearest
+  expiry with 12+ days left). Strong signs: sell a put about one expected move below (or at support), with a put
+  credit spread as the safer choice. Early signs: put credit spread. Still falling: wait (a bear call spread above the
+  20 DMA is shown as the alternative). Premium, credit per lot, break-even, max loss and **margin** (AngelOne margin
+  calculator, carry-forward; "estimate" when not read: 20% of contract value naked, spread width for a spread).
+- **Your trades**: "Record a trade" (or the button on an idea) saves your manual trade, one row per leg, to the V2 sheet
+  tab **Shopping Trades** (made on first use); "Close…" records the exit price and charges (blank = estimate) and
+  books the P&L; "Cancel trade" marks a mistaken entry CANCELLED. Same settings PIN and lock-out as the bot switches.
+  Open P&L at AngelOne's last price. These trades are not part of the bots' Live P&L or the header totals.
+
+Limits it respects (everything is lazy: nothing runs unless the tab was opened in the last 30 minutes):
+- Google Sheets: 2 reads per sync of your sheet (every 2 min); the Shopping Trades tab rides in the dashboard's
+  existing V2 batch read; a record or close is 1-3 writes.
+- AngelOne: only the session the 9:10 login saved (never logs in), market hours only, one batched LTP call every
+  5 minutes and one margin call per idea per hour, all counted in the shared `state/ao_quota.json` meter, and skipped
+  whenever the account has used 60% of its hourly limit (`SHOP_AO_MAX_PCT`), so the bots always come first.
+- Yahoo candles every 15 min in market hours (3 h otherwise); news every 30 min. The scrip master (40 MB) is fetched
+  once a day in a child process and slimmed to `state/shop_scrip.json`. The last results are kept in
+  `state/shop_analysis.json`, so an evening view still shows the day's premiums.
+
+Settings (`dashboard.env`, optional): `SHOP_GSHEET_ID`, `SHOP_SYNC_SECS=120`, `SHOP_PRICE_SECS=300`,
+`SHOP_MARGIN_SECS=3600`, `SHOP_NEWS_SECS=1800`, `SHOP_IDLE_MINS=30`, `SHOP_MIN_DTE=12`, `SHOP_AO_MAX_PCT=60`, `SHOP_NEWS=0`.
+Test: `python3 tests/test_dashboard_shopping.py` (offline).
 
 ## How it gets there
 

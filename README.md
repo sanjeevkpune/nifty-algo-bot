@@ -481,7 +481,8 @@ tests/                      Offline tests of the root bots and helpers (run_all_
                             quota retry; test_reliability.py = read-only diagnostics of the Adaptive Strangle on the VM
 
 etf_dukan/                  ETF ki Dukan bot, its own README, setup script and setup check
-dashboard/                  Strategy Desk: password-protected dashboard on port 8080 (see dashboard/README.md)
+dashboard/                  Strategy Desk: password-protected dashboard on port 8080, incl. the RSI shopping list tab
+                            (your sheet + bottom-15 reversal check, news, option ideas, your own trades; see dashboard/README.md)
 hilega_milega/              Hilega-Milega weekly F&O alerts (alerts only, runs on GitHub, not the VM)
 sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle on AngelOne, paper or live (see its README)
 macd_ha/                    MACD Heikin-Ashi 2h monthly NIFTY credit spread, positional, paper or live (see its README)
