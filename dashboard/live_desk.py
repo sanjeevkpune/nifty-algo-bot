@@ -8,6 +8,9 @@ Three parts, all used by server.py:
      * "live" / "paper": the sum of the bots' own "today so far" (booked + open legs at the last price)
      * "bots": each bot's "today so far"
    Points go to state/dash_pnl_<yyyymmdd>.json, so a dashboard restart keeps the day's line.
+   Every day is kept (10 Dec 2026, user asked): after the day ends the file is gzipped to
+   dash_pnl_<yyyymmdd>.json.gz (about 85 KB -> 10-25 KB a day, so a few MB a year), and history() turns any
+   date range into 1m / 5m / 15m / 1h / 1D bars for the "P&L history" chart.
    AngelOne is read ONLY through the session the 8:10 login already saved (ao_session.read_session);
    the dashboard never logs in or out, so it can never knock a trading bot off its session.
 
@@ -28,6 +31,7 @@ Settings (/etc/trade-config/dashboard.env):
   DASH_SAMPLE_SECS    default 60
 """
 import datetime as dt
+import gzip
 import json
 import os
 import subprocess
@@ -121,11 +125,142 @@ def day_file(day):
 
 
 def read_day(day):
+    """The day's points, from the plain file (today) or the gzipped one (finished days). [] if none."""
+    path = day_file(day)
     try:
-        with open(day_file(day)) as f:
+        if os.path.exists(path):
+            with open(path) as f:
+                return json.load(f).get("points", [])
+        with gzip.open(path + ".gz", "rt") as f:
             return json.load(f).get("points", [])
     except Exception:
         return []
+
+
+def compact_old(today):
+    """Gzip every finished day's file (any day before today). Safe to run any time: a day already gzipped,
+    or one that fails, is left as it is. Returns how many files it packed."""
+    n = 0
+    try:
+        names = os.listdir(STATE_DIR)
+    except OSError:
+        return 0
+    for name in names:
+        if not (name.startswith("dash_pnl_") and name.endswith(".json")) or len(name) != len("dash_pnl_20261210.json"):
+            continue
+        if name[9:17] >= f"{today:%Y%m%d}":
+            continue
+        src = os.path.join(STATE_DIR, name)
+        try:
+            fd, tmp = tempfile.mkstemp(dir=STATE_DIR, prefix=".dash_pnl_gz_")
+            with open(src, "rb") as fin, os.fdopen(fd, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
+                gz.write(fin.read())
+            os.replace(tmp, src + ".gz")
+            os.remove(src)
+            n += 1
+        except Exception as e:
+            print(f"could not gzip {name}: {e}", flush=True)
+    return n
+
+
+def saved_days():
+    """Every date that has a saved P&L file, oldest first."""
+    out = set()
+    try:
+        for name in os.listdir(STATE_DIR):
+            if name.startswith("dash_pnl_") and (name.endswith(".json") or name.endswith(".json.gz")):
+                try:
+                    out.add(dt.date(int(name[9:13]), int(name[13:15]), int(name[15:17])))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return sorted(out)
+
+
+# ---------------------------------------------------------------- P&L history (bars for the chart)
+TIMEFRAMES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60, "1D": 0}
+SERIES = ("account", "live")
+MAX_BARS = 20000            # 1m over ~50 trading days; the page asks for a shorter range or a bigger timeframe after that
+_CACHE = {}                 # finished days never change: (date, tf minutes) -> bars, only for 15m/1h/1D (small)
+
+
+def _day_bars(day, today, tf_min):
+    """Bars of one day. Finished days at 15m and above are kept in memory (1-27 bars a day, so even a year of
+    them is a few MB); 1m/5m are rebuilt from the file each time (a gzipped day reads in a few ms)."""
+    if day >= today or tf_min in (1, 5):
+        return bars_for_day(day, read_day(day), tf_min)
+    key = (day, tf_min)
+    if key not in _CACHE:
+        if len(_CACHE) > 1500:
+            _CACHE.clear()
+        _CACHE[key] = bars_for_day(day, read_day(day), tf_min)
+    return _CACHE[key]
+
+
+def _ohlc(vals, prev=None):
+    """[open, high, low, close]. Like a price chart, a bar opens where the last one closed (prev), so a
+    1-minute bar is a real candle and not a dash."""
+    vals = [v for v in vals if isinstance(v, (int, float))]
+    if not vals:
+        return None
+    o = prev if isinstance(prev, (int, float)) else vals[0]
+    return [o, max(o, *vals), min(o, *vals), vals[-1]]
+
+
+def bars_for_day(day, points, tf_min):
+    """One day's points -> bars. tf_min 0 = the whole day as one bar. Buckets start at 9:15 like NSE charts
+    (9:15, 9:20, ... for 5m; 9:15, 10:15, ... for 1h). Each series = [open, high, low, close]; the first bar of
+    the day opens at its first reading, later bars at the previous bar's close."""
+    groups = {}
+    for p in points:
+        try:
+            h, m = map(int, p["t"].split(":"))
+        except Exception:
+            continue
+        mins = h * 60 + m - 555
+        key = 0 if tf_min == 0 else max(0, mins) // tf_min * tf_min
+        groups.setdefault(key, []).append(p)
+    out, prev = [], {}
+    for key in sorted(groups):
+        g = groups[key]
+        bar = {"d": day.isoformat(), "t": "09:15" if tf_min == 0 else f"{(555 + key) // 60:02d}:{(555 + key) % 60:02d}"}
+        for s in SERIES:
+            bar[s] = _ohlc([p.get(s) for p in g], prev.get(s))
+            if bar[s]:
+                prev[s] = bar[s][3]
+        last = g[-1]
+        bar["bots"] = last.get("bots") or {}
+        bar["last_t"] = last.get("t")
+        out.append(bar)
+    return out
+
+
+def history(start, end, tf, today=None):
+    """Bars from start to end (dates, inclusive) at timeframe tf ("1m", "5m", "15m", "1h", "1D").
+    -> {"tf", "from", "to", "bars": [...], "days": n, "first_day", "truncated": bool, "bytes_on_disk"}"""
+    if tf not in TIMEFRAMES:
+        raise ValueError("Timeframe must be one of " + ", ".join(TIMEFRAMES))
+    today = today or now_ist().date()
+    all_days = saved_days()
+    days = [d for d in all_days if start <= d <= end]
+    bars, truncated = [], False
+    for d in reversed(days):              # newest first, so a cut keeps the most recent bars
+        b = _day_bars(d, today, TIMEFRAMES[tf])
+        if len(bars) + len(b) > MAX_BARS:
+            truncated = True
+            break
+        bars[:0] = b
+    size = 0
+    for d in all_days:
+        for suffix in ("", ".gz"):
+            try:
+                size += os.path.getsize(day_file(d) + suffix)
+            except OSError:
+                pass
+    return {"tf": tf, "from": start.isoformat(), "to": end.isoformat(), "bars": bars,
+            "days": len({b["d"] for b in bars}), "first_day": all_days[0].isoformat() if all_days else None,
+            "saved_days": len(all_days), "truncated": truncated, "bytes_on_disk": size}
 
 
 def _write_day(day, points):
@@ -170,8 +305,15 @@ class Sampler(threading.Thread):
         return p
 
     def run(self):
+        packed_for = None
         while True:
             t = now_ist()
+            if packed_for != t.date():      # once a day (and at start): gzip the finished days
+                try:
+                    compact_old(t.date())
+                except Exception as e:
+                    print(f"P&L files not packed: {e}", flush=True)
+                packed_for = t.date()
             if in_session(t, self.holidays):
                 try:
                     self.sample_once(t)

@@ -1094,6 +1094,54 @@ def demo_points():
     return pts
 
 
+def demo_history(start, end, tf):
+    """Fake saved days for the demo page: the last ~120 trading days, minute points, a random walk per day."""
+    import datetime as dt
+    import random
+    tfm = live_desk.TIMEFRAMES[tf]
+    bars, d, today = [], start, today_ist()
+    now = live_desk.now_ist()
+    while d <= min(end, today):
+        if d.weekday() < 5 and (today - d).days < 170:
+            r = random.Random(d.toordinal())
+            acc = live = gap = 0.0
+            pts = []
+            for i in range(391 if d < today else min(391, max(1, now.hour * 60 + now.minute - 554))):
+                live += r.gauss(0.6, 160)
+                gap = (gap if i else 0.0) + r.gauss(-1.5, 25)       # hand trades / charges make the account drift off
+                acc = live + gap
+                t = 555 + i
+                pts.append({"t": f"{t // 60:02d}:{t % 60:02d}", "account": round(acc), "live": round(live),
+                            "bots": {"adaptive": round(live * .4), "v4": round(live * .35), "sns": round(live * .25)}})
+            bars += live_desk.bars_for_day(d, pts, tfm)
+        d += dt.timedelta(days=1)
+    bars = bars[-live_desk.MAX_BARS:]
+    return {"tf": tf, "from": start.isoformat(), "to": end.isoformat(), "bars": bars,
+            "days": len({b["d"] for b in bars}), "first_day": (today - dt.timedelta(days=169)).isoformat(),
+            "saved_days": 120, "truncated": False, "bytes_on_disk": 120 * 15000}
+
+
+def pnl_history(query):
+    """/api/pnl_history?tf=5m&from=2026-11-01&to=2026-12-10 -> bars (live_desk.history)."""
+    import datetime as dt
+    from urllib.parse import parse_qs
+    q = {k: v[-1] for k, v in parse_qs(query or "").items()}
+    today = today_ist()
+    try:
+        end = dt.date.fromisoformat(q.get("to") or today.isoformat())
+        start = dt.date.fromisoformat(q.get("from") or (end - dt.timedelta(days=30)).isoformat())
+    except ValueError:
+        raise ValueError("Dates must look like 2026-12-10.")
+    if start > end:
+        start, end = end, start
+    tf = q.get("tf") or "5m"
+    if DEMO:
+        if tf not in live_desk.TIMEFRAMES:
+            raise ValueError("Unknown timeframe.")
+        return demo_history(start, end, tf)
+    return live_desk.history(start, end, tf, today)
+
+
 def hm_hourly():
     """Hourly Hilega-Milega scan results, if that scanner has written its file (hilega_milega/state/hm_hourly.json)."""
     try:
@@ -1278,6 +1326,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/shop":
             try:
                 return self.send(200, json.dumps(shop_data(), default=str).encode(), "application/json")
+            except Exception as e:
+                return self.send(500, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
+        if path == "/api/pnl_history":
+            try:
+                body = json.dumps(pnl_history(self.path.partition("?")[2]), separators=(",", ":")).encode()
+                return self.send(200, body, "application/json")
+            except ValueError as e:
+                return self.send(400, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
             except Exception as e:
                 return self.send(500, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
         if path == "/api/live":
