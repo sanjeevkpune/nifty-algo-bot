@@ -5,18 +5,18 @@ ao_session.py  --  ONE AngelOne login a day, shared by every AngelOne bot on the
 Why: up to six bots use the same AngelOne account (Adaptive Strangle live, Lemonn v3 / v4, Sunshine &
 Sunset, ETF ki Dukan, Hilega-Milega paper). Each used to log in on its own, and a logout (or a new
 login) could end another bot's session. Now:
-  * 09:10 IST  `python3 ao_session.py login`   logs in once and saves the session to
-               state/ao_session.json (owner-only file, never in git). Retries every 30 s until 09:30;
+  * 08:10 IST  `python3 ao_session.py login`   logs in once and saves the session to (08:10 from 10 Dec 2026, user;
+               VM now runs 08:00-16:30) state/ao_session.json (owner-only file, never in git). Retries every 30 s until 09:05;
                Telegram rings if it still fails, and the bots then log in on their own (see below).
-  * every bot  `ao_session.connect(name)`        reuses that session. A bot started before 09:10 (Lemonn v4
+  * every bot  `ao_session.connect(name)`        reuses that session. A bot started before the login (Lemonn v4
                starts 09:08) waits for it until AO_SESSION_WAIT_UNTIL (09:14). If there is still no session
                then, the first bot logs in itself and saves it for the others (file lock, so only one login).
   * mid-day    a call answered "Invalid Token" / AG8001-AG8003: the bot takes the session another bot has
                already renewed, or logs in once and saves it (file lock). At most AO_SESSION_MAX_RENEWS a day
                per bot. A rejected placeOrder (the library hides the reason) is checked with one cheap call
                and retried once only if the token really was bad, so an order is never sent twice.
-  * 15:45 IST  `python3 ao_session.py logout`  waits until no AngelOne bot is still running (their cron
-               locks, the Adaptive Strangle's run lock), at most until 15:58, then logs out and deletes the file.
+  * 16:25 IST  `python3 ao_session.py logout`  waits until no AngelOne bot is still running (their cron
+               locks, the Adaptive Strangle's run lock), at most until 16:28, then logs out and deletes the file.
   * No bot logs out by itself any more: terminateSession through a shared session does nothing.
   * price calls (getMarketData / ltpData) are counted for the whole account in state/ao_quota.json, because
                AngelOne allows 500 a minute and 5000 an hour per endpoint for ALL bots together. From 80% of
@@ -27,7 +27,7 @@ The session belongs to the app key it was made with, so every bot uses API_KEY (
 LEMONN_AO_API_KEY / EKD_API_KEY / SNS_API_KEY are used only with AO_SHARED_SESSION=0).
 
 Settings (config.env, all optional): AO_SHARED_SESSION=1 (0 = every bot logs in on its own, as before),
-AO_SESSION_FILE, AO_SESSION_WAIT_UNTIL=09:14, AO_SESSION_LOGIN_UNTIL=09:30, AO_SESSION_LOGOUT_LATEST=15:58,
+AO_SESSION_FILE, AO_SESSION_WAIT_UNTIL=09:14, AO_SESSION_LOGIN_UNTIL=09:05, AO_SESSION_LOGOUT_LATEST=16:28,
 AO_SESSION_MAX_RENEWS=4, AO_QUOTE_PRIORITY=adaptive strangle, AO_QUOTE_HOUR_LIMIT=5000, AO_QUOTE_MIN_LIMIT=500,
 AO_QUOTE_SOFT_PCT=80, AO_QUOTE_SLOW_SECS=3.
 
@@ -69,8 +69,8 @@ def _env(name, default=None):
 SHARED = _env("AO_SHARED_SESSION", "1") != "0"
 SESSION_FILE = _env("AO_SESSION_FILE", os.path.join(HERE, "state", "ao_session.json"))
 WAIT_UNTIL = _env("AO_SESSION_WAIT_UNTIL", "09:14")
-LOGIN_UNTIL = _env("AO_SESSION_LOGIN_UNTIL", "09:30")
-LOGOUT_LATEST = _env("AO_SESSION_LOGOUT_LATEST", "15:58")
+LOGIN_UNTIL = _env("AO_SESSION_LOGIN_UNTIL", "09:05")
+LOGOUT_LATEST = _env("AO_SESSION_LOGOUT_LATEST", "16:28")
 MAX_RENEWS = int(_env("AO_SESSION_MAX_RENEWS", "4"))
 TOKEN_ERRORS = ("invalid token", "ag8001", "ag8002", "ag8003", "token expired", "tokenexception")
 RATE_ERRORS = ("exceeding access rate", "access denied because of exceeding", "ab1004", "too many requests")
@@ -308,7 +308,7 @@ class SharedSmart:
             return attr
         if name == "terminateSession":
             if self._shared:
-                return lambda *a, **k: {"status": True, "message": "shared session: logout is done by ao_session.py at 15:45"}
+                return lambda *a, **k: {"status": True, "message": "shared session: logout is done by ao_session.py at 16:25"}
             return attr
         if name in ("generateSession", "setAccessToken", "setRefreshToken", "setFeedToken", "setUserId"):
             return attr
@@ -377,7 +377,7 @@ class SharedSmart:
 
 def connect(who, log=print, timeout=15, wait=True):
     """The SmartConnect a bot should use (wrapped in SharedSmart). Shared mode: reuse today's session,
-    waiting for the 09:10 login until AO_SESSION_WAIT_UNTIL; after that the first bot logs in and saves it."""
+    waiting for the 08:10 login until AO_SESSION_WAIT_UNTIL; after that the first bot logs in and saves it."""
     if not SHARED:
         return SharedSmart(_login(timeout, log), who, log, shared=False, timeout=timeout)
     deadline = _at(WAIT_UNTIL)
@@ -391,7 +391,7 @@ def connect(who, log=print, timeout=15, wait=True):
         if not wait or now_ist() >= deadline:
             break
         if not told:
-            log(f"Waiting for the shared AngelOne session (09:10 login) until {WAIT_UNTIL}...")
+            log(f"Waiting for the shared AngelOne session (08:10 login) until {WAIT_UNTIL}...")
             told = True
         time.sleep(5)
     smart, fresh = _get_or_login(who, timeout, log)
@@ -481,7 +481,7 @@ def cmd_logout():
         _delete()
         return 0
     if busy:
-        _tg(f"⚠️ Still running at {LOGOUT_LATEST}: {', '.join(busy)}. Logging out anyway (the VM stops at 16:00).")
+        _tg(f"⚠️ Still running at {LOGOUT_LATEST}: {', '.join(busy)}. Logging out anyway (the VM stops at 16:30).")
     try:
         res = _attach(s, 15).terminateSession(_creds()[1])
         ok = bool(res and res.get("status"))

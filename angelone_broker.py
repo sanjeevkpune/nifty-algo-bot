@@ -8,7 +8,7 @@ TOTP, same scrip master, same marketable-LIMIT exits that are re-priced after a 
 
 Several bots share ONE AngelOne account (Adaptive Strangle live, Sunshine & Sunset, ETF ki Dukan,
 these two). Rules this module keeps so they do not trip over each other:
-  * One shared session (ao_session.py logs in at 09:05 and out at 15:45), never a logout here. A rejected
+  * One shared session (ao_session.py logs in at 08:10 and out at 16:25), never a logout here. A rejected
     token ("Invalid Token", AG8001-AG8003) is answered by the renewed shared session or one fresh login.
   * Every API call goes through one throttle (MIN_CALL_GAP seconds apart within this process) and
     the order book is read at most once per ORDER_BOOK_MAX_AGE seconds, so the live bot keeps most
@@ -260,7 +260,7 @@ class AngelBroker:
 
     # ---- session
     def login(self):
-        """The AngelOne session shared by every AngelOne bot (ao_session.py: login 09:05, logout 15:45).
+        """The AngelOne session shared by every AngelOne bot (ao_session.py: login 08:10, logout 16:25).
         With AO_SHARED_SESSION=0 this bot logs in on its own (LEMONN_AO_API_KEY if set), as before."""
         import ao_session
         if ao_session.SHARED:

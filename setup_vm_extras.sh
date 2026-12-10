@@ -69,12 +69,12 @@ AO_V3_CMD="/bin/bash -c '${AO_ENV} && /usr/bin/flock -n /tmp/lemonn_ao_v3.lock /
   echo "12 9 * * 1-5 ${AO_V3_CMD} # AO-LEMONN-V3" ; \
   echo "7-57/10 9-15 * * 1-5 ${AO_V3_CMD} # AO-LEMONN-V3" ) | crontab -u "${USER_NAME}" -
 
-echo "1e. Shared AngelOne session: login 09:05, logout 15:45 IST Mon-Fri (tag # AO-SESSION)..."
+echo "1e. Shared AngelOne session: login 08:10, logout 16:25 IST Mon-Fri (tag # AO-SESSION; VM runs 08:00-16:30, user 10 Dec 2026)..."
 mkdir -p "${TARGET_DIR}/state" && chown "${USER_NAME}" "${TARGET_DIR}/state" 2>/dev/null || true
 AO_SESS_CMD="cd ${TARGET_DIR} && /usr/bin/python3 ao_session.py"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# AO-SESSION" ; \
-  echo "05 9 * * 1-5 ${AO_SESS_CMD} login >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ; \
-  echo "45 15 * * 1-5 ${AO_SESS_CMD} logout >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ) | crontab -u "${USER_NAME}" -
+  echo "10 8 * * 1-5 ${AO_SESS_CMD} login >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ; \
+  echo "25 16 * * 1-5 ${AO_SESS_CMD} logout >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ) | crontab -u "${USER_NAME}" -
 
 echo "1h. MACD Heikin-Ashi credit spread cron line (every 5 min 9:00-15:55 IST, Mon-Fri, tag # MACD-HA)..."
 mkdir -p "${TARGET_DIR}/macd_ha/logs" "${TARGET_DIR}/macd_ha/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/macd_ha" 2>/dev/null || true

@@ -8,7 +8,7 @@ Three parts, all used by server.py:
      * "live" / "paper": the sum of the bots' own "today so far" (booked + open legs at the last price)
      * "bots": each bot's "today so far"
    Points go to state/dash_pnl_<yyyymmdd>.json, so a dashboard restart keeps the day's line.
-   AngelOne is read ONLY through the session the 9:10 login already saved (ao_session.read_session);
+   AngelOne is read ONLY through the session the 8:10 login already saved (ao_session.read_session);
    the dashboard never logs in or out, so it can never knock a trading bot off its session.
 
 2. The bot settings: what each bot runs with today (/etc/trade-config/*.env), what is saved for the

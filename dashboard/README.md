@@ -23,7 +23,7 @@ The tables still list every row with its marker.
   Hover for each bot's figure at that minute. A thread inside `server.py` takes one point a minute on market days
   (`live_desk.py`) and keeps the day in `state/dash_pnl_<yyyymmdd>.json`, so a restart keeps the line.
 - **AngelOne load.** About two read-only calls a minute (one `getPosition`, one batched LTP), only through the
-  session the 9:10 `ao_session.py login` saved. The dashboard never logs in or out, so it cannot knock a bot off.
+  session the 8:10 `ao_session.py login` saved. The dashboard never logs in or out, so it cannot knock a bot off.
   No saved session = the account line is blank and the bots' line still draws from their state files.
 - **Bots today.** Every bot with its mode and size today, today's P&L, open legs, live all-time P&L, and what is
   saved for the next start.
@@ -103,7 +103,8 @@ plus the MasterTracker rows behind it, shown read-only and re-read every 2 minut
 is shared "anyone with the link can view"). Another sheet: `SHOP_GSHEET_ID=<id>` in `dashboard.env`.
 
 For each **bottom 15** stock:
-- **Reversal check, score 0-10** on Yahoo daily candles (weekly built from them): RSI(14) turning up / hooking up from
+- **Reversal check, score 0-10** on daily candles from AngelOne's historical API (from the 08:10 shared login; Yahoo
+  as backup; weekly built from them): RSI(14) turning up / hooking up from
   below 35, bullish RSI divergence, bullish candle (engulfing, morning star, piercing, hammer, harami), buying volume
   (1.5x the 20-day average on a green day; heavy volume on a red day costs a point), near support (60-day swing low,
   52-week low, 200 DMA), daily turn (close above yesterday's high / rising 5-day EMA), weekly trend.
@@ -127,24 +128,36 @@ For each **bottom 15** stock:
   books the P&L; "Cancel trade" marks a mistaken entry CANCELLED. Same settings PIN and lock-out as the bot switches.
   Open P&L at AngelOne's last price. These trades are not part of the bots' Live P&L or the header totals.
 
-Limits it respects. In market hours (9:15-15:40) it keeps refreshing whether or not the tab is open, so the page is
-always current when you look (`SHOP_MARKET_ALWAYS=0` = only while the tab is open). Outside market hours it refreshes
-only while the tab was opened in the last 30 minutes.
+**Telegram** (user's ask, 10 Dec 2026):
+- 09:00 **morning view**: every bottom-15 stock with its verdict, score and idea, from the charts checked after the
+  08:10 login (yesterday's candle). `SHOP_DIGEST_AT=` (empty) turns it off.
+- **Reversal alert** (rings): when a stock reaches "strong reversal signs" on today's candle, 09:45-15:30, once per
+  stock per day, with the signs, OI, the first likely reason and the idea with credit and margin.
+  `SHOP_ALERT_LEVEL=early` also alerts early signs (and again if it turns strong); `SHOP_ALERTS=0` turns both off.
+  A 🔔 marks the stocks alerted today on the tab.
+
+Limits it respects. From 08:12 to 16:24 on weekdays (while the shared AngelOne session is saved: login 08:10, logout
+16:25, VM on 08:00-16:30) it keeps refreshing whether or not the tab is open, so the page is current when you look
+(`SHOP_MARKET_ALWAYS=0` = only while the tab is open). Otherwise it refreshes only while the tab was opened in the last
+30 minutes.
 - Google Sheets: 2 reads per sync of your sheet (every 2 min, about 60 an hour against the shared account's 3,600);
   the Shopping Trades tab rides in the dashboard's existing V2 batch read; a record or close is 1-3 writes.
-- AngelOne, market hours only, through the session the 9:10 login saved (it never logs in): one batched LTP call every
+- AngelOne, market hours only, through the session the 8:10 login saved (it never logs in): one batched LTP call every
   5 minutes, OI every 15 minutes (futures + about 30 strikes per stock in batches of 50, plus 4 OI build-up calls and
   1 put-call-ratio call), one margin call per idea per hour. About 100-150 price calls an hour, 2-3% of the account's
   5,000, all counted in the shared `state/ao_quota.json` meter. If the whole account has already used 85% of its
   hourly limit (`SHOP_AO_MAX_PCT`), the tab waits and retries a minute later (the bots slow themselves from 80%),
   showing the last prices with their time meanwhile.
-- Yahoo candles every 15 min in market hours (3 h otherwise); news every 30 min. The scrip master (40 MB) is fetched
+- Daily candles every 15 min from 08:12 to 16:24 (3 h otherwise): AngelOne historical API, one call per stock 0.4 s
+  apart (its own limit is 3 a second), counted in the meter; Yahoo when there is no session or no answer. If neither
+  answers, the tab says which stocks have no candles. News every 30 min. The scrip master (40 MB) is fetched
   once a day in a child process and slimmed to `state/shop_scrip.json` (options, futures, lot sizes). The last
   results are kept in `state/shop_analysis.json`, so an evening view still shows the day's premiums and OI.
 
 Settings (`dashboard.env`, optional): `SHOP_GSHEET_ID`, `SHOP_SYNC_SECS=120`, `SHOP_PRICE_SECS=300`,
 `SHOP_MARGIN_SECS=3600`, `SHOP_OI_SECS=900`, `SHOP_NEWS_SECS=1800`, `SHOP_IDLE_MINS=30`, `SHOP_MIN_DTE=12`,
-`SHOP_AO_MAX_PCT=85`, `SHOP_MARKET_ALWAYS=1`, `SHOP_NEWS=0`.
+`SHOP_AO_MAX_PCT=85`, `SHOP_MARKET_ALWAYS=1`, `SHOP_ACTIVE_FROM=08:12`, `SHOP_ACTIVE_UNTIL=16:24`, `SHOP_DIGEST_AT=09:00`,
+`SHOP_ALERTS=1`, `SHOP_ALERT_LEVEL=strong`, `SHOP_ALERT_FROM=09:45`, `SHOP_ALERT_UNTIL=15:30`, `SHOP_NEWS=0`.
 Test: `python3 tests/test_dashboard_shopping.py` (offline).
 
 ## How it gets there
@@ -156,7 +169,7 @@ Test: `python3 tests/test_dashboard_shopping.py` (offline).
   Firewall): `allow-strategy-dashboard-8080`, ingress, allow TCP 8080, target tag `strategy-dashboard`.
   The VM carries the network tag `strategy-dashboard` (VM -> Edit -> Network tags). Set the rule's
   source range to `<your IP>/32` to allow only your own connection.
-* Address: `https://<VM static IP>:8080` (plain `http://` if `DASH_TLS=0`), user `admin`. It is up only while the VM runs (the GCP instance schedule, about 08:15 to 16:00 IST).
+* Address: `https://<VM static IP>:8080` (plain `http://` if `DASH_TLS=0`), user `admin`. It is up only while the VM runs (the GCP instance schedule, 08:00 to 16:30 IST).
 
 The page refreshes every minute (the Live desk every 30 seconds); the server caches sheet reads for 60 seconds.
 
