@@ -22,6 +22,19 @@ The tables still list every row with its marker.
   **Live bots** (the sum of each live bot's own "today so far", the same numbers as the hourly Telegram P&L).
   Hover for each bot's figure at that minute. A thread inside `server.py` takes one point a minute on market days
   (`live_desk.py`) and keeps the day in `state/dash_pnl_<yyyymmdd>.json`, so a restart keeps the line.
+- **P&L history (10 Dec 2026).** Every saved day, browsable like a trading chart: timeframe **1m / 5m / 15m / 1h /
+  1D**, range **Today / 5D / 1M / 3M / 6M / 1Y / All** or any from-to dates, **Candles or Line**, AngelOne account,
+  Live bots or both (both = account candles + live bots dashed line). Scroll or pinch to zoom, drag to move,
+  double-click or **Fit** for the whole range; nights, weekends and holidays are skipped. A candle = open, high, low,
+  close of the day's running P&L in that bar (bars start 9:15 like NSE; each bar opens at the previous close).
+  1D close = that day's P&L at 3:45 pm, before charges. Above the chart: total, green/red days, best and worst day
+  for the range, and how much the history takes on the VM. Hover shows each bot at the end of that bar.
+  - **Storage.** Nothing new is recorded: the same one-point-a-minute day files. After the day ends the sampler
+    gzips it to `state/dash_pnl_<yyyymmdd>.json.gz` (about 85 KB -> 10-25 KB a day with all 9 bots in each point),
+    so about 250 trading days = **3-6 MB a year** on the VM disk, a few hundred bytes of RAM per cached day.
+    The bars are built on request (`/api/pnl_history?tf=5m&from=2026-12-01&to=2026-12-10`, `live_desk.history`),
+    at most 20,000 bars per request (1m over about 50 days; pick a bigger timeframe for longer ranges).
+    `state/` is not in git; the VM's disk snapshots keep it, a `--from fresh` rebuild (vm_recovery) loses it.
 - **AngelOne load.** About two read-only calls a minute (one `getPosition`, one batched LTP), only through the
   session the 8:10 `ao_session.py login` saved. The dashboard never logs in or out, so it cannot knock a bot off.
   No saved session = the account line is blank and the bots' line still draws from their state files.

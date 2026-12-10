@@ -220,6 +220,16 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
 /* live desk */
 .ld-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .ld-top .card .big{font-size:26px;font-weight:720}
+.ph-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.ph-seg button{padding:5px 11px;font-size:12.5px}
+.ph-dates{display:inline-flex;gap:6px;align-items:center}
+.ph-dates input{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:4px 8px}
+.ph-zoom{display:inline-flex;gap:4px;margin-left:auto}.ph-zoom .btn{min-width:34px}
+.ph-stats{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted);margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.ph-stats b{color:var(--fg);font-weight:600}.ph-stats b.pos{color:var(--ok)}.ph-stats b.neg{color:var(--bad)}
+.ph-chart{position:relative;height:380px;touch-action:none;user-select:none;cursor:crosshair;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.ph-chart.drag{cursor:grabbing}.ph-chart canvas{display:block;width:100%;height:100%}
+@media (max-width:640px){.ph-chart{height:300px}.ph-zoom{margin-left:0}}
 .ld-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .ld-legend span{display:inline-flex;align-items:center;gap:6px}
 .ld-legend i{width:16px;height:0;border-top:2px solid var(--k)}.ld-legend i.dash{border-top-style:dashed}
@@ -352,7 +362,21 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="panel"><h3>Today's P&amp;L, minute by minute <span class="muted" id="ld-asof"></span></h3>
       <div class="ld-legend" id="ld-legend"></div>
       <div id="ld-chart"></div>
-      <p class="muted" id="ld-note">AngelOne account = what AngelOne's positions page shows for today (real money, every product, also anything placed by hand, before charges). Live bots = the sum of what each live bot holds by its own records (booked + open at the last price, before charges). Read every minute from 9:15 to 3:45 pm through the session the 9:10 login saved; the dashboard never logs in itself.</p></div>
+      <p class="muted" id="ld-note">AngelOne account = what AngelOne's positions page shows for today (real money, every product, also anything placed by hand, before charges). Live bots = the sum of what each live bot holds by its own records (booked + open at the last price, before charges). Read every minute from 9:15 to 3:45 pm through the session the 8:10 login saved; the dashboard never logs in itself. Every day is kept: see P&amp;L history below.</p></div>
+    <div class="panel" id="ph"><h3>P&amp;L history <span class="muted" id="ph-asof"></span></h3>
+      <div class="ph-bar">
+        <div class="seg ph-seg" id="ph-tf" role="group" aria-label="Timeframe"><button type="button" data-v="1m">1m</button><button type="button" data-v="5m">5m</button><button type="button" data-v="15m">15m</button><button type="button" data-v="1h">1h</button><button type="button" data-v="1D">1D</button></div>
+        <div class="seg ph-seg" id="ph-range" role="group" aria-label="Date range"><button type="button" data-v="1">Today</button><button type="button" data-v="5">5D</button><button type="button" data-v="30">1M</button><button type="button" data-v="91">3M</button><button type="button" data-v="182">6M</button><button type="button" data-v="365">1Y</button><button type="button" data-v="all">All</button></div>
+        <span class="ph-dates"><input type="date" id="ph-from" aria-label="From date"><span class="muted">to</span><input type="date" id="ph-to" aria-label="To date"></span>
+      </div>
+      <div class="ph-bar">
+        <div class="seg ph-seg" id="ph-series" role="group" aria-label="Series"><button type="button" data-v="account">AngelOne account</button><button type="button" data-v="live">Live bots</button><button type="button" data-v="both">Both</button></div>
+        <div class="seg ph-seg" id="ph-type" role="group" aria-label="Chart type"><button type="button" data-v="candles">Candles</button><button type="button" data-v="line">Line</button></div>
+        <span class="ph-zoom"><button type="button" class="btn" id="ph-zin" aria-label="Zoom in">+</button><button type="button" class="btn" id="ph-zout" aria-label="Zoom out">−</button><button type="button" class="btn" id="ph-reset">Fit</button></span>
+      </div>
+      <div class="ph-stats" id="ph-stats"></div>
+      <div class="ph-chart" id="ph-chart"><canvas id="ph-canvas"></canvas><div class="tip" id="ph-tip" hidden></div></div>
+      <p class="muted" id="ph-note">Each candle is one bar of the day's running P&amp;L: open, high, low and close over that 1, 5, 15 or 60 minutes (bars start at 9:15 like NSE charts). 1D = one candle per day; its close is that day's P&amp;L at 3:45 pm (before charges). With Both, the account is drawn as candles and Live bots as a dashed line. Scroll or pinch to zoom, drag to move, double-click or Fit to see the whole range. Nights, weekends and holidays are skipped, like a trading chart. Finished days are gzipped on the VM (about 10-25 KB a day).</p></div>
     <div class="panel"><h3>Bots today</h3><div class="tw"><table class="bots" id="ld-bots"></table></div>
       <p class="muted" id="ld-sw-note">"Now" is what each bot runs with today. "Next start" is what is saved for the next VM start. Change sends the same request as the GitHub "Bot settings" workflow: it is saved at once and applied after market hours (while bots are trading it waits for the next start), and Telegram gets the result. Going live, or more lots while live, asks you to type LIVE.</p></div>
     <div class="panel"><h3>Hilega-Milega daily buys <span class="muted" id="hmh-asof"></span></h3><div id="ld-hmh"></div></div>
@@ -1270,6 +1294,7 @@ function liveDesk() {
   $('ld-asof').textContent = pts.length ? '· ' + L.day + ', last point ' + last.t + ' IST' : '· ' + L.day;
   $('ld-legend').replaceChildren(...LD_SERIES.map((s) => { const x = el('span'); const i = el('i', s.dash ? 'dash' : ''); i.style.setProperty('--k', s.c); x.append(i, document.createTextNode(s.name)); return x; }));
   liveChart(pts);
+  phShow();
   botsTable(L);
   hmhPanel(L.hm_daily);
   table('ld-runs', (L.runs || []).map((r) => ({...r, at: r.at ? new Date(r.at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}) : '', result: r.result || r.status})),
@@ -1317,6 +1342,177 @@ function liveChart(pts) {
   hit.addEventListener('pointerleave', () => { tip.hidden = true; guide.setAttribute('opacity', 0); });
   svg.append(hit); box.append(svg, tip);
 }
+// ---------------------------------------------------------------- P&L history (every saved day, TradingView-like)
+const PH = {tf: '5m', range: '5', from: '', to: '', series: 'both', type: 'candles', bars: [], v0: 0, v1: 0, at: 0, key: '', busy: false, info: null, hover: -1};
+try { Object.assign(PH, JSON.parse(localStorage.getItem('sd-ph') || '{}'), {bars: [], at: 0, key: '', busy: false, info: null, hover: -1}); } catch (e) {}
+const PH_TF_FOR = {1: '1m', 5: '5m', 30: '15m', 91: '1D', 182: '1D', 365: '1D', all: '1D'};
+const PH_SER = {account: {name: 'AngelOne account', c: '--accent'}, live: {name: 'Live bots', c: '--orange'}};
+const isoDay = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function phToday() { return new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}); }
+function phDates() {
+  if (PH.range === 'custom') return [PH.from || phToday(), PH.to || phToday()];
+  const to = phToday(); if (PH.range === 'all') return ['2020-01-01', to];
+  const n = +PH.range, d = new Date(to + 'T12:00:00');
+  // trading days back: count weekdays so "5D" is five sessions, not five calendar days
+  let left = n - 1; while (left > 0) { d.setDate(d.getDate() - 1); if (d.getDay() % 6) left--; }
+  if (n > 5) { const c = new Date(to + 'T12:00:00'); c.setDate(c.getDate() - n); return [isoDay(c), to]; }
+  return [isoDay(d), to];
+}
+function phSave() { try { localStorage.setItem('sd-ph', JSON.stringify({tf: PH.tf, range: PH.range, from: PH.from, to: PH.to, series: PH.series, type: PH.type})); } catch (e) {} }
+function phButtons() {
+  [['ph-tf', PH.tf], ['ph-range', PH.range], ['ph-series', PH.series], ['ph-type', PH.type]].forEach(([id, v]) =>
+    $(id).querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); }));
+  const [f, t] = phDates(); $('ph-from').value = f < '2021-01-01' ? (PH.info && PH.info.first_day) || '' : f; $('ph-to').value = t;
+}
+async function phLoad(force) {
+  const [f, t] = phDates(), key = PH.tf + f + t;
+  if (PH.busy || (!force && key === PH.key && Date.now() - PH.at < 55000)) return;
+  PH.busy = true;
+  try {
+    const r = await fetch('/api/pnl_history?' + new URLSearchParams({tf: PH.tf, from: f, to: t}), {cache: 'no-store'}); const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    const same = key === PH.key && PH.bars.length, oldN = PH.bars.length, atEnd = PH.v1 >= oldN - 0.5;
+    PH.info = j; PH.bars = j.bars || []; PH.at = Date.now(); PH.key = key;
+    if (!same) phFit();                                   // new range or timeframe: show all of it
+    else if (atEnd) { const add = PH.bars.length - oldN; PH.v0 += add; PH.v1 += add; }   // following the latest bar: move with it
+  } catch (err) { PH.info = {error: err.message}; }
+  PH.busy = false; phButtons(); phStats(); phDraw();
+}
+function phFit() { PH.v0 = 0; PH.v1 = Math.max(PH.bars.length, 10); if (PH.bars.length < 10) PH.v0 = PH.bars.length - 10; }
+function phShow() { if (!$('ph')) return; phButtons(); phLoad(false); if (PH.bars.length) phDraw(); }
+function phStats() {
+  const j = PH.info || {}, box = $('ph-stats'); box.replaceChildren();
+  if (j.error) { box.append(el('span', 'err', 'Could not load: ' + j.error)); return; }
+  const byDay = {}; PH.bars.forEach((b) => { byDay[b.d] = b; });
+  const days = Object.values(byDay), part = (lab, v) => { const s = el('span'); s.append(document.createTextNode(lab + ' ')); const b = el('b', '', v); s.append(b); return s; };
+  box.append(part('Days', String(days.length)));
+  ['account', 'live'].filter((k) => PH.series === 'both' || PH.series === k).forEach((k) => {
+    const c = days.map((b) => b[k] && b[k][3]).filter(isN); if (!c.length) return;
+    const tot = c.reduce((a, v) => a + v, 0), g = c.filter((v) => v > 0).length, red = c.filter((v) => v < 0).length;
+    const s = part(PH_SER[k].name + ':', fmt(tot, 'rs')); sign(s.querySelector('b'), tot);
+    s.append(document.createTextNode(' · ' + g + ' green / ' + red + ' red · best ' + short(Math.max(...c)) + ' · worst ' + short(Math.min(...c)))); box.append(s);
+  });
+  const kb = (j.bytes_on_disk || 0) / 1024;
+  box.append(part('Saved on the VM:', (j.saved_days || 0) + ' days, ' + (kb > 1024 ? (kb / 1024).toFixed(1) + ' MB' : Math.round(kb) + ' KB')));
+  if (j.truncated) box.append(el('span', 'err', 'Too many bars for this range: showing the latest ' + PH.bars.length + '. Pick a bigger timeframe to see it all.'));
+  const last = PH.bars[PH.bars.length - 1]; $('ph-asof').textContent = last ? '· ' + j.from + ' to ' + j.to + ' · ' + PH.tf + ' bars' : '';
+}
+function phColors() { const cs = getComputedStyle(document.documentElement), g = (v) => cs.getPropertyValue(v).trim();
+  return {fg: g('--fg'), muted: g('--muted'), line: g('--line'), ok: g('--ok'), bad: g('--bad'), panel: g('--panel'), accent: g('--accent'), orange: g('--orange'), mono: g('--mono') || 'monospace'}; }
+const PH_M = {l: 8, r: 70, t: 12, b: 26}, PH_PER_DAY = {'1m': 391, '5m': 79, '15m': 27, '1h': 7, '1D': 1};
+function phDraw() {
+  const box = $('ph-chart'), cv = $('ph-canvas'); if (!box || !box.clientWidth) return;
+  const W = box.clientWidth, H = box.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr; const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const C = phColors(); c.clearRect(0, 0, W, H); c.font = '11px ' + C.mono;
+  const B = PH.bars, pw = W - PH_M.l - PH_M.r, ph = H - PH_M.t - PH_M.b;
+  if (!B.length) { c.fillStyle = C.muted; c.textAlign = 'center';
+    c.fillText(PH.info && PH.info.error ? 'Could not load the history.' : PH.busy || !PH.info ? 'Loading…' : 'No saved P&L in this range yet. Days are kept from 9 Dec 2026, one point a minute 9:15-3:45.', W / 2, H / 2); return; }
+  const keys = PH.series === 'both' ? ['account', 'live'] : [PH.series];
+  const cand = PH.type === 'candles' ? keys[0] : null;      // Both + candles: account as candles, live bots as a line
+  const n = PH.v1 - PH.v0, bw = pw / n, xi = (i) => PH_M.l + (i - PH.v0 + 0.5) * bw;
+  const i0 = Math.max(0, Math.floor(PH.v0)), i1 = Math.min(B.length - 1, Math.ceil(PH.v1));
+  let lo = 0, hi = 0;
+  for (let i = i0; i <= i1; i++) keys.forEach((k) => { const o = B[i][k]; if (!o) return; if (k === cand) { lo = Math.min(lo, o[2]); hi = Math.max(hi, o[1]); } else { lo = Math.min(lo, o[3]); hi = Math.max(hi, o[3]); } });
+  if (hi === lo) hi = lo + 1; const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const y = (v) => PH_M.t + (hi - v) / (hi - lo) * ph;
+  PH.geo = {xi, y, bw, lo, hi, W, H, pw, ph};
+  // grid + price scale (right, like TradingView)
+  const step = (() => { const raw = (hi - lo) / 6, p = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw); })();
+  c.textAlign = 'left'; c.textBaseline = 'middle';
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { const yy = Math.round(y(v)) + 0.5;
+    c.strokeStyle = C.line; c.setLineDash([]); c.globalAlpha = 0.6; c.beginPath(); c.moveTo(PH_M.l, yy); c.lineTo(W - PH_M.r, yy); c.stroke(); c.globalAlpha = 1;
+    c.fillStyle = C.muted; c.fillText(short(v), W - PH_M.r + 6, yy); }
+  c.strokeStyle = C.muted; c.globalAlpha = 0.8; c.beginPath(); c.moveTo(PH_M.l, Math.round(y(0)) + 0.5); c.lineTo(W - PH_M.r, Math.round(y(0)) + 0.5); c.stroke(); c.globalAlpha = 1;
+  // time scale: day breaks (intraday) or month breaks (1D), thinned to fit
+  c.textAlign = 'center'; c.textBaseline = 'alphabetic'; let lastX = -1e9;
+  const mon = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-IN', {day: '2-digit', month: 'short'});
+  for (let i = i0; i <= i1; i++) { const b = B[i], p = B[i - 1], x = xi(i);
+    let lab = null, strong = false;
+    if (PH.tf === '1D') { if (!p || p.d.slice(0, 7) !== b.d.slice(0, 7)) { lab = new Date(b.d + 'T12:00:00').toLocaleDateString('en-IN', {month: 'short', year: '2-digit'}); strong = true; } else if (bw > 34) lab = b.d.slice(8); }
+    else if (!p || p.d !== b.d) { lab = mon(b.d); strong = true; }
+    else if (bw * (60 / (PH.tf === '1m' ? 1 : PH.tf === '5m' ? 5 : PH.tf === '15m' ? 15 : 60)) > 44 && (b.t.endsWith(':15') && PH.tf === '1h' || b.t.endsWith(':00'))) lab = b.t;
+    if (strong && PH.tf !== '1D' && p && bw * PH_PER_DAY[PH.tf] > 40) { c.strokeStyle = C.line; c.setLineDash([3, 4]); c.beginPath(); c.moveTo(Math.round(x - bw / 2) + 0.5, PH_M.t); c.lineTo(Math.round(x - bw / 2) + 0.5, H - PH_M.b); c.stroke(); c.setLineDash([]); }
+    if (lab && x - lastX > 56 && x > PH_M.l + 24 && x < W - PH_M.r - 24) { c.fillStyle = strong ? C.fg : C.muted; c.fillText(lab, x, H - 8); lastX = x; }
+  }
+  c.save(); c.beginPath(); c.rect(PH_M.l, PH_M.t, pw, ph); c.clip();
+  // candles
+  if (cand) { const cw = Math.max(1, Math.min(bw * 0.7, 18));
+    for (let i = i0; i <= i1; i++) { const o = B[i][cand]; if (!o) continue; const x = xi(i), up = o[3] >= o[0];
+      c.strokeStyle = c.fillStyle = up ? C.ok : C.bad;
+      c.beginPath(); c.moveTo(Math.round(x) + 0.5, y(o[1])); c.lineTo(Math.round(x) + 0.5, y(o[2])); c.stroke();
+      const top = y(Math.max(o[0], o[3])), h = Math.max(1, Math.abs(y(o[0]) - y(o[3]))); c.fillRect(x - cw / 2, top, cw, h); } }
+  // lines (close of each bar); a new day starts a new line in intraday views, since each day starts from 0
+  keys.filter((k) => k !== cand).forEach((k) => { c.strokeStyle = C[PH_SER[k].c.slice(2)] || C.accent; c.lineWidth = 1.8; c.setLineDash(k === 'live' ? [6, 4] : []);
+    c.beginPath(); let pen = false;
+    for (let i = i0; i <= i1; i++) { const o = B[i][k]; if (!o || (PH.tf !== '1D' && i > i0 && B[i - 1].d !== B[i].d)) pen = false; if (!o) continue;
+      if (pen) c.lineTo(xi(i), y(o[3])); else { c.moveTo(xi(i), y(o[3])); pen = true; } }
+    c.stroke(); c.setLineDash([]); c.lineWidth = 1; });
+  c.restore();
+  // last value tags on the price scale
+  const lb = B[B.length - 1];
+  keys.forEach((k) => { const o = lb[k]; if (!o || B.length - 1 > PH.v1) return; const col = k === cand ? (o[3] >= o[0] ? C.ok : C.bad) : (C[PH_SER[k].c.slice(2)] || C.accent);
+    const yy = Math.max(PH_M.t + 8, Math.min(H - PH_M.b - 8, y(o[3]))); c.fillStyle = col; c.fillRect(W - PH_M.r + 1, yy - 8, PH_M.r - 2, 16);
+    c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(short(o[3]), W - PH_M.r + 5, yy); });
+  // crosshair
+  const hv = PH.hover; if (hv >= i0 && hv <= i1 && PH.hy != null) { const x = xi(hv);
+    c.strokeStyle = C.muted; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(Math.round(x) + 0.5, PH_M.t); c.lineTo(Math.round(x) + 0.5, H - PH_M.b);
+    c.moveTo(PH_M.l, Math.round(PH.hy) + 0.5); c.lineTo(W - PH_M.r, Math.round(PH.hy) + 0.5); c.stroke(); c.setLineDash([]);
+    const v = hi - (PH.hy - PH_M.t) / ph * (hi - lo); c.fillStyle = C.fg; c.fillRect(W - PH_M.r + 1, PH.hy - 8, PH_M.r - 2, 16);
+    c.fillStyle = C.panel; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(short(v), W - PH_M.r + 5, PH.hy); }
+}
+function phTip(ev) {
+  const box = $('ph-chart'), r = box.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top, tip = $('ph-tip');
+  if (!PH.bars.length || !PH.geo || mx < PH_M.l || mx > r.width - PH_M.r) { PH.hover = -1; tip.hidden = true; phDraw(); return; }
+  const i = Math.round(PH.v0 + (mx - PH_M.l) / PH.geo.bw - 0.5); if (i < 0 || i >= PH.bars.length) { PH.hover = -1; tip.hidden = true; phDraw(); return; }
+  PH.hover = i; PH.hy = Math.max(PH_M.t, Math.min(r.height - PH_M.b, my)); const b = PH.bars[i];
+  const when = new Date(b.d + 'T12:00:00').toLocaleDateString('en-IN', {weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'});
+  tip.replaceChildren(el('b', '', when + (PH.tf === '1D' ? ' (day close ' + (b.last_t || '') + ')' : ' · ' + b.t + (PH.tf !== '1m' ? '-' + (b.last_t || '') : '') + ' IST')));
+  ['account', 'live'].forEach((k) => { const o = b[k]; if (!o || !(PH.series === 'both' || PH.series === k)) return;
+    tip.append(el('div', '', PH_SER[k].name + '  O ' + fmt(o[0], 'r') + '  H ' + fmt(o[1], 'r') + '  L ' + fmt(o[2], 'r') + '  C ' + fmt(o[3], 'r'))); });
+  Object.entries(b.bots || {}).forEach(([k, v]) => { if (isN(v) && v) tip.append(el('div', 'muted', '  ' + ((STRAT[k] || {}).name || k) + ': ' + fmt(v, 'rs'))); });
+  tip.style.whiteSpace = 'pre'; tip.hidden = false;
+  tip.style.left = (mx + 14 + tip.offsetWidth > r.width ? Math.max(0, mx - 14 - tip.offsetWidth) : mx + 14) + 'px'; tip.style.top = '8px';
+  phDraw();
+}
+function phZoom(f, cx) {   // f < 1 = zoom in; cx = bar position to keep still
+  const n = PH.v1 - PH.v0, nn = Math.max(8, Math.min(Math.max(PH.bars.length, 10) * 1.2, n * f)), at = cx ?? (PH.v0 + n / 2), k = (at - PH.v0) / n;
+  PH.v0 = at - nn * k; PH.v1 = PH.v0 + nn; phClamp(); phDraw();
+}
+function phClamp() { const n = PH.v1 - PH.v0, L = PH.bars.length;
+  if (PH.v1 > L + n * 0.3) { PH.v1 = L + n * 0.3; PH.v0 = PH.v1 - n; } if (PH.v0 < -n * 0.3) { PH.v0 = -n * 0.3; PH.v1 = PH.v0 + n; } }
+(function phWire() {
+  if (!$('ph')) return;
+  const pick = (id, key, after) => $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; PH[key] = b.dataset.v; after && after(); phSave(); phButtons(); });
+  pick('ph-tf', 'tf', () => phLoad(true));
+  pick('ph-range', 'range', () => { PH.tf = PH_TF_FOR[PH.range] || PH.tf; phLoad(true); });
+  pick('ph-series', 'series', () => { phStats(); phDraw(); });
+  pick('ph-type', 'type', phDraw);
+  ['ph-from', 'ph-to'].forEach((id) => $(id).addEventListener('change', () => { PH.range = 'custom'; PH.from = $('ph-from').value; PH.to = $('ph-to').value; phSave(); phButtons(); phLoad(true); }));
+  $('ph-zin').addEventListener('click', () => phZoom(0.7)); $('ph-zout').addEventListener('click', () => phZoom(1 / 0.7));
+  $('ph-reset').addEventListener('click', () => { phFit(); phDraw(); });
+  const box = $('ph-chart'), at = (ev) => { const r = box.getBoundingClientRect(); return PH.v0 + (ev.clientX - r.left - PH_M.l) / (PH.geo ? PH.geo.bw : 1); };
+  box.addEventListener('wheel', (ev) => { ev.preventDefault(); if (!PH.bars.length) return;
+    if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) { const d = ev.deltaX / (PH.geo ? PH.geo.bw : 1); PH.v0 += d; PH.v1 += d; phClamp(); phDraw(); }
+    else phZoom(Math.exp(ev.deltaY * 0.0015), at(ev)); }, {passive: false});
+  const ptrs = new Map(); let drag = null, pinch = null;
+  box.addEventListener('pointerdown', (ev) => { box.setPointerCapture(ev.pointerId); ptrs.set(ev.pointerId, ev.clientX);
+    if (ptrs.size === 1) drag = {x: ev.clientX, v0: PH.v0, v1: PH.v1};
+    else if (ptrs.size === 2) { const xs = [...ptrs.values()]; pinch = {d: Math.abs(xs[0] - xs[1]) || 1, v0: PH.v0, v1: PH.v1, mid: at({clientX: (xs[0] + xs[1]) / 2})}; drag = null; } });
+  box.addEventListener('pointermove', (ev) => {
+    if (ptrs.has(ev.pointerId)) ptrs.set(ev.pointerId, ev.clientX);
+    if (pinch && ptrs.size === 2) { const xs = [...ptrs.values()], d = Math.abs(xs[0] - xs[1]) || 1, n = (pinch.v1 - pinch.v0) * pinch.d / d;
+      const k = (pinch.mid - pinch.v0) / (pinch.v1 - pinch.v0); PH.v0 = pinch.mid - n * k; PH.v1 = PH.v0 + Math.max(8, n); phClamp(); phDraw(); return; }
+    if (drag && PH.geo) { const d = (ev.clientX - drag.x) / PH.geo.bw; if (Math.abs(ev.clientX - drag.x) > 3) box.classList.add('drag');
+      PH.v0 = drag.v0 - d; PH.v1 = drag.v1 - d; phClamp(); }
+    phTip(ev); });
+  const end = (ev) => { ptrs.delete(ev.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) { drag = null; box.classList.remove('drag'); } };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  box.addEventListener('pointerleave', () => { PH.hover = -1; $('ph-tip').hidden = true; phDraw(); });
+  box.addEventListener('dblclick', () => { phFit(); phDraw(); });
+  window.addEventListener('resize', () => { if (!$('live').hidden) phDraw(); });
+  $('theme').addEventListener('click', () => setTimeout(phDraw, 0));
+})();
 const SB_NAMES = {1: 'NIFTY', 2: 'BANKNIFTY', 4: 'SENSEX'};
 const sbText = (m) => [1, 2, 4].filter((b) => m & b).map((b) => SB_NAMES[b]).join(' + ') || 'none';
 function sizeText(b, v) { return b.unit === 'rupees' ? fmt(v, 'rs') + '/buy' : v + ' lot' + (v === 1 ? '' : 's'); }

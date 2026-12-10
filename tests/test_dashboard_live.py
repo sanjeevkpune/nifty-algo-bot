@@ -146,5 +146,41 @@ ao_session._attach = lambda sess, timeout: FakeSmart()
 check("account P&L = sum of positions, open count", ld2.account_pnl() == (1300.5, 1) and not logins)
 ao_session.read_session = orig[0]
 
+# P&L history: every day kept, finished days gzipped, bars at any timeframe
+hd = tempfile.mkdtemp(prefix="dash_hist_")
+ld.STATE_DIR, ld._CACHE = hd, {}
+d0 = dt.date(2026, 12, 8)
+for k, day in enumerate([d0, d0 + dt.timedelta(days=1), d0 + dt.timedelta(days=2)]):
+    pts = [{"t": f"{(555 + i) // 60:02d}:{(555 + i) % 60:02d}", "account": float(i - 100 * k), "live": float(2 * i),
+            "bots": {"v4": float(i)}} for i in range(391)]
+    ld._write_day(day, pts)
+today = d0 + dt.timedelta(days=2)
+check("finished days gzipped, today left plain", ld.compact_old(today) == 2 and
+      sorted(os.listdir(hd)) == ["dash_pnl_20261208.json.gz", "dash_pnl_20261209.json.gz", "dash_pnl_20261210.json"])
+check("gzipped day reads back", len(ld.read_day(d0)) == 391 and ld.read_day(d0)[5]["t"] == "09:20")
+check("packing twice does nothing", ld.compact_old(today) == 0)
+h = ld.history(d0, today, "5m", today)
+b0, b1 = h["bars"][0], h["bars"][1]
+check("5m bars: 79 a day, start 9:15", len(h["bars"]) == 3 * 79 and b0["t"] == "09:15" and b1["t"] == "09:20", len(h["bars"]))
+check("5m OHLC; next bar opens at last close", b0["account"] == [0.0, 4.0, 0.0, 4.0] and b1["account"] == [4.0, 9.0, 4.0, 9.0],
+      (b0["account"], b1["account"]))
+h1 = ld.history(d0, today, "1h", today)
+check("1h bars start 9:15, 10:15 ... 15:15", [b["t"] for b in h1["bars"] if b["d"] == "2026-12-08"] ==
+      ["09:15", "10:15", "11:15", "12:15", "13:15", "14:15", "15:15"])
+hD = ld.history(d0, today, "1D", today)
+check("1D = one bar a day, close = 3:45 value", len(hD["bars"]) == 3 and hD["bars"][1]["account"][3] == 290.0
+      and hD["bars"][1]["last_t"] == "15:45", hD["bars"][1])
+check("range filter", ld.history(today, today, "1D", today)["days"] == 1)
+try:
+    ld.history(d0, today, "7m", today)
+    check("bad timeframe refused", False)
+except ValueError:
+    check("bad timeframe refused", True)
+ld.MAX_BARS, keep = 500, ld.MAX_BARS
+h = ld.history(d0, today, "1m", today)
+check("too many bars: newest days kept, flagged", h["truncated"] and h["bars"][-1]["d"] == "2026-12-10" and len(h["bars"]) <= 500)
+ld.MAX_BARS = keep
+check("disk size reported", 0 < h["bytes_on_disk"] < 200000, h["bytes_on_disk"])
+
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)
