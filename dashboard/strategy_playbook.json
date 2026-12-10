@@ -879,7 +879,7 @@
     ]
   },
   "hmh": {
-    "tagline": "Hourly scan of every F&O stock: a fresh 1-hour RSI breakout that the daily chart agrees with.",
+    "tagline": "Daily scan of every F&O stock after the close: the first day RSI breaks above 50 and both lines.",
     "style": "Scan · alerts only",
     "facts": [
       [
@@ -892,15 +892,15 @@
       ],
       [
         "Chart",
-        "1 hour, confirmed on 1 day"
+        "Daily"
       ],
       [
         "Data",
         "Yahoo Finance (no AngelOne calls)"
       ],
       [
-        "Repeats",
-        "Same stock at most once in 5 trading days"
+        "Telegram",
+        "Top 5 by 3-month gain; the rest counted, listed here"
       ]
     ],
     "timelines": [
@@ -908,12 +908,12 @@
         "label": "Each trading day",
         "steps": [
           [
-            "10:17 ... 15:17",
-            "Scan after each hourly candle closes"
+            "15:40",
+            "Scan of today's daily candle, Telegram if any signal"
           ],
           [
-            "15:32",
-            "Scan after the last (15:15-15:30) candle"
+            "16:10",
+            "Back-up run (does nothing if 15:40 ran)"
           ]
         ]
       }
@@ -923,24 +923,25 @@
         "kind": "universe",
         "title": "Indicator",
         "items": [
-          "RSI(9) with a green line (EMA 3 of RSI) and a red line (WMA 21 of RSI), same as the weekly alerts."
+          "Daily RSI(9) with a green line (EMA 3 of RSI) and a red line (WMA 21 of RSI), same as the weekly alerts."
         ]
       },
       {
         "kind": "entry",
-        "title": "Buy opportunity",
+        "title": "Buy signal",
         "items": [
-          "The 1-hour candle that just closed is the first one with RSI above 50 and above both lines.",
-          "Daily chart agrees: daily RSI (today's candle at the current price) is above 50 and above both lines.",
-          "20-day average turnover above ₹5 crore."
+          "Today is the first day RSI closes above 50 and above both lines.",
+          "20-day average turnover above ₹5 crore.",
+          "The same stock is not alerted again within 5 trading days."
         ]
       },
       {
         "kind": "note",
         "title": "Not a full strategy",
         "items": [
-          "No exit or sizing is signalled; it is a list of opportunities.",
-          "Backtest Mar 2024-Dec 2026 (point-in-time F&O list, 0.18% a side, buy at the next hourly open): about 250 signals a month, average -1.0% vs NIFTY when held until daily RSI < 50, and behind NIFTY 10 and 20 days later in every year. Treat alerts as a watch-list, not buy orders."
+          "No exit or sizing is signalled; it is a watch-list.",
+          "Backtest Jun 2022-Dec 2026 (point-in-time F&O list, next-day open, 0.18% a side, held until daily RSI < 50): about 210 signals a month, 27% winners, average 0.0% net and 0.3% behind NIFTY; the daily top 5 by 3-month gain did about the same.",
+          "Replaced the hourly scan on 10 Dec 2026 (hourly signals were 1.0% behind NIFTY and too many)."
         ]
       }
     ]
@@ -1249,8 +1250,8 @@
     },
     {
       "id": "hmh",
-      "days": "Mon-Fri, every hourly candle",
-      "entry": "Alert 2 min after each 1-hour candle closes",
+      "days": "Mon-Fri, after the close",
+      "entry": "Alert at 15:40 on a fresh daily signal",
       "exit": "None signalled (scan only)",
       "holding": "Your call"
     },
