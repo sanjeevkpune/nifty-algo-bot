@@ -2,14 +2,19 @@
   "_about": "Rules shown in the 'Playbook' panel of each strategy tab on the Strategy Desk. Plain text only. Keys match the tab ids in static/index.html. Edit here when a bot's rules change; the page picks it up on the next refresh (no restart needed). Rule kinds: universe, entry, add, target, exit, sl, size, filter, note.",
   "desk_day": [
     [
-      "08:15",
+      "08:00",
       "VM starts (GCP instance schedule)",
       "sys"
     ],
     [
-      "09:05",
+      "08:10",
       "AngelOne login: one session shared by every AngelOne bot",
       "sys"
+    ],
+    [
+      "09:00",
+      "RSI shopping list: Telegram morning view of the bottom 15 (charts checked from 08:12)",
+      "shop"
     ],
     [
       "09:07",
@@ -168,12 +173,17 @@
     ],
     [
       "15:45",
-      "AngelOne logout (after the last bot finishes) · daily Telegram summary",
+      "Daily Telegram summary",
       "sys"
     ],
     [
-      "16:00",
-      "VM stops",
+      "16:25",
+      "AngelOne logout (after the last bot finishes)",
+      "sys"
+    ],
+    [
+      "16:30",
+      "VM stops (GCP instance schedule)",
       "sys"
     ]
   ],
@@ -961,7 +971,7 @@
       ],
       [
         "Premiums / margin",
-        "AngelOne, saved 9:10 session only, every 5 min / hour"
+        "AngelOne, saved 8:10 session only, every 5 min / hour"
       ],
       [
         "Trades",

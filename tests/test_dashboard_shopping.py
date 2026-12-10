@@ -297,6 +297,7 @@ check("charges estimate is sensible for 1 lot of options", 40 < sp.est_charges("
 # 9. lazy: nothing refreshes unless the tab was viewed recently
 calls = []
 sp.market_open = lambda t=None: False          # outside market hours: lazy
+sp.in_window = lambda a, b, t=None: False
 d2 = sp.ShopDesk({"SHOP_IDLE_MINS": "30"}, lambda: calls.append("sheet") or FakeGC(), "V2ID")
 d2.refresh_scrip = lambda: calls.append("scrip")
 d2.refresh_candles = lambda: calls.append("candles")
@@ -338,6 +339,7 @@ check("AngelOne quiet: saved session used", smart is not None and not why, why)
 
 # 9b. market hours: keeps refreshing even when nobody has the tab open
 sp.market_open = lambda t=None: True
+sp.in_window = lambda a, b, t=None: True
 calls.clear()
 d3 = sp.ShopDesk({}, lambda: calls.append("sheet") or FakeGC(), "V2ID")
 d3.scrip = SCRIP
@@ -345,7 +347,7 @@ d3.at["scrip"] = sp.time.time()
 for k in ("refresh_candles", "refresh_news", "refresh_prices", "refresh_oi", "refresh_margin"):
     setattr(d3, k, (lambda k: lambda: calls.append(k))(k))
 d3.step()
-check("market hours, tab never opened: sheet, candles, OI and prices still refresh",
+check("08:12-16:24 + market hours, tab never opened: sheet, candles, OI and prices still refresh",
       {"sheet", "refresh_candles", "refresh_oi", "refresh_prices"} <= set(calls), calls)
 d4 = sp.ShopDesk({"SHOP_MARKET_ALWAYS": "0"}, lambda: calls.append("x") or FakeGC(), "V2ID")
 calls.clear()
@@ -428,6 +430,52 @@ an5 = snap5["bottom"][0]["analysis"]
 check("snapshot: OI merged into the score shown on the page", an5["max_score"] == 12 and any(x["key"] == "oi_fut" for x in an5["signs"]), an5)
 del sys.modules["ao_session"]
 
+# 9d. Telegram alerts
+sent = []
+d6 = sp.ShopDesk({"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "c"}, lambda: FakeGC(), "V2ID")
+d6.send = lambda text: sent.append(text) or True
+d6.scrip = SCRIP
+d6.st["list"] = {"top": [], "bottom": [{"name": "Adani Green Energy", "cmp": 1186, "vs20_pct": -10.2}]}
+d6.st["master"] = {"Adani Green Energy": {"symbol": "ADANIGREEN"}}
+t10 = dt.datetime(2026, 12, 10, 11, 0, tzinfo=sp.IST)
+strong_an = {**base, "close": 1186.0, "hv20": 0.35, "rsi": 31.0, "day": "2026-12-10", "support": 1130.0, "dma20": 1320.7}
+d6.st["analysis"]["ADANIGREEN"] = {**strong_an, "signs": base["signs"][:2], "score": 4, "verdict": "Early signs"}
+check("alert: early signs -> no Telegram at the default level (strong)", d6.check_alerts(t10) == [] and not sent)
+d6.st["analysis"]["ADANIGREEN"] = strong_an
+d6.st["oi"]["ADANIGREEN"] = o
+got = d6.check_alerts(t10)
+check("alert: strong signs (with OI 7/12) -> one Telegram", got == ["ADANIGREEN"] and len(sent) == 1, (got, sent))
+txt = sent[0] if sent else ""
+check("alert text has the signs found, the OI line and the option idea",
+      "Score 7/12" in txt and "✓" in txt and "OI:" in txt and "Idea: Sell ADANIGREEN" in txt, txt)
+check("alert: not again the same day", d6.check_alerts(t10 + dt.timedelta(minutes=15)) == [] and len(sent) == 1)
+check("alert: again the next day", d6.check_alerts(t10 + dt.timedelta(days=1)) == [], "candle is still 10 Dec")
+d6.st["analysis"]["ADANIGREEN"] = {**strong_an, "day": "2026-12-11"}
+check("alert: next day's candle -> alerts again", d6.check_alerts(t10 + dt.timedelta(days=1)) == ["ADANIGREEN"] and len(sent) == 2)
+d6.st["analysis"]["ADANIGREEN"] = {**strong_an, "day": "2026-12-14"}
+check("alert: outside 09:45-15:30 -> nothing", d6.check_alerts(dt.datetime(2026, 12, 14, 9, 20, tzinfo=sp.IST)) == [])
+d7 = sp.ShopDesk({"SHOP_ALERT_LEVEL": "early"}, lambda: FakeGC(), "V2ID")
+s7 = []
+d7.send = lambda text: s7.append(text) or True
+d7.st.update(list=d6.st["list"], master=d6.st["master"])
+d7.st["analysis"]["ADANIGREEN"] = {**strong_an, "signs": base["signs"][:2], "score": 4, "verdict": "Early signs"}
+r1 = d7.check_alerts(t10)
+d7.st["analysis"]["ADANIGREEN"] = {**strong_an, "verdict": "Strong reversal signs"}
+r2 = d7.check_alerts(t10 + dt.timedelta(minutes=30))
+r3 = d7.check_alerts(t10 + dt.timedelta(minutes=45))
+check("SHOP_ALERT_LEVEL=early: early alerts, then once more when it turns strong, then quiet", r1 and r2 and not r3 and len(s7) == 2, (r1, r2, r3))
+d8 = sp.ShopDesk({"SHOP_ALERTS": "0"}, lambda: FakeGC(), "V2ID")
+d8.send = lambda text: (_ for _ in ()).throw(AssertionError("sent"))
+d8.st.update(list=d6.st["list"], master=d6.st["master"])
+d8.st["analysis"]["ADANIGREEN"] = strong_an
+check("SHOP_ALERTS=0: never sends", d8.check_alerts(t10) == [])
+d9 = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+d9.send = lambda text: False
+d9.st.update(list=d6.st["list"], master=d6.st["master"])
+d9.st["analysis"]["ADANIGREEN"] = strong_an
+d9.check_alerts(t10)
+check("a failed send is retried next pass (not marked as alerted)", "ADANIGREEN" not in d9.st["alerted"])
+
 # 10. demo snapshot (what the page gets)
 dd = sp.ShopDesk({}, None, "", demo=True)
 snap = dd.snapshot(dd.demo_trade_values())
@@ -435,6 +483,67 @@ check("demo: bottom list with analysis, reasons, idea and trades", snap["bottom"
       and snap["trades"] and "open_pnl" in snap["trade_summary"])
 check("demo: sorted by score, best first", [b["analysis"]["score"] for b in snap["bottom"]] ==
       sorted([b["analysis"]["score"] for b in snap["bottom"]], reverse=True))
+
+
+# 11. AngelOne daily candles (08:10 login) with Yahoo as backup
+class CandleSmart:
+    def __init__(self):
+        self.asked = []
+
+    def getCandleData(self, p):
+        self.asked.append(p["symboltoken"])
+        if p["symboltoken"] == "NOPE":
+            return {"data": None}
+        base = 26000 if p["symboltoken"] == sp.NIFTY_TOKEN else 1200
+        d0 = dt.date(2026, 1, 1)
+        rows = [[f"{d0 + dt.timedelta(days=i)}T00:00:00+05:30", base + i, base + i + 5, base + i - 5, base + i + 1, 1000 + i]
+                for i in range(120)]
+        return {"status": True, "data": rows}
+
+
+cs = CandleSmart()
+c1 = sp.ao_daily(cs, "3563", now=dt.datetime(2026, 12, 10, 8, 15, tzinfo=sp.IST))
+check("ao_daily: AngelOne rows -> candles", c1 and len(c1["t"]) == 120 and c1["c"][-1] == 1200 + 119 + 1 and c1["t"][0] == dt.date(2026, 1, 1))
+d10 = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+d10.scrip = {**SCRIP, "eq": {"ADANIGREEN": "3563", "TATASTEEL": "NOPE"}}
+d10.st["list"] = {"top": [], "bottom": [{"name": "Adani Green Energy"}, {"name": "Tata Steel"}]}
+d10.st["master"] = {"Adani Green Energy": {"symbol": "ADANIGREEN"}, "Tata Steel": {"symbol": "TATASTEEL"}}
+sys.modules["ao_session"] = Meter(100)
+d10._ao = lambda: (cs, Meter(100), "")
+_yd = sp.yahoo_daily
+sp.yahoo_daily = lambda sym, *a, **k: candles(down) if sym == "TATASTEEL.NS" else None
+_sl = sp.time.sleep
+sp.time.sleep = lambda x: None
+d10.refresh_candles()
+check("refresh_candles: AngelOne first (NIFTY + stock), Yahoo backup when AngelOne has nothing",
+      "ADANIGREEN" in d10.st["analysis"] and "TATASTEEL" in d10.st["analysis"] and sp.NIFTY_TOKEN in cs.asked
+      and d10.st["candles_src"] == "AngelOne + Yahoo" and d10.st["candles_note"] == "", d10.st["candles_src"])
+sp.yahoo_daily = lambda *a, **k: None
+d10.st["analysis"].clear()
+d10.scrip["eq"]["ADANIGREEN"] = "NOPE"
+d10.refresh_candles()
+check("refresh_candles: nothing from either -> a note on the page, not a silent 'checking'",
+      "no candles for ADANIGREEN, TATASTEEL" in d10.st["candles_note"], d10.st["candles_note"])
+sp.yahoo_daily, sp.time.sleep = _yd, _sl
+del sys.modules["ao_session"]
+
+# 12. morning view (09:00)
+dm = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+mv = []
+dm.send = lambda text: mv.append(text) or True
+dm.scrip = SCRIP
+dm.st.update(list=d6.st["list"], master=d6.st["master"])
+dm.st["analysis"]["ADANIGREEN"] = {**strong_an, "day": "2026-12-09"}
+dm.st["candles_at"] = "2026-12-10 08:12"
+check("morning view: not before 09:00", not dm.morning_digest(dt.datetime(2026, 12, 10, 8, 40, tzinfo=sp.IST)) and not mv)
+check("morning view: once at 09:00 with each stock's verdict and idea",
+      dm.morning_digest(dt.datetime(2026, 12, 10, 9, 0, tzinfo=sp.IST)) and len(mv) == 1 and "Adani Green Energy" in mv[0]
+      and "ADANIGREEN 1080" in mv[0] and "5/10" in mv[0], mv)
+check("morning view: not twice a day", not dm.morning_digest(dt.datetime(2026, 12, 10, 11, 0, tzinfo=sp.IST)) and len(mv) == 1)
+check("morning view: not on Saturday", not dm.morning_digest(dt.datetime(2026, 12, 12, 9, 5, tzinfo=sp.IST)))
+dm2 = sp.ShopDesk({"SHOP_DIGEST_AT": ""}, lambda: FakeGC(), "V2ID")
+dm2.send = lambda t: (_ for _ in ()).throw(AssertionError("sent"))
+check("SHOP_DIGEST_AT empty: off", not dm2.morning_digest(dt.datetime(2026, 12, 10, 9, 5, tzinfo=sp.IST)))
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

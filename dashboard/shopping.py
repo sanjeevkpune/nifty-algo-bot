@@ -14,15 +14,20 @@ What it does
   4. Suggests an option-selling trade for F&O stocks only: sell a put (strong signs), a put credit spread (early
      signs) or wait (still falling; a bear call spread above the 20 DMA is shown as the alternative). Strikes come
      from AngelOne's scrip master (real strikes, lot sizes, monthly expiries), premiums and margin from AngelOne.
-  5. Records the user's own manual trades on these stocks in the V2 sheet tab "Shopping Trades" (PIN-protected,
+  5. 09:00 Telegram "morning view": every bottom-15 stock with its verdict, score and idea (charts checked after the
+     08:10 AngelOne login, on yesterday's candle). Then an alert (loud) when a bottom-15 stock reaches "strong reversal signs" on today's candle, 09:45-15:30,
+     once per stock per day (SHOP_ALERT_LEVEL=early also alerts early signs, and again if it moves up to strong).
+     With the score, the signs, OI, the first likely reason and the option idea with its credit and margin.
+  6. Records the user's own manual trades on these stocks in the V2 sheet tab "Shopping Trades" (PIN-protected,
      like the bot switches) and shows open P&L at the last price and booked P&L.
 
-Load it puts on shared limits. In market hours (9:15-15:40) it keeps refreshing whether or not the tab is open
-(SHOP_MARKET_ALWAYS=1); outside them only while the tab was opened in the last SHOP_IDLE_MINS.
+Load it puts on shared limits. From 08:12 to 16:24 on weekdays (while the shared AngelOne session is saved; VM on
+08:00-16:30) it keeps refreshing whether or not the tab is open (SHOP_MARKET_ALWAYS=1); otherwise only while the tab
+was opened in the last SHOP_IDLE_MINS.
   * Google Sheets (one service account for every bot, ~60 reads/min): the shopping sheet is read once every
     SHOP_SYNC_SECS (120 s) = 2 reads (open + one batch). The trades tab rides in the dashboard's existing V2 batch.
   * AngelOne (5000 price calls/hour for the whole account, ao_session.quote_meter), market hours only, through the
-    session the 9:10 login already saved (never logs in), every call counted in the shared meter:
+    session the 8:10 login already saved (never logs in), every call counted in the shared meter:
       - one batched LTP call every SHOP_PRICE_SECS (300 s) for the ideas and open trades,
       - OI every SHOP_OI_SECS (900 s): FULL quotes of the futures and ~30 strikes per stock, 50 per call (~10-18
         calls), plus 4 OI build-up calls and 1 put-call-ratio call (separate AngelOne endpoints),
@@ -30,13 +35,16 @@ Load it puts on shared limits. In market hours (9:15-15:40) it keeps refreshing 
     About 100-150 price calls an hour in all (2-3% of the account's 5000). If the whole account has already used
     SHOP_AO_MAX_PCT (85%) of its hourly limit, the tab waits (the bots slow themselves from 80%) and retries in a
     minute, showing the last prices with their time meanwhile.
-  * Yahoo daily candles (no AngelOne): 16 calls every 15 minutes in market hours, every 3 hours otherwise.
+  * Daily candles: AngelOne historical API (getCandleData, its own limit of 3 a second; 16 calls every 15 minutes,
+    0.4 s apart, counted in the meter) while the session is saved, Yahoo otherwise or when AngelOne has no answer.
   * Google News: 15 calls every 30 minutes.
 
 Settings (/etc/trade-config/dashboard.env, all optional)
   SHOP_GSHEET_ID     the shopping sheet (default: the user's MySwingTradingTracker)
   SHOP_SYNC_SECS=120 SHOP_PRICE_SECS=300 SHOP_MARGIN_SECS=3600 SHOP_NEWS_SECS=1800 SHOP_IDLE_MINS=30
   SHOP_MIN_DTE=12    days to expiry below which the next month's expiry is used
+  SHOP_ACTIVE_FROM=08:12 SHOP_ACTIVE_UNTIL=16:24 (always refreshing in this window) SHOP_DIGEST_AT=09:00 ("" = off)
+  SHOP_ALERTS=1 SHOP_ALERT_LEVEL=strong (or early) SHOP_ALERT_FROM=09:45 SHOP_ALERT_UNTIL=15:30
   SHOP_AO_MAX_PCT=85 SHOP_OI_SECS=900 SHOP_MARKET_ALWAYS=1 (0 = only while the tab is viewed) SHOP_NEWS=1
 
 Run `python3 dashboard/shopping.py --scrip` to rebuild the slim F&O scrip file by hand (the dashboard does it once
@@ -91,6 +99,12 @@ def _f(v):
 
 def now_ist():
     return dt.datetime.now(IST)
+
+
+def in_window(start, end, t=None):
+    """Weekday and start <= HH:MM <= end (IST)."""
+    t = t or now_ist()
+    return t.weekday() < 5 and start <= t.strftime("%H:%M") <= end
 
 
 def market_open(t=None):
@@ -190,8 +204,16 @@ def yahoo_daily(ysym, rng="1y", timeout=20):
         url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ysym)}?"
                + urllib.parse.urlencode({"range": rng, "interval": "1d"}))
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
-                j = json.loads(r.read())
+            try:
+                import requests   # same client as hm_hourly.py, which Yahoo answers from the VM
+                rr = requests.get(url, headers=UA, timeout=timeout)
+                if rr.status_code == 429:
+                    raise RuntimeError("Yahoo 429 (too many requests)")
+                rr.raise_for_status()
+                j = rr.json()
+            except ImportError:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                    j = json.loads(r.read())
             res = ((j.get("chart") or {}).get("result") or [None])[0]
             if not res or not res.get("timestamp"):
                 return None
@@ -215,6 +237,33 @@ def yahoo_daily(ysym, rng="1y", timeout=20):
             time.sleep(1 + attempt)
     print(f"shopping: Yahoo {ysym}: {last}", flush=True)
     return None
+
+
+NIFTY_TOKEN = "99926000"
+
+
+def ao_daily(smart, token, exchange="NSE", days=400, now=None):
+    """Daily candles from AngelOne's historical API (getCandleData, ONE_DAY), same shape as yahoo_daily, or None.
+    Today's candle is the day so far (in market hours)."""
+    now = now or now_ist()
+    frm = (now - dt.timedelta(days=days)).strftime("%Y-%m-%d 09:15")
+    res = smart.getCandleData({"exchange": exchange, "symboltoken": str(token), "interval": "ONE_DAY",
+                               "fromdate": frm, "todate": now.strftime("%Y-%m-%d %H:%M")}) or {}
+    rows = res.get("data") or []
+    out = {k: [] for k in "tohlcv"}
+    for r in rows:
+        try:
+            d = dt.date.fromisoformat(str(r[0])[:10])
+            vals = [float(x) for x in r[1:6]]
+        except Exception:
+            continue
+        if out["t"] and out["t"][-1] == d:
+            for k in "tohlcv":
+                out[k].pop()
+        out["t"].append(d)
+        for k, v in zip("ohlcv", vals):
+            out[k].append(v)
+    return out if len(out["t"]) >= 30 else None
 
 
 def rsi_series(closes, n=14):
@@ -633,11 +682,9 @@ def build_scrip(path=SCRIP_FILE, url=SCRIP_URL):
             lot[name] = int(float(s.get("lotsize") or 0))
     for s in raw:
         if s.get("exch_seg") == "NSE" and str(s.get("symbol", "")).endswith("-EQ"):
-            nm = s["symbol"][:-3]
-            if nm in opt:
-                eq[nm] = str(s["token"])
+            eq[s["symbol"][:-3]] = str(s["token"])     # every NSE stock (charts for non-F&O names too)
     data = {"date": now_ist().date().isoformat(), "opt": opt, "lot": lot, "eq": eq,
-            "fut": {k: sorted(v) for k, v in fut.items() if k in opt}}
+            "fut": {k: sorted(v) for k, v in fut.items() if k in opt}, "v": 3}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".shop_scrip_")
     with os.fdopen(fd, "w") as f:
@@ -914,6 +961,15 @@ class ShopDesk:
         self.ao_max_pct = float(g("SHOP_AO_MAX_PCT", "85"))
         self.oi_secs = int(g("SHOP_OI_SECS", "900"))
         self.always_mkt = g("SHOP_MARKET_ALWAYS", "1") != "0"
+        self.active_from = g("SHOP_ACTIVE_FROM", "08:12")      # just after the 08:10 shared AngelOne login
+        self.active_until = g("SHOP_ACTIVE_UNTIL", "16:24")    # just before the 16:25 logout
+        self.alerts_on = g("SHOP_ALERTS", "1") != "0"
+        self.alert_level = 1 if g("SHOP_ALERT_LEVEL", "strong").lower().startswith("early") else 2
+        self.alert_from = g("SHOP_ALERT_FROM", "09:45")
+        self.alert_until = g("SHOP_ALERT_UNTIL", "15:30")
+        self.tg = (cfg.get("TELEGRAM_BOT_TOKEN", ""), cfg.get("TELEGRAM_CHAT_ID", ""))
+        self.digest_at = g("SHOP_DIGEST_AT", "09:00")          # morning view of the bottom 15 ("" = off)
+        self.send = self._telegram
         self.news_on = g("SHOP_NEWS", "1") != "0"
         self.client_factory, self.v2_sheet, self.sa_file, self.demo = client_factory, v2_sheet, sa_file, demo
         self.lock = threading.Lock()
@@ -922,7 +978,8 @@ class ShopDesk:
         self.st = {"list": None, "master": {}, "list_src": "", "list_error": "", "list_at": "",
                    "analysis": {}, "news": {}, "news_src": "", "news_at": "", "candles_at": "",
                    "ltp": {}, "ltp_at": "", "margin": {}, "margin_at": "", "ao_note": "", "nifty": None,
-                   "oi": {}, "oi_at": "", "fut_oi_days": {}}
+                   "oi": {}, "oi_at": "", "fut_oi_days": {}, "alerted": {},
+                   "candles_src": "", "candles_note": "", "digest_day": ""}
         self.trade_tokens = set()
         self.scrip = None
         self._load_saved()
@@ -935,7 +992,7 @@ class ShopDesk:
             with open(ANALYSIS_FILE) as f:
                 saved = json.load(f)
             for k in ("list", "master", "list_src", "list_at", "analysis", "news", "news_src", "news_at",
-                      "candles_at", "ltp", "ltp_at", "margin", "margin_at", "oi", "oi_at", "fut_oi_days"):
+                      "candles_at", "ltp", "ltp_at", "margin", "margin_at", "oi", "oi_at", "fut_oi_days", "alerted", "candles_src", "digest_day"):
                 if k in saved:
                     self.st[k] = saved[k]
         except Exception:
@@ -975,7 +1032,7 @@ class ShopDesk:
     def refresh_scrip(self):
         today = now_ist().date().isoformat()
         sc = load_scrip()
-        if not sc or sc.get("date") != today or "fut" not in sc:
+        if not sc or sc.get("date") != today or sc.get("v", 0) < 3:
             try:
                 subprocess.run([sys.executable, os.path.abspath(__file__), "--scrip"], timeout=600, check=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -987,23 +1044,50 @@ class ShopDesk:
         self.at["scrip"] = time.time()
 
     def refresh_candles(self):
-        nifty = yahoo_daily("^NSEI")
+        """Daily candles: AngelOne's historical API while the shared session is saved (08:10-16:25), else Yahoo.
+        One call per stock (+1 for NIFTY), counted in the shared meter as getCandleData."""
+        self.at["candles"] = time.time()
+        smart, aos, why = self._ao()
+        eq = (self.scrip or {}).get("eq") or {}
+        src, fails = set(), []
+
+        def fetch(sym, token, exch="NSE"):
+            if smart and token:
+                try:
+                    aos.quote_meter("getCandleData", add=1)
+                    c = ao_daily(smart, token, exch)
+                    time.sleep(0.4)          # AngelOne: 3 historical calls a second
+                    if c:
+                        src.add("AngelOne")
+                        return c
+                except Exception as e:
+                    print(f"shopping: AngelOne candles {sym}: {e}", flush=True)
+            c = yahoo_daily("^NSEI" if sym == "NIFTY" else sym + ".NS")
+            if c:
+                src.add("Yahoo")
+            return c
+
+        nifty = fetch("NIFTY", NIFTY_TOKEN)
         res = {}
         for s in self.bottom():
             if not s["symbol"]:
                 continue
-            c = yahoo_daily(s["symbol"] + ".NS")
-            if c:
-                try:
-                    res[s["symbol"]] = analyse(c, nifty)
-                except Exception as e:
-                    print(f"shopping: analyse {s['symbol']}: {e}", flush=True)
-            time.sleep(0.3)
+            c = fetch(s["symbol"], eq.get(s["symbol"]))
+            if not c:
+                fails.append(s["symbol"])
+                continue
+            try:
+                res[s["symbol"]] = analyse(c, nifty)
+            except Exception as e:
+                fails.append(s["symbol"])
+                print(f"shopping: analyse {s['symbol']}: {e}", flush=True)
         with self.lock:
             if res:
                 self.st["analysis"].update(res)
                 self.st["candles_at"] = now_ist().strftime("%Y-%m-%d %H:%M")
-        self.at["candles"] = time.time()
+            self.st["candles_src"] = " + ".join(sorted(src))
+            self.st["candles_note"] = (f"no candles for {', '.join(fails)}" + ("" if smart else f" ({why}; Yahoo did not answer)")
+                                       if fails else "")
 
     def refresh_news(self):
         res, src = {}, set()
@@ -1118,7 +1202,7 @@ class ShopDesk:
             return None, None, f"AngelOne not available here ({e})"
         sess = ao_session.read_session()
         if not sess:
-            return None, ao_session, "no AngelOne session saved (9:10 am login); premiums at the next market day"
+            return None, ao_session, "no AngelOne session saved (8:10 am login); premiums at the next market day"
         hour, _ = ao_session.quote_meter("getMarketData")
         if hour >= self.ao_max_pct / 100 * getattr(ao_session, "QUOTE_HOUR_LIMIT", 5000):
             return None, ao_session, f"AngelOne price calls busy ({hour} in the last hour): bots go first"
@@ -1192,7 +1276,8 @@ class ShopDesk:
     def step(self, force=False):
         """One pass: whatever is due. Called by the thread every 20 s (and once on the first view)."""
         t, mkt = time.time(), market_open()
-        if not force and not (mkt and self.always_mkt) and t - self.viewed > self.idle:
+        active = in_window(self.active_from, self.active_until)     # the AngelOne session is saved 08:10-16:25
+        if not force and not (active and self.always_mkt) and t - self.viewed > self.idle:
             return
         changed = False
         if t - self.at["list"] >= self.sync_secs:
@@ -1200,7 +1285,7 @@ class ShopDesk:
             changed = True
         if t - self.at["scrip"] >= 3600 or not self.scrip:
             self.refresh_scrip()
-        if t - self.at["candles"] >= (900 if mkt else 10800):
+        if t - self.at["candles"] >= (900 if active else 10800):
             self.refresh_candles()
             changed = True
         if self.news_on and t - self.at["news"] >= self.news_secs:
@@ -1215,8 +1300,111 @@ class ShopDesk:
         if mkt and t - self.at["margin"] >= self.margin_secs:
             self.refresh_margin()
             changed = True
+        if changed and mkt:
+            self.check_alerts()
+        if active and self.morning_digest():
+            changed = True
         if changed:
             self._save()
+
+    # -- Telegram: a bottom-15 stock showing reversal signs
+    def _telegram(self, text):
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        try:
+            import notify
+            return notify.send("", text, token=self.tg[0] or None, chat_id=self.tg[1] or None, loud=True)
+        except Exception as e:
+            print(f"shopping: Telegram not sent: {e}", flush=True)
+            return False
+
+    def alert_text(self, s, an, idea, why):
+        oi = an.get("oi") or {}
+        lines = [f"📈 RSI shopping list: {an['verdict'].lower()} in {s['name']} ({s['symbol']})",
+                 f"Score {an['score']}/{an.get('max_score', 10)} · CMP {an['close']:,.2f} · RSI {an.get('rsi')}"
+                 + (f" · {s['vs20_pct']:+.1f}% vs 20 DMA" if isinstance(s.get("vs20_pct"), (int, float)) else "")]
+        lines += ["✓ " + g.get("label", g["key"]) + ": " + g.get("detail", "") for g in an["signs"] if g["ok"]]
+        lines += ["⚠ " + g.get("label", g["key"]) + ": " + g.get("detail", "") for g in an["signs"] if g.get("bad")]
+        if oi.get("pcr") is not None or oi.get("pe_wall"):
+            lines.append("OI: " + ", ".join(x for x in [oi.get("buildup", "").lower(),
+                                                       f"PCR {oi['pcr']:.2f}" if oi.get("pcr") is not None else "",
+                                                       f"put wall {oi['pe_wall']:g}" if oi.get("pe_wall") else "",
+                                                       f"call wall {oi['ce_wall']:g}" if oi.get("ce_wall") else ""] if x))
+        if why:
+            lines.append("Why it fell: " + why[0])
+        if idea:
+            pr = idea.get("price") or {}
+            txt = "Idea: " + idea.get("action", "")
+            if pr.get("credit_lot"):
+                txt += f" · credit ₹{pr['credit_lot']:,.0f}/lot, margin ₹{pr.get('margin', 0):,.0f} ({pr.get('margin_src')})"
+                if pr.get("breakeven"):
+                    txt += f", break-even {pr['breakeven']:,.2f}"
+            lines.append(txt)
+            if idea.get("alt_action"):
+                lines.append(idea["alt_action"])
+        lines.append("Details: dashboard → RSI shopping list. Not advice; check the chart before trading.")
+        return "\n".join(lines)
+
+    def check_alerts(self, now=None):
+        """Telegram once per stock per day when it reaches the alert level (strong by default; SHOP_ALERT_LEVEL=early
+        also alerts early signs), and again the same day only if it moves up from early to strong."""
+        if not self.alerts_on:
+            return []
+        now = now or now_ist()
+        hm = now.strftime("%H:%M")
+        if not (self.alert_from <= hm <= self.alert_until):
+            return []
+        day = now.date().isoformat()
+        rank = {"Early signs": 1, "Strong reversal signs": 2}
+        ideas = self.ideas() if self.scrip else {}
+        names = [x["name"] for x in self.bottom()]
+        sent = []
+        for s in self.bottom():
+            an = self.merged(s["symbol"])
+            if not an or an.get("day") != day:          # only on today's candle
+                continue
+            lvl = rank.get(an.get("verdict"), 0)
+            prev = self.st["alerted"].get(s["symbol"]) or {}
+            done = prev.get("level", 0) if prev.get("day") == day else 0
+            if lvl < self.alert_level or lvl <= done:
+                continue
+            idea = price_idea(json.loads(json.dumps(ideas.get(s["name"]) or {})), self.st["ltp"], self.st["margin"]) if ideas else {}
+            why = reasons(s, an, self.st["news"].get(s["name"], []), names)
+            if self.send(self.alert_text(s, an, idea, why)):
+                self.st["alerted"][s["symbol"]] = {"day": day, "level": lvl, "at": now.strftime("%H:%M"), "score": an["score"]}
+                sent.append(s["symbol"])
+        return sent
+
+    def morning_digest(self, now=None):
+        """Once a weekday at SHOP_DIGEST_AT (09:00): one Telegram with the view on every bottom-15 stock (score,
+        verdict and the idea), from the charts checked after the 08:10 login (yesterday's candle) and the news."""
+        if not (self.alerts_on and self.digest_at):
+            return False
+        now = now or now_ist()
+        day = now.date().isoformat()
+        if now.strftime("%H:%M") < self.digest_at or self.st.get("digest_day") == day or now.weekday() >= 5:
+            return False
+        rows = []
+        ideas = self.ideas() if self.scrip else {}
+        for s in self.bottom():
+            an = self.merged(s["symbol"])
+            if not an:
+                continue
+            idea = ideas.get(s["name"]) or {}
+            rows.append((an["score"] / an.get("max_score", 10),
+                         f"{'🟢' if an['verdict'].startswith('Strong') else '🟡' if an['verdict'].startswith('Early') else '🔴'} "
+                         f"{s['name']}: {an['verdict'].lower()} {an['score']}/{an.get('max_score', 10)}, RSI {an.get('rsi')}"
+                         + (f" · {idea.get('action')}" if idea.get("action") else "")))
+        if not rows:
+            return False
+        rows.sort(key=lambda r: -r[0])
+        text = (f"🛒 RSI shopping list, morning view {now:%d %b} (bottom 15, charts to {self.st.get('candles_at', '')[:10]})\n"
+                + "\n".join(r[1] for r in rows)
+                + "\nDuring the day you get an alert when a stock turns to strong reversal signs. Details: dashboard → RSI shopping list.")
+        if self.send(text):
+            self.st["digest_day"] = day
+            return True
+        return False
 
     def start(self):
         def loop():
@@ -1250,9 +1438,13 @@ class ShopDesk:
         summ = mark_trades(trades, st["ltp"])
         fno = sorted((self.scrip or {}).get("opt", {}).keys())
         return {"top": (st.get("list") or {}).get("top", []), "bottom": bottom, "list_at": st["list_at"],
-                "list_src": st["list_src"], "list_error": st["list_error"], "candles_at": st["candles_at"],
+                "list_src": st["list_src"], "list_error": st["list_error"], "candles_at": st["candles_at"], "candles_src": st.get("candles_src", ""),
+                "candles_note": st.get("candles_note", ""),
                 "news_src": st["news_src"], "news_at": st["news_at"], "ltp_at": st["ltp_at"],
-                "margin_at": st["margin_at"], "oi_at": st.get("oi_at", ""), "ao_note": st.get("ao_note", ""), "trades": trades, "trade_summary": summ,
+                "margin_at": st["margin_at"], "oi_at": st.get("oi_at", ""), "alerted": st.get("alerted", {}),
+                "alerts": {"on": self.alerts_on and bool(self.tg[0] or os.environ.get("TELEGRAM_BOT_TOKEN")),
+                           "level": "early" if self.alert_level == 1 else "strong",
+                           "window": f"{self.alert_from}-{self.alert_until}"}, "ao_note": st.get("ao_note", ""), "trades": trades, "trade_summary": summ,
                 "fno": fno, "expiries": self.expiries(), "sync_secs": self.sync_secs, "market_open": market_open()}
 
     def expiries(self):
