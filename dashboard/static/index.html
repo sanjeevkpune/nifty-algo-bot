@@ -1451,13 +1451,20 @@ function priceBox(p, lot) {
   return n;
 }
 function shopItem(s) {
-  const a = s.analysis || {}, idea = s.idea || {}, m = s.master || {}, v = a.verdict || 'Checking…';
+  const a = s.analysis || {}, m = s.master || {}, v = a.verdict || 'Checking…';
+  // No chart yet: say why instead of spinning (the reason comes from the last try)
+  const S0 = SHOP || {}, fail = (S0.candle_fail || {})[s.symbol] || (!s.symbol && S0.candles_tried ? 'symbol not found in your MasterTracker tab' : '');
+  const noChart = a.score === undefined && (fail || S0.candles_tried);
+  let idea = s.idea || {};
+  if (noChart && !(idea.legs || []).length) idea = {...idea, action: 'No chart data yet', why: (fail || 'no candles') + '. Last try ' + (S0.candles_tried || '').slice(11) + '; the tab tries again every 3 minutes from 8:12 am to 4:24 pm.'};
   const d = el('details', 'si'); d.style.setProperty('--v', VCOL[v] || 'var(--muted)');
   const sm = el('summary');
   const al = ((SHOP || {}).alerted || {})[s.symbol], today = ((SHOP || {}).list_at || '').slice(0, 10);
   const nm = el('div', 'nm'); nm.append(el('b', '', s.name + (al && al.day === today ? ' 🔔' : '')), el('small', '', (s.symbol || '?') + (idea.fno === false ? ' · not F&O' : idea.fno ? ' · F&O, lot ' + idea.lot : '')));
   const sc = el('div', 'score'); const bar = el('div', 'meter'), fill = el('i'); fill.style.width = Math.min(100, (a.score || 0) / (a.max_score || 10) * 100) + '%'; bar.append(fill);
-  sc.append(el('span', 'vd', a.score === undefined ? 'Checking chart…' : v + ' · ' + a.score + '/' + (a.max_score || 10)), bar);
+  const vd = el('span', 'vd', a.score === undefined ? (noChart ? '⚠ No chart data' : 'Checking chart…') : v + ' · ' + a.score + '/' + (a.max_score || 10));
+  if (noChart) { vd.style.color = 'var(--bad)'; vd.title = fail || 'no candles'; }
+  sc.append(vd, bar);
   sm.append(nm, kv('CMP', s.cmp, 'p'), kv('RSI(14)', s.rsi ?? a.rsi, 'p'), kv('vs 20 DMA', s.vs20_pct, 'pct', 1), sc, el('div', 'act', idea.action || '—'), spark(a.spark));
   d.append(sm);
   const body = el('div', 'body');
@@ -1466,7 +1473,7 @@ function shopItem(s) {
   const ul = el('ul', 'sg');
   (a.signs || []).forEach((g) => { const li = el('li', g.bad ? 'bad' : g.ok ? 'ok' : 'no'); li.append(el('i', '', g.bad ? '✗' : g.ok ? '✓' : '·'));
     const t = el('div', '', g.label + (g.ok ? ' (+' + g.pts + ')' : '')); t.append(el('span', 'd', g.detail)); li.append(t); ul.append(li); });
-  if (!(a.signs || []).length) ul.append(el('li', 'no', 'Chart check runs from 8:12 am on market days (AngelOne daily candles, Yahoo as backup).'));
+  if (!(a.signs || []).length) { const li = el('li', noChart ? 'bad' : 'no'); li.append(el('i', '', noChart ? '✗' : '·'), el('div', '', noChart ? 'No chart data: ' + (fail || 'no candles') + '. Charts come from AngelOne (8:10 am to 4:25 pm session), Yahoo as backup.' : 'Chart check runs from 8:12 am on market days (AngelOne daily candles, Yahoo as backup).')); ul.append(li); }
   c1.append(ul);
   const ctx = el('div', 'muted'); ctx.style.fontSize = '11.5px'; ctx.style.marginTop = '8px';
   ctx.textContent = [a.chg5 !== undefined && a.chg5 !== null ? '5 days ' + fmt(a.chg5, 'pct') + (a.nifty5 !== undefined ? ' (NIFTY ' + fmt(a.nifty5, 'pct') + ')' : '') : '',
@@ -1504,14 +1511,14 @@ function shopItem(s) {
 }
 function shopRender() {
   const S = SHOP; if (!S || !DATA) return;
-  banner('shop', null, ['Your Google Sheet, read-only', 'Yahoo charts', S.news_src ? 'News: ' + S.news_src : 'News', 'AngelOne prices']); playbook('shop');
+  banner('shop', null, ['Your Google Sheet, read-only', 'AngelOne charts (Yahoo backup)', S.news_src ? 'News: ' + S.news_src : 'News', 'AngelOne prices']); playbook('shop');
   $('shop-err').hidden = !S.list_error; $('shop-err').textContent = S.list_error || '';
   const b = S.bottom || [], cnt = (v) => b.filter((x) => (x.analysis || {}).verdict === v).length, ts = S.trade_summary || {};
   cards('shop-cards', [['Strong reversal signs', cnt('Strong reversal signs'), 'n'], ['Early signs', cnt('Early signs'), 'n'], ['Still falling', cnt('Still falling'), 'n'],
     ['F&O stocks in bottom 15', b.filter((x) => (x.idea || {}).fno).length, 'n'], ['My open P&L', ts.open_pnl ?? 0, 'rs', 1], ['My booked P&L', ts.booked ?? 0, 'rs', 1]]);
   $('shop-asof').textContent = S.list_at ? '· sheet synced ' + S.list_at.slice(11, 16) : '';
   const A = S.alerts || {};
-  $('shop-src').textContent = [A.on ? 'Telegram alerts on (' + A.level + ' signs, ' + A.window + ')' : 'Telegram alerts off', S.candles_note ? '⚠ ' + S.candles_note : '', S.candles_src ? 'charts from ' + S.candles_src : '','Charts ' + (S.candles_at || '—'), 'news ' + (S.news_at || '—'), 'OI ' + (S.oi_at || '—'), 'premiums ' + (S.ltp_at || '—'), 'margin ' + (S.margin_at || '—'), S.ao_note].filter(Boolean).join(' · ');
+  $('shop-src').textContent = [A.on ? 'Telegram alerts on (' + A.level + ' signs, ' + A.window + ')' : 'Telegram alerts off', S.candles_note ? '⚠ ' + S.candles_note : '', S.candles_src ? 'charts from ' + S.candles_src : '', 'Charts ' + (S.candles_at || '—') + (S.candles_tried && S.candles_tried !== S.candles_at ? ' (last try ' + S.candles_tried.slice(11) + ')' : ''), 'news ' + (S.news_at || '—'), 'OI ' + (S.oi_at || '—'), 'premiums ' + (S.ltp_at || '—'), 'margin ' + (S.margin_at || '—'), S.ao_note].filter(Boolean).join(' · ');
   const box = $('shop-bottom'), open = new Set([...box.querySelectorAll('details[open]')].map((x) => x.dataset.n));
   box.replaceChildren(...b.filter((x) => SHOP_F === 'all' || (x.analysis || {}).verdict === SHOP_F).map((x) => { const d = shopItem(x); d.dataset.n = x.name; if (open.has(x.name)) d.open = true; return d; }));
   if (!b.length) box.append(el('p', 'muted', S.list_error ? 'The sheet could not be read yet.' : 'Reading your sheet…'));

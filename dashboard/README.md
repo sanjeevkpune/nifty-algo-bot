@@ -150,14 +150,17 @@ Limits it respects. From 08:12 to 16:24 on weekdays (while the shared AngelOne s
   showing the last prices with their time meanwhile.
 - Daily candles every 15 min from 08:12 to 16:24 (3 h otherwise): AngelOne historical API, one call per stock 0.4 s
   apart (its own limit is 3 a second), counted in the meter; Yahoo when there is no session or no answer. If neither
-  answers, the tab says which stocks have no candles. News every 30 min. The scrip master (40 MB) is fetched
+  answers, each card shows "No chart data" with the reason (AngelOne's and Yahoo's answer) and the tab tries
+  again every 3 minutes in that window. If no shared session is saved by 09:15 (the 08:10 login failed), the chart
+  check logs in once (at most every 10 min, never after 16:24) and saves the session for everyone, the same
+  fallback the bots use after 09:14 (`SHOP_AO_LOGIN=0` turns it off, `SHOP_AO_LOGIN_FROM=09:15`). News every 30 min. The scrip master (40 MB) is fetched
   once a day in a child process and slimmed to `state/shop_scrip.json` (options, futures, lot sizes). The last
   results are kept in `state/shop_analysis.json`, so an evening view still shows the day's premiums and OI.
 
 Settings (`dashboard.env`, optional): `SHOP_GSHEET_ID`, `SHOP_SYNC_SECS=120`, `SHOP_PRICE_SECS=300`,
 `SHOP_MARGIN_SECS=3600`, `SHOP_OI_SECS=900`, `SHOP_NEWS_SECS=1800`, `SHOP_IDLE_MINS=30`, `SHOP_MIN_DTE=12`,
 `SHOP_AO_MAX_PCT=85`, `SHOP_MARKET_ALWAYS=1`, `SHOP_ACTIVE_FROM=08:12`, `SHOP_ACTIVE_UNTIL=16:24`, `SHOP_DIGEST_AT=09:00`,
-`SHOP_ALERTS=1`, `SHOP_ALERT_LEVEL=strong`, `SHOP_ALERT_FROM=09:45`, `SHOP_ALERT_UNTIL=15:30`, `SHOP_NEWS=0`.
+`SHOP_AO_LOGIN=1`, `SHOP_AO_LOGIN_FROM=09:15`, `SHOP_ALERTS=1`, `SHOP_ALERT_LEVEL=strong`, `SHOP_ALERT_FROM=09:45`, `SHOP_ALERT_UNTIL=15:30`, `SHOP_NEWS=0`.
 Test: `python3 tests/test_dashboard_shopping.py` (offline).
 
 ## How it gets there

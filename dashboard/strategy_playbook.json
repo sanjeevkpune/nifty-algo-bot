@@ -955,11 +955,11 @@
       ],
       [
         "Sync",
-        "every 2 min while the tab is open"
+        "every 2 min (all day 08:12-16:24, otherwise while the tab is open)"
       ],
       [
         "Charts",
-        "Yahoo daily candles (no AngelOne calls)"
+        "AngelOne daily candles (Yahoo backup), every 15 min 08:12-16:24; retry every 3 min on failure"
       ],
       [
         "Open interest",
