@@ -37,6 +37,7 @@ on:
           - MACD Heikin-Ashi credit spread (AngelOne)
           - SAHI BTST option buying (AngelOne)
           - 45-21 DTE NIFTY Strangle (AngelOne)
+          - ORB Retest credit spread (AngelOne)
       mode:
         description: 'Paper or live'
         required: true
@@ -173,7 +174,7 @@ jobs:
                 sudo chown -R ${VM_USER}:${VM_USER} ${DIR}
                 sudo bash ${DIR}/etf_dukan/setup_etf_dukan.sh ${VM_USER} ${DIR}
                 echo '--- now in config.env:'
-                grep -E '^(PAPER_MODE|NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS|AO_V3_PAPER_MODE|AO_V3_NUM_LOTS|AO_V4_PAPER_MODE|AO_V4_NUM_LOTS|MHA_PAPER_MODE|MHA_LOTS|SB_PAPER_MODE|SB_LOTS|SB_INDEX_SET|S45_PAPER_MODE|S45_LOTS)=' /etc/trade-config/config.env
+                grep -E '^(PAPER_MODE|NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS|AO_V3_PAPER_MODE|AO_V3_NUM_LOTS|AO_V4_PAPER_MODE|AO_V4_NUM_LOTS|MHA_PAPER_MODE|MHA_LOTS|SB_PAPER_MODE|SB_LOTS|SB_INDEX_SET|S45_PAPER_MODE|S45_LOTS|ORB_PAPER_MODE|ORB_LOTS)=' /etc/trade-config/config.env
                 echo '--- now in etf_dukan.env:'
                 sudo grep -E '^EKD_(PAPER_MODE|BUY_AMOUNT|AVG_AMOUNT)=' /etc/trade-config/etf_dukan.env"; then
             echo "when=Applied on the VM now; each bot uses it from its next start." >> "$GITHUB_OUTPUT"

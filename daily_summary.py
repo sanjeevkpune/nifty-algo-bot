@@ -14,6 +14,7 @@ never disturb a bot:
   MACD Heikin-Ashi credit spread         macd_ha/state/macd_ha_state.json (positional: open spread + realised)
   SAHI BTST option buying                sahi_btst/state/sahi_btst_state.json (bought today, sold today, held overnight)
   45-21 DTE NIFTY strangle               strangle_45_21/state/s45_state.json (positional: open strangle + realised)
+  ORB Retest credit spread               orb_retest/state/orb_state.json (intraday: today's signal and spread)
 plus the VM's disk use.
 
 Totals are REALISED P&L only, live and paper kept apart (never mixed with unrealised gains).
@@ -342,6 +343,36 @@ class Summary:
             self.ran += 1
         self.add(txt, real, mode)
 
+    # ---------------- ORB Retest credit spread (orb_retest/orb_retest_bot.py), intraday NIFTY weekly ----------------
+    def orb_retest(self):
+        head = "🎯 ORB Retest"
+        if os.environ.get("ORB_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+            return
+        st = read_json(os.path.join(HERE, "orb_retest", "state", "orb_state.json"))
+        mode = "LIVE" if os.environ.get("ORB_PAPER_MODE", "1").strip() == "0" else "PAPER"
+        if not st:
+            self.add(f"{head} [{mode}]: no state yet (cron 09:10 + watchdog; trades 09:45-15:24)")
+            return
+        mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
+        d = (st.get("days") or {}).get(self.day.isoformat())
+        if not d:
+            self.issues.append("ORB Retest bot did not run today (cron 09:10 + watchdog, see orb_retest/logs/bot.log).")
+            self.add(f"{head} [{mode}]: did not run")
+            return
+        real = float(d.get("realised") or 0)
+        closed = [t for t in st.get("closed") or [] if t.get("date") == self.day.isoformat()]
+        if st.get("trade"):
+            self.issues.append("ORB Retest: a spread is still open in the state file after the day (check AngelOne).")
+        if closed:
+            c = closed[-1]
+            txt = (f"{'UP' if c.get('dir') == 1 else 'DOWN'} spread {c['short']['symbol']} / {c['hedge']['symbol']}, "
+                   f"{str(c.get('reason', '')).split(':')[0]} {inr(real)}")
+            self.ran += 1
+        else:
+            rng = f"range {d.get('range_pct')}%" if d.get("range_pct") is not None else "no range"
+            txt = f"no trade ({rng}; {d.get('signal') or 'no retest'}{'; ' + d['note'] if d.get('note') else ''})"
+        self.add(f"{head} [{mode}]: {txt}", real, mode)
+
     # ---------------- 45-21 DTE NIFTY strangle (strangle_45_21/strangle_45_21_bot.py), positional for weeks ----------------
     def strangle_45_21(self):
         head = "📐 45-21 Strangle"
@@ -471,6 +502,7 @@ def main():
     s.macd_ha()
     s.sahi_btst()
     s.strangle_45_21()
+    s.orb_retest()
     s.vm()
 
     if is_holiday(day):
