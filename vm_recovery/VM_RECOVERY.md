@@ -16,6 +16,10 @@ git clone https://github.com/sanjeevkpune/nifty-algo-bot.git
 cd nifty-algo-bot/vm_recovery
 ```
 
+If the repo is private, the clone asks for a login: run `gh auth login` in Cloud Shell first (pick GitHub.com, HTTPS,
+log in with a browser), or give your GitHub user name and a fine-grained token with "Contents: Read" when asked.
+A rebuilt VM gets its read-only deploy key back with everything else when you run **Deploy to VM**.
+
 ## Do once now, while the VM is healthy (10 minutes)
 
 | Step | Command | What it does |
