@@ -83,7 +83,7 @@ def main():
         print(" | ".join(str(c) for c in r))
     if a.print_only:
         return
-    if any(k in errors for k in ("v4_daily", "v3_legs", "adaptive_log", "sns_daily", "mha_daily", "sb_daily", "s45_daily")):
+    if any(k in errors for k in ("v4_daily", "v3_legs", "adaptive_log", "sns_daily", "mha_daily", "sb_daily", "s45_daily", "orb_daily")):
         print("a bot tab could not be read: not writing an incomplete day")
         return
     if write(rows, day):

@@ -41,9 +41,11 @@ TABS = {
     "macd": "MACD_HA_Trades",
     "sahi": "SAHI_BTST_Trades",
     "s45": "S45_Trades",
+    "orb": "ORB_Trades",
 }
 BOT = {"adaptive": "Adaptive Strangle", "v4": "Lemonn v4 straddle", "v3": "Lemonn v3 dual session",
-       "sns": "Sunshine & Sunset", "macd": "MACD HA credit spread", "sahi": "SAHI BTST", "s45": "45-21 DTE strangle"}
+       "sns": "Sunshine & Sunset", "macd": "MACD HA credit spread", "sahi": "SAHI BTST", "s45": "45-21 DTE strangle",
+       "orb": "ORB Retest credit spread"}
 
 
 def records(values):
@@ -154,6 +156,13 @@ def expected(raw, days):
             out.append(trade("s45", d, t, f"NIFTY {r.get('Strikes', '')} strangle {r.get('Expiry', '')}",
                              r.get("Qty"), num(r.get("Gross P&L ₹")), num(r.get("Charges ₹")), r.get("Exit reason", ""),
                              f"s45-{r.get('Trade id', '')}", [r.get("CE symbol", "")] if r.get("CE symbol") else None))
+
+    for r in records(raw.get("orb")):
+        d, t = date_time(f"{r.get('Date', '')} {r.get('Exit time', '')}".strip())
+        if d in days and r.get("Mode") == "LIVE" and r.get("Status") == "CLOSED":
+            out.append(trade("orb", d, t, f"NIFTY {r.get('Sell symbol', '')} / {r.get('Hedge symbol', '')} spread",
+                             r.get("Qty"), num(r.get("Gross P&L ₹")), num(r.get("Charges ₹")), r.get("Exit reason", ""),
+                             f"orb-{r.get('Trade id', '')}", [r.get("Sell symbol", "")] if r.get("Sell symbol") else None))
     return out
 
 

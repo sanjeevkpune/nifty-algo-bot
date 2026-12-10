@@ -21,6 +21,9 @@
 #   1n. Crontab line: 45-21 DTE NIFTY monthly strangle (paper unless the Bot settings workflow says live), every 5 min
 #       09:00-15:55 IST Mon-Fri with flock (tag "# STRANGLE-45-21"); each run is one short check, positions are NRML and
 #       held for weeks in strangle_45_21/state (entry / stop / exit only at 15:15)
+#   1p. Crontab lines: ORB Retest credit spread (NIFTY weekly, INTRADAY, paper unless the Bot settings workflow says
+#       live): start 09:10 IST Mon-Fri plus a watchdog every 5 min 09:00-15:55 with flock (tag "# ORB-RETEST"); one
+#       process runs the day (09:15-15:30), a crashed or VM-restarted one rebuilds the range from candles
 #   1o. Crontab line: live_ledger_check.py at 15:48 IST Mon-Fri: every LIVE trade in the bots' own tabs is also in
 #       the V2 tab "Live P&L"; lost rows are added from the own tabs + one Telegram note (tag "# LIVE-LEDGER-CHECK")
 #   1p. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
@@ -94,6 +97,13 @@ mkdir -p "${TARGET_DIR}/strangle_45_21/logs" "${TARGET_DIR}/strangle_45_21/state
 S45_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/strangle_45_21.lock /usr/bin/timeout 600 /usr/bin/python3 strangle_45_21/strangle_45_21_bot.py >> ${TARGET_DIR}/strangle_45_21/logs/bot.log 2>&1"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# STRANGLE-45-21" ; \
   echo "*/5 9-15 * * 1-5 ${S45_CMD} # STRANGLE-45-21" ) | crontab -u "${USER_NAME}" -
+
+echo "1p. ORB Retest credit spread cron lines (start 09:10 + watchdog every 5 min 9:00-15:55 IST, Mon-Fri, tag # ORB-RETEST)..."
+mkdir -p "${TARGET_DIR}/orb_retest/logs" "${TARGET_DIR}/orb_retest/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/orb_retest" 2>/dev/null || true
+ORB_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/orb_retest.lock /usr/bin/python3 orb_retest/orb_retest_bot.py >> ${TARGET_DIR}/orb_retest/logs/bot.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# ORB-RETEST" ; \
+  echo "10 9 * * 1-5 ${ORB_CMD} # ORB-RETEST" ; \
+  echo "*/5 9-15 * * 1-5 ${ORB_CMD} # ORB-RETEST" ) | crontab -u "${USER_NAME}" -
 
 echo "1i. Adaptive Strangle start 09:35 IST Mon-Fri (entry 09:45; tag # ADAPTIVE-START)..."
 # 2 Dec 2026 (user): entry moved from 09:50 to 09:45, so the bot now starts at 09:35 instead of 09:39.

@@ -22,6 +22,11 @@
       "v4"
     ],
     [
+      "09:10",
+      "ORB Retest wakes: reads NIFTY 1-minute candles from 9:15",
+      "orb"
+    ],
+    [
       "09:12",
       "Lemonn v3 wakes",
       "v3"
@@ -65,6 +70,11 @@
       "09:45",
       "Adaptive strangle entry",
       "adaptive"
+    ],
+    [
+      "09:45",
+      "ORB Retest: opening range (9:15-9:44 closes) set; watches for break → back inside → retest",
+      "orb"
     ],
     [
       "09:50",
@@ -140,6 +150,11 @@
       "15:20",
       "Sunshine & Sunset day exit",
       "sns"
+    ],
+    [
+      "15:24",
+      "ORB Retest: spread closed if still open (stop = close beyond the other end of the range)",
+      "orb"
     ],
     [
       "15:25",
@@ -1148,6 +1163,13 @@
       "entry": "Alert 2 min after each 1-hour candle closes",
       "exit": "None signalled (scan only)",
       "holding": "Your call"
+    },
+    {
+      "id": "orb",
+      "days": "Mon-Fri, not 2 trading days before expiry or event days",
+      "entry": "Retest of the 9:15-9:44 range within 30 min of the first break (hedge first)",
+      "exit": "NIFTY close beyond the other end of the range, else 3:24 pm",
+      "holding": "Intraday"
     }
   ],
   "mha": {
@@ -1513,6 +1535,127 @@
         "items": [
           "2020-2026, 78 cycles: ₹19.74L net, worst drawdown −₹3.23L, worst trade −₹1.75L, no losing year; the stop fired 3 times. The plain ATM straddle made ₹19.23L with a −₹4.99L drawdown.",
           "1 lot is about a fifth of that: roughly ₹3.9L over the 6+ years, worst drawdown about −₹65k."
+        ]
+      }
+    ]
+  },
+  "orb": {
+    "tagline": "Groww's opening-range breakout, traded the best way our backtest found: wait for NIFTY to break the 9:15-9:44 range, come back inside and break the same side again within 30 minutes, then sell an ATM credit spread in that direction with a 0.10-delta hedge. Picked on 10 Dec 2026.",
+    "style": "Intraday · directional credit spread (one a day)",
+    "facts": [
+      [
+        "Prices",
+        "AngelOne: paper unless set live in Bot settings"
+      ],
+      [
+        "Size",
+        "Bot settings workflow (default 3 lots = 195 qty)"
+      ],
+      [
+        "Index",
+        "NIFTY nearest weekly expiry (expiry day included)"
+      ],
+      [
+        "Margin",
+        "≈ ₹45k per lot hedged (AngelOne's figure is logged at entry)"
+      ],
+      [
+        "Orders",
+        "INTRADAY (MIS), hedge first; out by 3:24 pm"
+      ],
+      [
+        "Bot",
+        "orb_retest/orb_retest_bot.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "A trading day",
+        "steps": [
+          [
+            "09:15-09:44",
+            "Opening range = high/low of the 1-minute closes"
+          ],
+          [
+            "09:45 on",
+            "First close outside the range, then a close back inside"
+          ],
+          [
+            "≤30 min after the break",
+            "Close outside on the same side again → buy the 0.10-delta hedge, sell ATM"
+          ],
+          [
+            "Any minute",
+            "NIFTY closes beyond the other end of the range → close both legs"
+          ],
+          [
+            "15:24",
+            "Close both legs (AngelOne squares off at 15:25)"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "universe",
+        "title": "What it trades",
+        "items": [
+          "NIFTY weekly options, nearest expiry (on expiry day that day's expiry). One spread a day at most.",
+          "Up retest: sell the ATM PE, buy the PE whose delta is nearest 0.10. Down retest: sell the ATM CE, buy the 0.10-delta CE. A strike another live bot holds is skipped (sell strike moves 50 points out)."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "Entry: the retest",
+        "items": [
+          "Opening range from the 1-minute CLOSES 9:15-9:44 (the backtest data had closes only).",
+          "After the first close outside the range, wait for a close back inside, then a close outside on the SAME side within 30 minutes of the first break. A close beyond the other side first (a reversal) or no retest in 30 minutes = no trade today.",
+          "The hedge is bought and confirmed before the ATM option is sold. A signal is used only if the bot sees it within 3 minutes (after a restart)."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "A NIFTY 1-minute close beyond the OTHER end of the opening range (up trade: below the range low) closes both legs at once: short bought back first, then the hedge sold."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit",
+        "items": [
+          "3:24 pm if the stop has not hit. Live: only the bot's own quantity is closed (other intraday bots' legs are taken off AngelOne's net)."
+        ]
+      },
+      {
+        "kind": "target",
+        "title": "Target",
+        "items": [
+          "None: profit targets of 10-30 points cut the profit in the backtest (and in the video)."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "No-trade days",
+        "items": [
+          "2 trading days before the expiry (the worst day in the video and in our backtest).",
+          "Key event days (RBI, Budget, results, Fed) and NSE holidays."
+        ]
+      },
+      {
+        "kind": "size",
+        "title": "Sizing and funds",
+        "items": [
+          "Lots set by the Bot settings workflow (ORB_LOTS, default 3). Before the entry AngelOne's margin for the spread is compared with the funds; live does not trade if they are short.",
+          "Paper mode fills at the best bid/ask; P&L after ₹20 per order, STT, exchange, SEBI, stamp and GST."
+        ]
+      },
+      {
+        "kind": "note",
+        "title": "Backtest (user's 1-minute data, 3 lots, net)",
+        "items": [
+          "Jan 2020 - Oct 2026: 763 trades, 54% winners, ₹7.03L net after all charges and 0.5% slippage; worst drawdown −₹1.56L, worst trade −₹21k; every year positive.",
+          "Chosen on 2020-23 (₹5.17L), then ₹1.86L on 2024-Oct 2026. The edge has faded: 2025 +₹16k, 2026 to October +₹13k. File: D:\\AI trading algo bot\\YouTube strategies\\ORB Groww\\."
         ]
       }
     ]

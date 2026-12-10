@@ -185,6 +185,7 @@ def others_expected(today: datetime.date, exch: str, me: str, state_dir: str,
     """Net quantity per token that the OTHER bots on this AngelOne account say they hold right now
     (live INTRADAY positions only; a paper bot holds nothing at the broker). Sources:
       state/lemonn_ao_v3_<date>.json, state/lemonn_ao_v4_<date>.json   (these bots, minus `me`)
+      state/orb_retest_<date>.json                                       (ORB Retest credit spread, INTRADAY)
       run_lock_<date>_live.json                                        (Adaptive Strangle, NFO)
       sunshine_sunset/state/sns_<yyyymmdd>.json                        (Sunshine & Sunset, when live, unless me="sns")
     root: folder holding run_lock_*.json and sunshine_sunset/ (default: this repo). The one copy of this logic:
@@ -197,7 +198,7 @@ def others_expected(today: datetime.date, exch: str, me: str, state_dir: str,
     def add(tok, side, qty):
         out[str(tok)] = out.get(str(tok), 0) + (-int(qty) if str(side).upper() == "SELL" else int(qty))
 
-    for name in ("lemonn_ao_v3", "lemonn_ao_v4"):
+    for name in ("lemonn_ao_v3", "lemonn_ao_v4", "orb_retest"):
         if name == me:
             continue
         st = _read(os.path.join(state_dir, f"{name}_{today:%Y%m%d}.json"))

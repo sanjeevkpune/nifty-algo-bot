@@ -2,9 +2,13 @@
 set -e
 
 echo "=== System Optimization & Time Sync ==="
-sudo apt-get update
+# apt waits up to 5 min for the package lock (Ubuntu's own unattended-upgrades often holds it just after a boot)
+# and a failure there is only a warning: these packages are already installed, and the code update, config and
+# crontab below must still run (9 Dec 2026: a held lock stopped this script before the git pull).
+APT_LOCK="-o DPkg::Lock::Timeout=300"
+sudo apt-get $APT_LOCK update || echo "Warning: apt-get update failed; carrying on."
 # Install chrony to fix TOTP drift, along with Python and Git
-sudo apt-get install -y chrony python3-pip git python3-venv
+sudo apt-get $APT_LOCK install -y chrony python3-pip git python3-venv || echo "Warning: apt-get install failed; carrying on."
 
 # Force system clock synchronization immediately
 sudo systemctl enable chrony
@@ -38,8 +42,9 @@ fi
 
 echo "3. Installing system packages (Ubuntu 24.04 / Python 3.12)..."
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -y
-apt-get install -y --no-install-recommends git python3-pip python3-dev build-essential cron nano curl ca-certificates
+apt-get $APT_LOCK update -y || echo "Warning: apt-get update failed; carrying on."
+apt-get $APT_LOCK install -y --no-install-recommends git python3-pip python3-dev build-essential cron nano curl ca-certificates \
+    || echo "Warning: apt-get install failed; carrying on."
 
 echo "4. Setting up user & cloning repository..."
 # Temporarily disable exit-on-error and enable debug logging for this fragile block
