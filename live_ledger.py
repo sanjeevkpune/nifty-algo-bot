@@ -100,8 +100,11 @@ def record(bot, trade, qty, gross, charges, reason="", ref="", broker="AngelOne"
         ref = ref or f"{bot}-{t.isoformat(timespec='seconds')}-{trade}"
         row = [t.strftime("%Y-%m-%d"), t.strftime("%H:%M:%S"), bot, broker, trade, qty, gross, charges,
                round(gross - charges, 2), reason or "", ref, ""]
-        with open(OUTBOX, "a") as f:
-            f.write(json.dumps({"ref": ref, "row": row}) + "\n")
+        with open(OUTBOX + ".lock", "w") as lock:      # same lock as flush(): a row added while another bot
+            fcntl.flock(lock, fcntl.LOCK_EX)            # is sending can't be wiped with the sent ones
+            with open(OUTBOX, "a") as f:
+                f.write(json.dumps({"ref": ref, "row": row}) + "\n")
+        print(f"Live P&L ledger: queued {ref}")
         flush()
     except Exception as e:
         print(f"⚠️ Live P&L ledger: could not record {trade}: {e}")
@@ -141,10 +144,11 @@ def flush():
             with open(SENT + ".tmp", "w") as f:
                 json.dump(sorted(sent), f)
             os.replace(SENT + ".tmp", SENT)
+            print(f"Live P&L ledger: sent {', '.join(it['ref'] for it in todo)}")
         os.remove(OUTBOX)
         return True
     except Exception as e:
-        print(f"⚠️ Live P&L ledger: sheet write failed, will retry on the next trade: {e}")
+        print(f"⚠️ Live P&L ledger: sheet write failed, will retry on the next trade (and at the 15:50 check): {e}")
         return False
     finally:
         if lock:

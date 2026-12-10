@@ -21,6 +21,8 @@ Scenarios (NIFTY day; the SENSEX path is the same code with BFO strikes)
   W7. Sheet: rows written under the real tab's own header by column name; new hedge columns added at the end.
   W8. LIVE, only the CE short stopped (8 Dec 2026): the CE hedge is sold at once for the bot's own quantity; the PE
       short and PE hedge stay on until the morning exit.
+  W10. LIVE full day -> 'Live P&L' gets ONE row per session (9 Dec 2026; was one per leg): both shorts named,
+      "+ hedges", P&L = all four legs, sent only once each.
   W9. Expiry day (9 Dec 2026, AO_V3_EXPIRY_DAY=next, the default): the master has today's and next week's expiry ->
       both sessions trade only next week's contracts (shorts and hedges), Telegram says so (live and paper).
       AO_V3_EXPIRY_DAY=skip: no order, both sessions skipped. A non-expiry day trades the nearest expiry as before.
@@ -387,8 +389,33 @@ def w7_sheet_by_header():
           and rs[hdr.index("Source")] == "AngelOne", (hdr, rs))
 
 
+def w10_ledger_one_row_per_session():
+    calls = []
+    real = v3.live_ledger.record
+    v3.live_ledger.record = lambda *a, **k: calls.append((a, k))
+    try:
+        clock = Clock(at(9, 12))
+        fake = FakeSmart(clock, make_prices(lambda t: 24000))
+        bot, st, msgs = run(fake, clock)
+        bot.ledger_live_legs()                       # a second call (e.g. the day-end write) adds nothing
+    finally:
+        v3.live_ledger.record = real
+    refs = [k.get("ref") for a, k in calls]
+    check("W10 Live P&L: one row per session, sent once", refs == [f"ao_v3-{bot.today}-MORNING_OTM2",
+                                                                    f"ao_v3-{bot.today}-AFTERNOON_ATM"], refs)
+    ok = True
+    for (a, k) in calls:
+        sess = k["ref"].rsplit("-", 1)[-1]
+        legs = [l for l in st["legs"] if l["session"] == sess]
+        shorts = [l["symbol"] for l in legs if not l["is_hedge"]]
+        gross = sum((l["entry_px"] - l["exit_px"]) * l["qty"] if l["side"] == "SELL" else
+                    (l["exit_px"] - l["entry_px"]) * l["qty"] for l in legs)
+        ok &= all(sym in a[1] for sym in shorts) and a[1].endswith("+ hedges") and abs(a[3] - gross) < 0.01
+    check("W10 Live P&L row: both shorts named, '+ hedges', P&L of all four legs", ok, calls)
+
+
 if __name__ == "__main__":
-    for t in (w1_live_full_day, w2_live_hedge_not_filled, w3_not_in_position_book, w4_paper, w5_hedge_off,
+    for t in (w10_ledger_one_row_per_session, w1_live_full_day, w2_live_hedge_not_filled, w3_not_in_position_book, w4_paper, w5_hedge_off,
               w6_both_shorts_stopped, w7_sheet_by_header, w8_one_short_stopped,
               w9_expiry_day_skipped):
         try:

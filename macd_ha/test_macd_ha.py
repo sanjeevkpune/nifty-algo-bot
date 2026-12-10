@@ -190,6 +190,63 @@ class SignalTests(unittest.TestCase):
         self.assertTrue(mid)
 
 
+class CandleHistoryTests(unittest.TestCase):
+    """7 Dec 2026: the second history piece came back empty, the history ended 7 Oct and a wrong 'bull' opened a
+    live spread. Now a gap is caught, nothing is cached and the run makes no new entry or reversal."""
+
+    def bars(self, start, end):
+        out, d = [], start
+        while d <= end:
+            if d.weekday() < 5:
+                for i in range(25):
+                    t = dt.datetime.combine(d, dt.time(9, 15), tzinfo=IST) + dt.timedelta(minutes=15 * i)
+                    out.append({"t": t, "o": 1, "h": 1, "l": 1, "c": 1})
+            d += dt.timedelta(days=1)
+        return out
+
+    def test_gap_found(self):
+        today = dt.date(2026, 12, 7)
+        whole = self.bars(dt.date(2026, 8, 10), dt.date(2026, 12, 4))
+        self.assertIsNone(M.history_gap(whole, today))
+        cut = self.bars(dt.date(2026, 8, 10), dt.date(2026, 10, 7))
+        self.assertIn("2026-10-07", M.history_gap(cut, today))
+        hole = [x for x in whole if not dt.date(2026, 9, 1) <= x["t"].date() <= dt.date(2026, 9, 30)]
+        self.assertIn("nothing between", M.history_gap(hole, today))
+        self.assertEqual(M.history_gap([], today), "no candles")
+
+    def test_empty_second_piece_not_cached_and_no_trade(self):
+        today = dt.date(2026, 12, 7)
+        first = self.bars(dt.date(2026, 8, 9), dt.date(2026, 10, 7))
+        calls = []
+
+        class B:
+            def candles(self_, exch, tok, iv, a, b):
+                calls.append(a)
+                return [x for x in first if a <= x["t"] <= b]
+        real_sleep = M.time.sleep
+        M.time.sleep = lambda s: None
+        try:
+            with self.assertRaises(RuntimeError):
+                M.load_candles(B(), today, dt.datetime(2026, 12, 7, 9, 20, tzinfo=IST))
+        finally:
+            M.time.sleep = real_sleep
+        self.assertEqual(len(calls), 4)                      # first piece once, the empty second piece 3 times
+        self.assertFalse(os.path.exists(os.path.join(M.CACHE_DIR, "nifty_15m.json"))
+                         and '"2026-12-07"' in open(os.path.join(M.CACHE_DIR, "nifty_15m.json")).read())
+        reset_state()
+        set_mode(True)
+
+        def bad():
+            raise RuntimeError("15-min candle history incomplete (nothing between 2026-10-07 and 2026-12-07)")
+        smart = FakeSmart()
+        bot = M.Bot(dt.datetime(2026, 12, 7, 10, 1, tzinfo=IST), fake_broker(smart), None,
+                    master_loader=lambda d: master(), candles_loader=bad, events=lambda d: None)
+        acts = bot.run()
+        self.assertEqual(acts, [])
+        self.assertIsNone(bot.st["position"])
+        self.assertTrue(any("candle history incomplete" in m for m in SENT))
+
+
 class ChoiceTests(unittest.TestCase):
     def test_monthly_expiry_and_roll_window(self):
         m = M.monthly_expiries(master()["options"])
