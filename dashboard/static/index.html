@@ -459,7 +459,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <div class="shop-bar"><div class="seg" id="shop-filter"><button type="button" data-f="all" class="on">All</button><button type="button" data-f="Strong reversal signs">Strong</button><button type="button" data-f="Early signs">Early</button><button type="button" data-f="Still falling">Still falling</button></div>
         <span class="muted" id="shop-src"></span></div>
       <div class="shop-list" id="shop-bottom"></div>
-      <p class="muted">A watch-list, not advice: the score counts chart signs only. Strikes, lot sizes and expiries are AngelOne's real contracts; premiums and margin come from AngelOne in market hours ("estimate" when not read yet). No order is ever placed from this page.</p></div>
+      <p class="muted">A watch-list, not advice: the score counts chart and open-interest signs only. Strikes, lot sizes and expiries are AngelOne's real contracts; premiums and margin come from AngelOne in market hours ("estimate" when not read yet). No order is ever placed from this page.</p></div>
     <div class="panel"><h3>My trades on these stocks</h3>
       <div class="shop-bar"><span class="muted">Recorded in the V2 sheet tab "Shopping Trades". Recording and closing need the settings PIN.</span><button class="btn primary" type="button" id="shop-add">Record a trade</button></div>
       <div class="grid" id="shop-tcards"></div>
@@ -1452,8 +1452,8 @@ function shopItem(s) {
   const d = el('details', 'si'); d.style.setProperty('--v', VCOL[v] || 'var(--muted)');
   const sm = el('summary');
   const nm = el('div', 'nm'); nm.append(el('b', '', s.name), el('small', '', (s.symbol || '?') + (idea.fno === false ? ' · not F&O' : idea.fno ? ' · F&O, lot ' + idea.lot : '')));
-  const sc = el('div', 'score'); const bar = el('div', 'meter'), fill = el('i'); fill.style.width = ((a.score || 0) * 10) + '%'; bar.append(fill);
-  sc.append(el('span', 'vd', a.score === undefined ? 'Checking chart…' : v + ' · ' + a.score + '/10'), bar);
+  const sc = el('div', 'score'); const bar = el('div', 'meter'), fill = el('i'); fill.style.width = Math.min(100, (a.score || 0) / (a.max_score || 10) * 100) + '%'; bar.append(fill);
+  sc.append(el('span', 'vd', a.score === undefined ? 'Checking chart…' : v + ' · ' + a.score + '/' + (a.max_score || 10)), bar);
   sm.append(nm, kv('CMP', s.cmp, 'p'), kv('RSI(14)', s.rsi ?? a.rsi, 'p'), kv('vs 20 DMA', s.vs20_pct, 'pct', 1), sc, el('div', 'act', idea.action || '—'), spark(a.spark));
   d.append(sm);
   const body = el('div', 'body');
@@ -1468,6 +1468,12 @@ function shopItem(s) {
   ctx.textContent = [a.chg5 !== undefined && a.chg5 !== null ? '5 days ' + fmt(a.chg5, 'pct') + (a.nifty5 !== undefined ? ' (NIFTY ' + fmt(a.nifty5, 'pct') + ')' : '') : '',
     a.chg20 !== undefined && a.chg20 !== null ? '1 month ' + fmt(a.chg20, 'pct') : '', m.hi52 ? '52-wk ' + fmt(m.lo52, 'p') + '–' + fmt(m.hi52, 'p') : '', m.tech || ''].filter(Boolean).join(' · ');
   c1.append(ctx);
+  const oi = a.oi;
+  if (oi) { const o = el('div', 'muted'); o.style.fontSize = '11.5px'; o.style.marginTop = '6px';
+    o.textContent = 'Open interest (' + (oi.expiry || '') + ', ' + (oi.at || '').slice(11) + '): ' + [oi.buildup ? 'futures ' + oi.buildup.toLowerCase() : '',
+      isN(oi.fut_oi_chg_pct) ? 'OI ' + (oi.fut_oi_chg_pct > 0 ? '+' : '') + fmt(oi.fut_oi_chg_pct, 'pct') : '', isN(oi.pcr) ? 'PCR ' + fmt(oi.pcr, 'p') : '',
+      oi.pe_wall ? 'put wall ' + fmt(oi.pe_wall, 'p') : '', oi.ce_wall ? 'call wall ' + fmt(oi.ce_wall, 'p') : ''].filter(Boolean).join(' · ');
+    c1.append(o); }
   // 2. why falling + news
   const c2 = el('div'); c2.append(el('h4', '', 'Why it is falling'));
   const rs = el('ul', 'rs'); (s.reasons || []).forEach((x) => rs.append(el('li', '', x))); c2.append(rs);
@@ -1500,7 +1506,7 @@ function shopRender() {
   cards('shop-cards', [['Strong reversal signs', cnt('Strong reversal signs'), 'n'], ['Early signs', cnt('Early signs'), 'n'], ['Still falling', cnt('Still falling'), 'n'],
     ['F&O stocks in bottom 15', b.filter((x) => (x.idea || {}).fno).length, 'n'], ['My open P&L', ts.open_pnl ?? 0, 'rs', 1], ['My booked P&L', ts.booked ?? 0, 'rs', 1]]);
   $('shop-asof').textContent = S.list_at ? '· sheet synced ' + S.list_at.slice(11, 16) : '';
-  $('shop-src').textContent = ['Charts ' + (S.candles_at || '—'), 'news ' + (S.news_at || '—'), 'premiums ' + (S.ltp_at || '—'), 'margin ' + (S.margin_at || '—'), S.ao_note].filter(Boolean).join(' · ');
+  $('shop-src').textContent = ['Charts ' + (S.candles_at || '—'), 'news ' + (S.news_at || '—'), 'OI ' + (S.oi_at || '—'), 'premiums ' + (S.ltp_at || '—'), 'margin ' + (S.margin_at || '—'), S.ao_note].filter(Boolean).join(' · ');
   const box = $('shop-bottom'), open = new Set([...box.querySelectorAll('details[open]')].map((x) => x.dataset.n));
   box.replaceChildren(...b.filter((x) => SHOP_F === 'all' || (x.analysis || {}).verdict === SHOP_F).map((x) => { const d = shopItem(x); d.dataset.n = x.name; if (open.has(x.name)) d.open = true; return d; }));
   if (!b.length) box.append(el('p', 'muted', S.list_error ? 'The sheet could not be read yet.' : 'Reading your sheet…'));

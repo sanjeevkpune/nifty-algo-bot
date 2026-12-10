@@ -296,6 +296,7 @@ check("charges estimate is sensible for 1 lot of options", 40 < sp.est_charges("
 
 # 9. lazy: nothing refreshes unless the tab was viewed recently
 calls = []
+sp.market_open = lambda t=None: False          # outside market hours: lazy
 d2 = sp.ShopDesk({"SHOP_IDLE_MINS": "30"}, lambda: calls.append("sheet") or FakeGC(), "V2ID")
 d2.refresh_scrip = lambda: calls.append("scrip")
 d2.refresh_candles = lambda: calls.append("candles")
@@ -328,12 +329,103 @@ class Meter:
         return object()
 
 
-sys.modules["ao_session"] = Meter(4000)
+sys.modules["ao_session"] = Meter(4300)
 smart, _, why = d2._ao()
-check("AngelOne busy (80% of the hour used): no price calls from the dashboard", smart is None and "busy" in why, why)
+check("AngelOne busy (86% of the hour used): no price calls from the dashboard", smart is None and "busy" in why, why)
 sys.modules["ao_session"] = Meter(100)
 smart, _, why = d2._ao()
 check("AngelOne quiet: saved session used", smart is not None and not why, why)
+
+# 9b. market hours: keeps refreshing even when nobody has the tab open
+sp.market_open = lambda t=None: True
+calls.clear()
+d3 = sp.ShopDesk({}, lambda: calls.append("sheet") or FakeGC(), "V2ID")
+d3.scrip = SCRIP
+d3.at["scrip"] = sp.time.time()
+for k in ("refresh_candles", "refresh_news", "refresh_prices", "refresh_oi", "refresh_margin"):
+    setattr(d3, k, (lambda k: lambda: calls.append(k))(k))
+d3.step()
+check("market hours, tab never opened: sheet, candles, OI and prices still refresh",
+      {"sheet", "refresh_candles", "refresh_oi", "refresh_prices"} <= set(calls), calls)
+d4 = sp.ShopDesk({"SHOP_MARKET_ALWAYS": "0"}, lambda: calls.append("x") or FakeGC(), "V2ID")
+calls.clear()
+d4.step()
+check("SHOP_MARKET_ALWAYS=0: back to only-while-viewed", calls == [], calls)
+
+
+# 9c. open interest
+check("build-up: price down + OI up = short build-up", sp.buildup_of(-1.2, 5000) == "Short Built Up")
+check("build-up: price up + OI down = short covering", sp.buildup_of(0.8, -3000) == "Short Covering")
+check("build-up: price down + OI down = long unwinding", sp.buildup_of(-0.5, -10) == "Long Unwinding")
+chain = [(1100.0, "PE", {"opnInterest": "900000"}), (1160.0, "PE", {"opnInterest": "1500000"}),
+         (1200.0, "PE", {"opnInterest": "300000"}), (1200.0, "CE", {"opnInterest": "1200000"}),
+         (1240.0, "CE", {"opnInterest": "2000000"}), (1160.0, "CE", {"opnInterest": "100000"})]
+o = sp.oi_summary(1186.0, {"opnInterest": "4200000", "percentChange": "0.9", "ltp": "1188"}, chain, None, 0.95, 4000000.0)
+check("OI: change vs the last reading of an earlier day; OI up + price up = long build-up",
+      o["fut_oi_chg"] == 200000 and o["buildup"] == "Long Built Up" and o["fut_oi_chg_pct"] == 5.0, o)
+check("OI: put wall = biggest put OI at or below the price, call wall above, chain PCR",
+      o["pe_wall"] == 1160 and o["ce_wall"] == 1240 and o["pcr"] == round(2700000 / 3300000, 2), o)
+o2 = sp.oi_summary(1186.0, {"opnInterest": "4200000", "percentChange": "-1.5"}, chain, ("Short Built Up", 350000.0))
+check("OI: AngelOne's build-up list wins when the stock is on it", o2["buildup"] == "Short Built Up" and o2["fut_oi_chg"] == 350000, o2)
+sg = {x["key"]: x for x in sp.oi_signs(o, 1186.0)}
+check("OI signs: long build-up +1, put writers within 5% and PCR >= 0.8 +1", sg["oi_fut"]["ok"] and sg["oi_put"]["ok"], sg)
+base = {"signs": [{"key": "rsi_turn", "ok": True, "pts": 2, "bad": False}, {"key": "candle", "ok": True, "pts": 2, "bad": False},
+                  {"key": "support", "ok": True, "pts": 1, "bad": False}], "score": 5, "verdict": "Early signs", "close": 1186.0}
+m1 = sp.merge_oi(base, o)
+check("merge: 5 chart + 2 OI = 7/12 -> strong", m1["score"] == 7 and m1["max_score"] == 12 and m1["verdict"] == "Strong reversal signs"
+      and m1["pe_wall"] == 1160, (m1["score"], m1["verdict"]))
+m2 = sp.merge_oi(base, o2)
+check("merge: short build-up is a warning (-1): 5 + 1 - 1 = 5/12 -> early", m2["score"] == 5 and m2["verdict"] == "Early signs",
+      (m2["score"], [x for x in m2["signs"] if x["key"].startswith("oi")]))
+check("merge: no OI reading -> score stays out of 10", sp.merge_oi(base, None)["max_score"] == 10 and sp.merge_oi(base, None)["score"] == 5)
+idea_w = sp.suggest(stock, {**an, "pe_wall": 1060.0}, SCRIP, today, 12)
+check("idea: put sold at or below the biggest put-OI strike when it is within 2 moves", idea_w["legs"][0]["strike"] <= 1060, idea_w["legs"])
+
+
+class FakeSmart:
+    def __init__(self):
+        self.calls = []
+
+    def getMarketData(self, mode, toks):
+        self.calls.append(("q", mode, len(toks["NFO"])))
+        out = []
+        for t in toks["NFO"]:
+            oi = 2000000 if t == "FUTTOK" else 100000 + (hash(t) % 7) * 50000
+            out.append({"symbolToken": t, "opnInterest": oi, "percentChange": 1.1, "ltp": 1190})
+        return {"status": True, "data": {"fetched": out}}
+
+    def oIBuildup(self, p):
+        self.calls.append(("b", p["datatype"]))
+        if p["datatype"] == "Short Covering":
+            return {"data": [{"tradingSymbol": "ADANIGREEN29DEC26FUT", "netChangeOpnInterest": "-120000"}]}
+        return {"data": []}
+
+    def putCallRatio(self):
+        self.calls.append(("pcr",))
+        return {"data": [{"tradingSymbol": "ADANIGREEN29DEC26FUT", "pcr": 0.91}]}
+
+
+fs = FakeSmart()
+d5 = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+d5.scrip = {**SCRIP, "fut": {"ADANIGREEN": [["2026-12-29", "ADANIGREEN29DEC26FUT", "FUTTOK"]]}}
+d5.st["list"] = {"top": [], "bottom": [{"name": "Adani Green Energy", "cmp": 1186}]}
+d5.st["master"] = {"Adani Green Energy": {"symbol": "ADANIGREEN"}}
+d5.st["analysis"]["ADANIGREEN"] = {**base, "close": 1186.0, "hv20": 0.35}
+d5._ao = lambda: (fs, Meter(100), "")
+d5.refresh_oi()
+oi = d5.st["oi"].get("ADANIGREEN") or {}
+qcalls = [c for c in fs.calls if c[0] == "q"]
+check("refresh_oi: FULL quotes in batches of <= 50, 4 build-up calls, 1 PCR call",
+      qcalls and all(c[1] == "FULL" and c[2] <= 50 for c in qcalls) and sum(1 for c in fs.calls if c[0] == "b") == 4
+      and sum(1 for c in fs.calls if c[0] == "pcr") == 1, fs.calls)
+check("refresh_oi: short covering from AngelOne's list, PCR, walls, saved for tomorrow's change",
+      oi.get("buildup") == "Short Covering" and oi.get("pcr_api") == 0.91 and oi.get("pe_wall") and oi.get("ce_wall")
+      and d5.st["fut_oi_days"]["ADANIGREEN"]["oi"] == 2000000, oi)
+check("refresh_oi: only strikes within 10% of the price, at most 15 a side",
+      sum(c[2] for c in qcalls) <= 31, sum(c[2] for c in qcalls))
+snap5 = d5.snapshot([sp.TRADE_HEADER])
+an5 = snap5["bottom"][0]["analysis"]
+check("snapshot: OI merged into the score shown on the page", an5["max_score"] == 12 and any(x["key"] == "oi_fut" for x in an5["signs"]), an5)
 del sys.modules["ao_session"]
 
 # 10. demo snapshot (what the page gets)

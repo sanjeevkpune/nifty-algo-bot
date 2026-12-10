@@ -952,6 +952,10 @@
         "Yahoo daily candles (no AngelOne calls)"
       ],
       [
+        "Open interest",
+        "AngelOne futures + option chain, every 15 min in market hours"
+      ],
+      [
         "News",
         "Google News RSS (India), Yahoo Finance as backup"
       ],
@@ -967,7 +971,7 @@
     "rules": [
       {
         "kind": "entry",
-        "title": "Reversal check (score out of 10)",
+        "title": "Reversal check (score out of 12 with OI, 10 without)",
         "items": [
           "RSI(14) turning up, 2 points if it hooks up from below 35 in the last 5 days (1 if only ticking up).",
           "Bullish RSI divergence: a lower price low in the last 5 days with a higher RSI low than the low 6-30 days ago (2).",
@@ -975,7 +979,8 @@
           "Buying volume: a green day on 1.5x the 20-day average volume (1). A red day on heavy volume takes 1 point off.",
           "Near support: within 3% above the 60-day swing low, the 52-week low or the 200 DMA (1).",
           "Daily turn: close above yesterday's high or above a rising 5-day EMA (1). Weekly: above the 10-week average or weekly RSI turning up from below 40 (1).",
-          "6 or more = strong reversal signs, 3-5 = early signs, 0-2 = still falling."
+          "Open interest (AngelOne, market hours): futures short covering or long build-up (1); short build-up is a warning (-1). Put writers defending: the strike with the most put OI is within 5% below the price and the option-chain PCR is 0.8 or more (1).",
+          "With OI: 7 or more = strong reversal signs, 4-6 = early signs, 0-3 = still falling. Without OI (before 9:15, or no session): 6+ / 3-5 / 0-2. Each warning takes a point off (at most 2)."
         ]
       },
       {
@@ -992,7 +997,7 @@
         "title": "Option-selling idea (F&O stocks only)",
         "items": [
           "Expiry: the nearest monthly with at least 12 days left, else the next month.",
-          "Put strike: about one expected move below the price (20-day volatility × √days), or at the support if that is lower but within 2 moves.",
+          "Put strike: about one expected move below the price (20-day volatility × √days), or lower at the support or the biggest put-OI strike if that is within 2 moves.",
           "Strong signs: sell that put (only if you are happy to own the shares at strike minus premium); a put credit spread is shown as the safer choice.",
           "Early signs: put credit spread (bought put about 4% of the price lower).",
           "Still falling: wait. A bear call spread above the 20 DMA is shown as the alternative.",

@@ -5,7 +5,9 @@ What it does
   1. Keeps a read-only copy of the user's own Google Sheet "MySwingTradingTracker", tab ShoppingList (top 15 stocks
      above their 20 DMA and bottom 15 below it) and the MasterTracker rows behind it. Nothing is ever written there.
   2. Checks each "Bottom 15" stock for reversal signs on the daily and weekly chart (RSI turning up, bullish RSI
-     divergence, bullish candles, buying volume, support, short-term and weekly trend), scores it 0-10.
+     divergence, bullish candles, buying volume, support, short-term and weekly trend; 10 points) and in its open
+     interest (AngelOne, market hours: futures build-up and put writers defending a strike near the price; 2 points).
+     Score out of 12 with OI (strong >= 7, early >= 4), out of 10 without (strong >= 6, early >= 3).
   3. Reads recent news for each of them (Google News RSS, India edition; Yahoo Finance search as a backup) and
      tags the headlines (results, regulator / legal, broker downgrade, stake sale, ...), then lists the likely
      reasons it is falling (with the market, group-wide, stock-specific, below the 200 DMA, the news tags).
@@ -15,13 +17,19 @@ What it does
   5. Records the user's own manual trades on these stocks in the V2 sheet tab "Shopping Trades" (PIN-protected,
      like the bot switches) and shows open P&L at the last price and booked P&L.
 
-Load it puts on shared limits (all lazy: nothing runs unless the tab was opened in the last SHOP_IDLE_MINS)
+Load it puts on shared limits. In market hours (9:15-15:40) it keeps refreshing whether or not the tab is open
+(SHOP_MARKET_ALWAYS=1); outside them only while the tab was opened in the last SHOP_IDLE_MINS.
   * Google Sheets (one service account for every bot, ~60 reads/min): the shopping sheet is read once every
     SHOP_SYNC_SECS (120 s) = 2 reads (open + one batch). The trades tab rides in the dashboard's existing V2 batch.
-  * AngelOne (5000 price calls/hour for the whole account, ao_session.quote_meter): one batched LTP call every
-    SHOP_PRICE_SECS (300 s) in market hours, and one margin call per suggestion every SHOP_MARGIN_SECS (3600 s).
-    Only through the session the 9:10 login already saved (never logs in), every call counted in the shared
-    meter, and skipped when the account is above SHOP_AO_MAX_PCT (60%) of its hourly limit.
+  * AngelOne (5000 price calls/hour for the whole account, ao_session.quote_meter), market hours only, through the
+    session the 9:10 login already saved (never logs in), every call counted in the shared meter:
+      - one batched LTP call every SHOP_PRICE_SECS (300 s) for the ideas and open trades,
+      - OI every SHOP_OI_SECS (900 s): FULL quotes of the futures and ~30 strikes per stock, 50 per call (~10-18
+        calls), plus 4 OI build-up calls and 1 put-call-ratio call (separate AngelOne endpoints),
+      - one margin call per idea every SHOP_MARGIN_SECS (3600 s).
+    About 100-150 price calls an hour in all (2-3% of the account's 5000). If the whole account has already used
+    SHOP_AO_MAX_PCT (85%) of its hourly limit, the tab waits (the bots slow themselves from 80%) and retries in a
+    minute, showing the last prices with their time meanwhile.
   * Yahoo daily candles (no AngelOne): 16 calls every 15 minutes in market hours, every 3 hours otherwise.
   * Google News: 15 calls every 30 minutes.
 
@@ -29,7 +37,7 @@ Settings (/etc/trade-config/dashboard.env, all optional)
   SHOP_GSHEET_ID     the shopping sheet (default: the user's MySwingTradingTracker)
   SHOP_SYNC_SECS=120 SHOP_PRICE_SECS=300 SHOP_MARGIN_SECS=3600 SHOP_NEWS_SECS=1800 SHOP_IDLE_MINS=30
   SHOP_MIN_DTE=12    days to expiry below which the next month's expiry is used
-  SHOP_AO_MAX_PCT=60 SHOP_NEWS=1 (0 = no news)
+  SHOP_AO_MAX_PCT=85 SHOP_OI_SECS=900 SHOP_MARKET_ALWAYS=1 (0 = only while the tab is viewed) SHOP_NEWS=1
 
 Run `python3 dashboard/shopping.py --scrip` to rebuild the slim F&O scrip file by hand (the dashboard does it once
 a day in a child process, so the 40 MB download never sits in the dashboard's memory).
@@ -275,6 +283,119 @@ def candle_pattern(o, h, l, c, i):
     return ""
 
 
+CHART_MAX, OI_MAX = 10, 2
+
+
+def score_verdict(signs, max_pts=CHART_MAX):
+    """Score = points of the signs found, minus 1 for each warning (at most 2). Verdict scales with the maximum:
+    out of 10 (chart only) strong >= 6, early >= 3; out of 12 (with OI) strong >= 7, early >= 4."""
+    score = sum(s["pts"] for s in signs) - min(2, sum(1 for s in signs if s.get("bad")))
+    score = max(0, score)
+    strong, early = round(0.6 * max_pts), round(0.3 * max_pts)
+    return score, ("Strong reversal signs" if score >= strong else ("Early signs" if score >= early else "Still falling")), max_pts
+
+
+BUILDUPS = ("Long Built Up", "Short Built Up", "Short Covering", "Long Unwinding")
+
+
+def buildup_of(pct, oi_chg):
+    """Futures: price up + OI up = long build-up, price up + OI down = short covering, price down + OI up = short
+    build-up, price down + OI down = long unwinding."""
+    if pct is None or oi_chg is None or oi_chg == 0:
+        return ""
+    if pct >= 0:
+        return "Long Built Up" if oi_chg > 0 else "Short Covering"
+    return "Short Built Up" if oi_chg > 0 else "Long Unwinding"
+
+
+def oi_summary(spot, fut_q, chain_q, buildup_api=None, pcr_api=None, prev_oi=None):
+    """OI picture of one stock. fut_q: FULL quote of the near-month future; chain_q: [(strike, 'CE'/'PE', quote)] of the
+    near expiry; buildup_api: (label, OI change) from AngelOne's OI build-up list; prev_oi: futures OI at the last
+    reading of an earlier day (for the change when the stock is not on AngelOne's list)."""
+    out = {}
+    if fut_q:
+        oi = _f(fut_q.get("opnInterest"))
+        pct = _f(fut_q.get("percentChange"))
+        out.update(fut_ltp=_f(fut_q.get("ltp")), fut_pct=pct, fut_oi=oi)
+        chg = None
+        if buildup_api and buildup_api[1] is not None:
+            chg = buildup_api[1]
+        elif oi is not None and prev_oi:
+            chg = oi - prev_oi
+        out["fut_oi_chg"] = chg
+        if chg is not None and oi:
+            base = oi - chg
+            out["fut_oi_chg_pct"] = round(chg / base * 100, 2) if base else None
+        out["buildup"] = (buildup_api[0] if buildup_api and buildup_api[0] else buildup_of(pct, chg))
+        out["buildup_src"] = "AngelOne OI build-up" if buildup_api and buildup_api[0] else ("vs last reading" if chg is not None else "")
+    ce = [(k, _f(q.get("opnInterest")) or 0) for k, t, q in chain_q if t == "CE"]
+    pe = [(k, _f(q.get("opnInterest")) or 0) for k, t, q in chain_q if t == "PE"]
+    if ce and pe:
+        ce_oi, pe_oi = sum(x for _, x in ce), sum(x for _, x in pe)
+        out["pcr"] = round(pe_oi / ce_oi, 2) if ce_oi else None
+        below = [(k, x) for k, x in pe if k <= spot and x > 0]
+        above = [(k, x) for k, x in ce if k >= spot and x > 0]
+        if below:
+            k, x = max(below, key=lambda t: t[1])
+            out["pe_wall"], out["pe_wall_oi"] = k, x
+        if above:
+            k, x = max(above, key=lambda t: t[1])
+            out["ce_wall"], out["ce_wall_oi"] = k, x
+    if pcr_api is not None:
+        out["pcr_api"] = pcr_api
+    return out
+
+
+def oi_signs(oi, spot):
+    """Two OI signs (1 point each) for the reversal check."""
+    if not oi:
+        return []
+    out = []
+    b = oi.get("buildup") or ""
+    chg = oi.get("fut_oi_chg_pct")
+    txt = f"futures {oi.get('fut_pct', 0):+.2f}%, OI {chg:+.1f}%" if chg is not None and oi.get("fut_pct") is not None else ""
+    if b in ("Short Covering", "Long Built Up"):
+        out.append({"key": "oi_fut", "label": "Futures OI: " + b.lower(), "ok": True, "pts": 1, "bad": False,
+                    "detail": (txt + " · " if txt else "") + ("shorts are buying back" if b == "Short Covering" else "fresh buying")})
+    elif b == "Short Built Up":
+        out.append({"key": "oi_fut", "label": "Futures OI: short build-up", "ok": False, "pts": 0, "bad": True,
+                    "detail": (txt + " · " if txt else "") + "fresh shorts while the price falls"})
+    else:
+        out.append({"key": "oi_fut", "label": "Futures OI", "ok": False, "pts": 0, "bad": False,
+                    "detail": ((txt + " · ") if txt else "") + ("long unwinding: longs exiting, selling may be tiring"
+                                                               if b == "Long Unwinding" else "no build-up data yet")})
+    pw, pcr = oi.get("pe_wall"), oi.get("pcr")
+    ok = bool(pw and spot and pw >= 0.95 * spot and (pcr or 0) >= 0.8)
+    det = []
+    if pw:
+        det.append(f"highest put OI at {pw:g} ({(pw / spot - 1) * 100:+.1f}%)")
+    if oi.get("ce_wall"):
+        det.append(f"call wall {oi['ce_wall']:g}")
+    if pcr is not None:
+        det.append(f"PCR {pcr:.2f}")
+    out.append({"key": "oi_put", "label": "Put writers defending", "ok": ok, "pts": 1 if ok else 0, "bad": False,
+                "detail": ", ".join(det) or "option chain OI not read yet"})
+    return out
+
+
+def merge_oi(an, oi):
+    """Chart analysis + OI signs -> score out of 12 (out of 10 when there is no OI reading)."""
+    if not an:
+        return an
+    an = dict(an)
+    extra = oi_signs(oi, an.get("close"))
+    if not oi:
+        an["max_score"] = CHART_MAX
+        return an
+    signs = [s for s in an["signs"] if not s["key"].startswith("oi_")] + extra
+    an["signs"] = signs
+    an["score"], an["verdict"], an["max_score"] = score_verdict(signs, CHART_MAX + OI_MAX)
+    an["oi"] = oi
+    if oi.get("pe_wall"):
+        an["pe_wall"] = oi["pe_wall"]
+    return an
+
+
 def analyse(c, nifty=None):
     """Reversal check on daily candles c (+ NIFTY candles for the market comparison). Score 0-10 and the signs."""
     o, h, l, cl, v = c["o"], c["h"], c["l"], c["c"], c["v"]
@@ -353,10 +474,7 @@ def analyse(c, nifty=None):
         wdet = f"below the 10-week average, weekly RSI {wr[-1]:.1f}"
     sign("weekly", "Weekly trend", wk_ok, 1, wdet)
 
-    score = sum(s["pts"] for s in signs)
-    if any(s["bad"] for s in signs):
-        score = max(0, score - 1)
-    verdict = "Strong reversal signs" if score >= 6 else ("Early signs" if score >= 3 else "Still falling")
+    score, verdict, _ = score_verdict(signs)
     rets = [math.log(cl[k] / cl[k - 1]) for k in range(max(1, n - 20), n) if cl[k - 1]]
     hv = (sum((x - sum(rets) / len(rets)) ** 2 for x in rets) / max(1, len(rets) - 1)) ** 0.5 * math.sqrt(252) if rets else 0.3
     out = {"score": score, "verdict": verdict, "signs": signs, "rsi": round(r_now, 1) if r_now else None,
@@ -462,6 +580,15 @@ def reasons(stock, an, news, bottom_names):
             out.append(f"Below its 200 DMA ({an['dma200']:,.0f}): long-term downtrend, buyers wait for a base.")
         elif an.get("dma50") and an["close"] < an["dma50"]:
             out.append(f"Below its 50 DMA ({an['dma50']:,.0f}) but above the 200 DMA: a pullback in a longer uptrend.")
+        oi = an.get("oi") or {}
+        if oi.get("buildup") == "Short Built Up":
+            c = oi.get("fut_oi_chg_pct")
+            out.append("Fresh short selling: futures open interest " + (f"up {c:.1f}% " if c else "up ")
+                       + "while the price falls (short build-up).")
+        elif oi.get("buildup") == "Long Unwinding":
+            out.append("Long unwinding: futures OI falling with the price, buyers are exiting.")
+        if oi.get("ce_wall") and an.get("close") and oi["ce_wall"] <= an["close"] * 1.04:
+            out.append(f"Heavy call writing just above at {oi['ce_wall']:g}: sellers expect a cap there.")
         vol = next((s for s in an.get("signs", []) if s["key"] == "volume" and s["bad"]), None)
         if vol:
             out.append("Heavy volume on the latest red candle: institutions may still be selling.")
@@ -485,7 +612,14 @@ def build_scrip(path=SCRIP_FILE, url=SCRIP_URL):
     """Download the AngelOne scrip master once and keep only stock options (OPTSTK, NFO) and the NSE -EQ tokens
     of their underlyings. Run in a child process (python3 shopping.py --scrip)."""
     raw = json.loads(urllib.request.urlopen(url, timeout=120).read())
-    opt, lot, eq = {}, {}, {}
+    opt, lot, eq, fut = {}, {}, {}, {}
+    for s in raw:
+        if s.get("exch_seg") == "NFO" and s.get("instrumenttype") == "FUTSTK":
+            try:
+                exp = dt.datetime.strptime(s["expiry"], "%d%b%Y").date().isoformat()
+            except Exception:
+                continue
+            fut.setdefault(s.get("name"), []).append([exp, str(s.get("symbol", "")), str(s["token"])])
     for s in raw:
         if s.get("exch_seg") == "NFO" and s.get("instrumenttype") == "OPTSTK":
             sym = str(s.get("symbol", ""))
@@ -502,7 +636,8 @@ def build_scrip(path=SCRIP_FILE, url=SCRIP_URL):
             nm = s["symbol"][:-3]
             if nm in opt:
                 eq[nm] = str(s["token"])
-    data = {"date": now_ist().date().isoformat(), "opt": opt, "lot": lot, "eq": eq}
+    data = {"date": now_ist().date().isoformat(), "opt": opt, "lot": lot, "eq": eq,
+            "fut": {k: sorted(v) for k, v in fut.items() if k in opt}}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".shop_scrip_")
     with os.fdopen(fd, "w") as f:
@@ -558,6 +693,9 @@ def suggest(stock, an, scrip, today, min_dte=12):
     target = spot - move
     if sup and spot - 2 * move <= sup < target:
         target = sup                      # sell at or below the support when it is within 2 expected moves
+    wall = an.get("pe_wall")
+    if wall and spot - 2 * move <= wall < target:
+        target = wall                     # ... and at or below the strike with the most put open interest
     sell_pe = below(pe, target)
     hedge_pe = below(pe, sell_pe[1] - 0.04 * spot) if sell_pe else None
     d20 = an.get("dma20") or spot
@@ -576,6 +714,7 @@ def suggest(stock, an, scrip, today, min_dte=12):
                 "alt_action": f"Safer: put credit spread {sell_pe[1]:g}/{hedge_pe[1]:g} PE" if hedge_pe else "", "alt_legs": alt,
                 "why": (f"Strong reversal signs. Strike about 1 expected move ({move:,.0f}) below the price"
                         + (f", at or below support {sup:,.0f}" if sup and sell_pe[1] <= sup else "")
+                        + (f", at or below the biggest put OI strike {wall:g}" if wall and sell_pe[1] <= wall else "")
                         + ". Only sell a naked put if you are happy to own the shares at the strike minus the premium.")}
     if v == "Early signs" and sell_pe and hedge_pe:
         return {**base, "kind": "put_spread", "action": f"Put credit spread {sym} {sell_pe[1]:g}/{hedge_pe[1]:g} PE ({exp[5:]})",
@@ -772,15 +911,18 @@ class ShopDesk:
         self.news_secs = int(g("SHOP_NEWS_SECS", "1800"))
         self.idle = int(g("SHOP_IDLE_MINS", "30")) * 60
         self.min_dte = int(g("SHOP_MIN_DTE", "12"))
-        self.ao_max_pct = float(g("SHOP_AO_MAX_PCT", "60"))
+        self.ao_max_pct = float(g("SHOP_AO_MAX_PCT", "85"))
+        self.oi_secs = int(g("SHOP_OI_SECS", "900"))
+        self.always_mkt = g("SHOP_MARKET_ALWAYS", "1") != "0"
         self.news_on = g("SHOP_NEWS", "1") != "0"
         self.client_factory, self.v2_sheet, self.sa_file, self.demo = client_factory, v2_sheet, sa_file, demo
         self.lock = threading.Lock()
         self.viewed = 0.0
-        self.at = {"list": 0.0, "candles": 0.0, "news": 0.0, "prices": 0.0, "margin": 0.0, "scrip": 0.0}
+        self.at = {"list": 0.0, "candles": 0.0, "news": 0.0, "prices": 0.0, "margin": 0.0, "scrip": 0.0, "oi": 0.0}
         self.st = {"list": None, "master": {}, "list_src": "", "list_error": "", "list_at": "",
                    "analysis": {}, "news": {}, "news_src": "", "news_at": "", "candles_at": "",
-                   "ltp": {}, "ltp_at": "", "margin": {}, "margin_at": "", "ao_note": "", "nifty": None}
+                   "ltp": {}, "ltp_at": "", "margin": {}, "margin_at": "", "ao_note": "", "nifty": None,
+                   "oi": {}, "oi_at": "", "fut_oi_days": {}}
         self.trade_tokens = set()
         self.scrip = None
         self._load_saved()
@@ -793,7 +935,7 @@ class ShopDesk:
             with open(ANALYSIS_FILE) as f:
                 saved = json.load(f)
             for k in ("list", "master", "list_src", "list_at", "analysis", "news", "news_src", "news_at",
-                      "candles_at", "ltp", "ltp_at", "margin", "margin_at"):
+                      "candles_at", "ltp", "ltp_at", "margin", "margin_at", "oi", "oi_at", "fut_oi_days"):
                 if k in saved:
                     self.st[k] = saved[k]
         except Exception:
@@ -833,7 +975,7 @@ class ShopDesk:
     def refresh_scrip(self):
         today = now_ist().date().isoformat()
         sc = load_scrip()
-        if not sc or sc.get("date") != today:
+        if not sc or sc.get("date") != today or "fut" not in sc:
             try:
                 subprocess.run([sys.executable, os.path.abspath(__file__), "--scrip"], timeout=600, check=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -880,9 +1022,91 @@ class ShopDesk:
         today = now_ist().date()
         out = {}
         for s in self.bottom():
-            an = self.st["analysis"].get(s["symbol"])
-            out[s["name"]] = suggest(s, an, self.scrip, today, self.min_dte)
+            out[s["name"]] = suggest(s, self.merged(s["symbol"]), self.scrip, today, self.min_dte)
         return out
+
+    def merged(self, sym, st=None):
+        st = st or self.st
+        return merge_oi(st["analysis"].get(sym), (st.get("oi") or {}).get(sym))
+
+    def refresh_oi(self):
+        """Futures + option-chain open interest for the F&O stocks in the bottom 15 (AngelOne, saved session only):
+        FULL quotes of the near-month future and the strikes within 10% of the price (at most 15 a side), 50 per call,
+        plus AngelOne's own OI build-up lists (4 calls) and put-call ratios (1 call)."""
+        self.at["oi"] = time.time()
+        sc = self.scrip or {}
+        if not sc.get("fut"):
+            return
+        smart, aos, why = self._ao()
+        if not smart:
+            self.st["ao_note"] = why
+            return
+        today = now_ist().date()
+        plan = {}
+        for s in self.bottom():
+            sym, an = s["symbol"], self.st["analysis"].get(s["symbol"])
+            rows, futs = sc["opt"].get(sym), sc["fut"].get(sym)
+            if not rows or not futs or not an:
+                continue
+            spot = an["close"]
+            fut = next((f for f in futs if f[0] >= today.isoformat()), None)
+            exp = pick_expiry(rows, today, 3)
+            chain = []
+            for typ in ("CE", "PE"):
+                near = sorted((r for r in rows if r[0] == exp and r[2] == typ and abs(r[1] / spot - 1) <= 0.10),
+                              key=lambda r: abs(r[1] - spot))[:15]
+                chain += [(r[1], typ, r[4]) for r in near]
+            plan[sym] = {"spot": spot, "fut": fut, "chain": chain, "expiry": exp}
+        toks = sorted({p["fut"][2] for p in plan.values() if p["fut"]} | {t for p in plan.values() for _, _, t in p["chain"]})
+        quotes = {}
+        try:
+            for i in range(0, len(toks), 50):
+                aos.quote_meter("getMarketData", add=1)
+                res = smart.getMarketData("FULL", {"NFO": toks[i:i + 50]}) or {}
+                for q in (res.get("data") or {}).get("fetched") or []:
+                    quotes[str(q.get("symbolToken"))] = q
+                time.sleep(0.15)
+        except Exception as e:
+            self.st["ao_note"] = f"AngelOne OI not read: {str(e)[:120]}"
+            return
+        build, pcr = {}, {}
+        sym_re = re.compile(r"^(.+?)\d{2}[A-Z]{3}\d{2}FUT$")
+        for label in BUILDUPS:
+            try:
+                aos.quote_meter("oIBuildup", add=1)
+                r = smart.oIBuildup({"expirytype": "NEAR", "datatype": label}) or {}
+                for x in r.get("data") or []:
+                    m = sym_re.match(str(x.get("tradingSymbol", "")))
+                    if m:
+                        build[m.group(1)] = (label, _f(x.get("netChangeOpnInterest")))
+            except Exception as e:
+                print(f"shopping: OI build-up {label}: {e}", flush=True)
+            time.sleep(0.3)
+        try:
+            aos.quote_meter("putCallRatio", add=1)
+            for x in (smart.putCallRatio() or {}).get("data") or []:
+                m = sym_re.match(str(x.get("tradingSymbol", "")))
+                if m:
+                    pcr[m.group(1)] = _f(x.get("pcr"))
+        except Exception as e:
+            print(f"shopping: PCR: {e}", flush=True)
+        day = today.isoformat()
+        res = {}
+        with self.lock:
+            days = self.st.setdefault("fut_oi_days", {})
+            for sym, p in plan.items():
+                fq = quotes.get(p["fut"][2]) if p["fut"] else None
+                hist = days.get(sym) or {}
+                prev = hist.get("oi") if hist.get("day") and hist["day"] < day else hist.get("prev")
+                chain_q = [(k, t, quotes[tok]) for k, t, tok in p["chain"] if tok in quotes]
+                o = oi_summary(p["spot"], fq, chain_q, build.get(sym), pcr.get(sym), prev)
+                o["expiry"], o["at"] = p["expiry"], now_ist().strftime("%Y-%m-%d %H:%M")
+                res[sym] = o
+                if fq and _f(fq.get("opnInterest")):
+                    days[sym] = {"day": day, "oi": _f(fq.get("opnInterest")), "prev": prev}
+            self.st["oi"].update(res)
+            if res:
+                self.st["oi_at"] = now_ist().strftime("%Y-%m-%d %H:%M")
 
     def _ao(self):
         """SmartConnect on the saved shared session, or (None, why)."""
@@ -918,6 +1142,8 @@ class ShopDesk:
         smart, aos, why = self._ao()
         if not smart:
             self.st["ao_note"] = why
+            if "busy" in why:
+                self.at["prices"] = time.time() - self.price_secs + 60   # try again in a minute
             return
         got = {}
         try:
@@ -965,9 +1191,9 @@ class ShopDesk:
 
     def step(self, force=False):
         """One pass: whatever is due. Called by the thread every 20 s (and once on the first view)."""
-        if not force and time.time() - self.viewed > self.idle:
-            return
         t, mkt = time.time(), market_open()
+        if not force and not (mkt and self.always_mkt) and t - self.viewed > self.idle:
+            return
         changed = False
         if t - self.at["list"] >= self.sync_secs:
             self.refresh_list()
@@ -982,6 +1208,9 @@ class ShopDesk:
             changed = True
         if mkt and t - self.at["prices"] >= self.price_secs:
             self.refresh_prices()
+            changed = True
+        if mkt and t - self.at["oi"] >= self.oi_secs:
+            self.refresh_oi()
             changed = True
         if mkt and t - self.at["margin"] >= self.margin_secs:
             self.refresh_margin()
@@ -1012,7 +1241,7 @@ class ShopDesk:
         bottom = []
         names = [s["name"] for s in self.bottom()]
         for s in self.bottom():
-            an = st["analysis"].get(s["symbol"])
+            an = self.merged(s["symbol"], st)
             news = st["news"].get(s["name"], [])
             idea = price_idea(ideas.get(s["name"]) or {"fno": None, "action": "Loading the F&O list…", "legs": []},
                               st["ltp"], st["margin"])
@@ -1023,7 +1252,7 @@ class ShopDesk:
         return {"top": (st.get("list") or {}).get("top", []), "bottom": bottom, "list_at": st["list_at"],
                 "list_src": st["list_src"], "list_error": st["list_error"], "candles_at": st["candles_at"],
                 "news_src": st["news_src"], "news_at": st["news_at"], "ltp_at": st["ltp_at"],
-                "margin_at": st["margin_at"], "ao_note": st.get("ao_note", ""), "trades": trades, "trade_summary": summ,
+                "margin_at": st["margin_at"], "oi_at": st.get("oi_at", ""), "ao_note": st.get("ao_note", ""), "trades": trades, "trade_summary": summ,
                 "fno": fno, "expiries": self.expiries(), "sync_secs": self.sync_secs, "market_open": market_open()}
 
     def expiries(self):
@@ -1156,6 +1385,16 @@ class ShopDesk:
                 intrinsic = max(0.0, (px - r[1]) if r[2] == "CE" else (r[1] - px))
                 ltp[r[4]] = round(intrinsic + px * 0.035 * math.exp(-abs(r[1] - px) / (px * 0.08)), 2)
         self.st["ltp"], self.st["ltp_at"] = ltp, now_ist().strftime("%Y-%m-%d %H:%M")
+        kinds = ["Short Covering", "Short Built Up", "Long Unwinding", "Long Built Up", "Short Built Up", "", "Short Covering", "Long Unwinding"]
+        for k, (nm, sym, px, rsi) in enumerate(names):
+            step = 5 if px < 500 else (20 if px < 2000 else 50)
+            self.st["oi"][sym] = {"fut_ltp": px * 1.002, "fut_pct": -1.2 if "Short B" in kinds[k] or "Unw" in kinds[k] else 0.8,
+                                  "fut_oi": 4.2e6, "fut_oi_chg": 2.1e5 * (1 if k % 2 else -1), "fut_oi_chg_pct": 5.3 * (1 if k % 2 else -1),
+                                  "buildup": kinds[k], "buildup_src": "sample", "pcr": [1.1, 0.6, 0.9, 1.3, 0.7, 0.8, 1.0, 0.9][k],
+                                  "pe_wall": round(px / step) * step - step, "pe_wall_oi": 9e5,
+                                  "ce_wall": round(px / step) * step + 2 * step, "ce_wall_oi": 1.2e6,
+                                  "expiry": exps[0], "at": now_ist().strftime("%Y-%m-%d %H:%M")}
+        self.st["oi_at"] = now_ist().strftime("%Y-%m-%d %H:%M")
         r0 = next(r for r in opt["ADANIENT"] if r[0] == exps[0] and r[2] == "PE" and r[1] <= 2400)
         self._demo_trades = [[f"ST-DEMO-ADANIENT-1", "ST-DEMO-ADANIENT", f"{today} 10:05", "ADANIENT", "PE", "SELL", r0[3], r0[4],
                               "NFO", exps[0], r0[1], 1, r0[5], r0[5], round(ltp[r0[4]] * 1.2, 2), "OPEN", "", "", "", "",
