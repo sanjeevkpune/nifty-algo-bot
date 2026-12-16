@@ -514,9 +514,11 @@ class AngelBroker:
             px = max(px, q["lower"])
         return tick_down(px)
 
-    def trade(self, exch, symbol, token, side, qty, attempts=7) -> Tuple[Optional[float], int, str]:
+    def trade(self, exch, symbol, token, side, qty, attempts=7, max_price=None) -> Tuple[Optional[float], int, str]:
         """Buy/sell exactly `qty` (the bot's own quantity) with marketable LIMIT orders, re-priced wider
-        after each confirmed cancel. Returns (avg_price or None, filled_qty, problem)."""
+        after each confirmed cancel. Returns (avg_price or None, filled_qty, problem).
+        max_price (BUY only): the limit never goes above it, and no order is sent while the price is above it
+        (problem "price above ...")."""
         side = side.upper()
         filled, value, problem = 0, 0.0, ""
         for attempt in range(attempts):
@@ -530,6 +532,12 @@ class AngelBroker:
                 time.sleep(1)
                 continue
             px = self.limit_price(side, q, attempt)
+            if max_price and side == "BUY":
+                now_px = q.get("ltp") or q.get("ask") or 0
+                if now_px > max_price:
+                    problem = f"price above {max_price:.2f} (now {now_px:.2f})"
+                    break
+                px = min(px, tick_down(max_price))
             oid = self.place(exch, symbol, token, side, rem, px)
             if not oid:
                 problem = "order not accepted"

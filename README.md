@@ -283,6 +283,14 @@ in `Logged at`, and sends one Telegram note listing them. `python3 live_ledger_c
 shows what it would add for older days. Also since 10 Dec a bot that queues a row waits while another bot is sending,
 so a row can no longer be wiped together with the sent ones.
 
+**Slippage log (`fill_log.py` + `fill_report.py`, from 16 Dec 2026):** every bot gets its AngelOne connection from
+`ao_session.connect()`, and that shared wrapper now remembers every price it reads and writes one line per
+`placeOrder` / `modifyOrder` to `state/fills/<date>.jsonl`: time, bot, symbol, side, qty, limit / trigger and the price on
+the screen when the order went out (with its age; read once more if older than 10 s). At 15:52 `fill_report.py` reads
+the order book once, adds each order's average fill and writes the V2 tab `Fills` (slippage ₹/unit, %, ₹ total, and fill
+vs trigger for stop orders; + = it cost you) plus one Telegram line per bot. No bot needed its own change. `FILL_LOG=0`
+in config.env turns it off; `python3 fill_report.py --dry-run` prints today's rows.
+
 ### Retired
 
 The old Dhan copies of Lemonn v3 / v4 (`dhan_improved_with_filters.py`, `lemonn_nifty_sideways_v4_dhan.py`) and their
@@ -338,6 +346,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 15:40 (back-up 16:10) | Hilega-Milega daily F&O buy scan (fresh daily RSI cross; Telegram top 5 + dashboard tab, no orders; replaced the hourly scan 10 Dec 2026) | `hilega_milega/hm_daily.py` | Yahoo prices | Alerts only | `hilega_milega/logs/daily_scan.log` |
 | 15:48 | Day-end check: every LIVE trade in the bots' own tabs is also in `Live P&L`; lost rows added + one Telegram note | `live_ledger_check.py` | none | n/a | `live_ledger_check.log` |
 | 15:50 | Live and paper P&L of every bot to the V2 tab "P&L by mode" | `pnl_tracker.py` | none | n/a | `pnl_tracker.log` |
+| 15:52 | Slippage: price at order time vs fill for every live order, to the V2 tab "Fills" + one Telegram line per bot | `fill_report.py` | AngelOne order book | n/a | `fill_report.log` |
 | 09:00 | NSE holidays + key event days to the V2 sheet tab "Market Calendar" | `market_calendar_sync.py` | none | n/a | `market_calendar.log` |
 | 15:45 | Daily summary of all bots to Telegram (reads the bots' files only), plus a warning when tomorrow is a holiday or key event day | `daily_summary.py` | none | n/a | `daily_summary.log` |
 | 09:00 daily, logrotate hourly | Disk housekeeping | `cleanup_logs.sh`, `bot_logrotate.conf` | none | n/a | `cleanup.log` |
@@ -472,13 +481,15 @@ requirements.txt            Python packages for the root bots
 cleanup_logs.sh             Daily 09:00: old log folders, run locks, old state files, ETF caches, disk alert
 bot_logrotate.conf          Logrotate, checked hourly (weekly or 5 MB, keep 8 compressed)
 setup_vm_extras.sh          Run on boot by etf_dukan/setup_etf_dukan.sh: cron lines for the AngelOne session, Lemonn, SNS, HM,
-                            hourly P&L, market calendar, 15:45 summary, Live P&L check, P&L by mode; journald cap
+                            hourly P&L, market calendar, 15:45 summary, Live P&L check, P&L by mode, fill report; journald cap
 ao_session.py               One AngelOne session for every AngelOne bot (login 08:10, logout 16:25)
 notify.py                   Shared Telegram sender (silent routine messages, no repeats)
 daily_summary.py            15:45 Telegram summary of every bot (+ tomorrow's holiday / key event warning)
 hourly_pnl.py               10:15-15:15 hourly Telegram: P&L of every option strategy, paper and live
 live_ledger.py              Live trades of every bot to the V2 tab 'Live P&L' (outbox, sent once by ref)
 live_ledger_check.py        15:48 day-end check: live trades missing from 'Live P&L' added from the bots' own tabs
+fill_log.py                 Price at order time for every order of every bot (hooked into ao_session), state/fills/
+fill_report.py              15:52 slippage report: logged price vs order-book fill -> V2 tab 'Fills' + Telegram
 hand_close.py               Positions closed by hand in the AngelOne app: read-only check shared by every live bot
 market_events.txt           Key market event days (RBI, Budget, election results, Fed): option bots skip them
 market_events.py            Reads market_events.txt and etf_dukan/nse_holidays.txt (event_on(day), calendar())

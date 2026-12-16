@@ -442,6 +442,48 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(s["status"], "SKIP")
         self.assertFalse([x for x in sm.params if x["symboltoken"] == s["token"]])
 
+    def test_buy_far_above_trigger_waits_and_gap_buy_gets_tighter_sl(self):
+        """16 Dec 2026 guards: no buy above trigger +30%; a buy >10% above the trigger gets a 35% SL."""
+        sm = FakeSmart()
+        bot = new_bot(sm)
+        bot.step(t(D1, "09:25"))
+        s = bot.day(D1)["picks"]["NIFTY"]["CE"]
+        sm.over[s["token"]] = round(s["trigger"] * 1.45, 2)          # 11:00 already 45% above the trigger
+        bot.step(t(D1, "11:00"))
+        self.assertEqual(bot.st["positions"], [])
+        self.assertEqual(s["status"], "WATCH")
+        self.assertTrue(s.get("capped"))
+        self.assertFalse([x for x in sm.params if x["symboltoken"] == s["token"]])
+        sm.over[s["token"]] = round(s["trigger"] * 1.2, 2)           # comes back inside the cap
+        bot.step(t(D1, "11:10"))
+        p = bot.st["positions"][0]
+        self.assertEqual(p["sl_pct"], 35.0)
+        self.assertAlmostEqual(p["sl"], B.tick(p["entry"] * 0.65), places=2)
+        buy = [x for x in sm.params if x["symboltoken"] == s["token"] and x["transactiontype"] == "BUY"][0]
+        self.assertLessEqual(float(buy["price"]), B.buy_cap(s["trigger"]))
+
+    def test_buy_at_trigger_keeps_50pct_sl(self):
+        sm = FakeSmart()
+        bot = new_bot(sm)
+        bot.step(t(D1, "09:25"))
+        s = bot.day(D1)["picks"]["NIFTY"]["PE"]
+        sm.over[s["token"]] = s["trigger"]
+        bot.step(t(D1, "11:00"))
+        p = bot.st["positions"][0]
+        self.assertEqual(p["sl_pct"], 50.0)
+
+    def test_cap_helpers(self):
+        self.assertAlmostEqual(B.buy_cap(100.0), 130.0)
+        self.assertEqual(B.entry_sl_pct(105.0, 100.0), 50.0)
+        self.assertEqual(B.entry_sl_pct(115.0, 100.0), 35.0)
+        old = B.MAX_ABOVE_TRIGGER_PCT, B.GAP_SL_PCT
+        B.MAX_ABOVE_TRIGGER_PCT, B.GAP_SL_PCT = 0.0, 0.0
+        try:
+            self.assertIsNone(B.buy_cap(100.0))
+            self.assertEqual(B.entry_sl_pct(150.0, 100.0), 50.0)
+        finally:
+            B.MAX_ABOVE_TRIGGER_PCT, B.GAP_SL_PCT = old
+
     def test_exchange_sl_fill_closes_position(self):
         sm = FakeSmart()
         bot = new_bot(sm)
