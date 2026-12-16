@@ -27,6 +27,9 @@
 #   1o. Crontab line: live_ledger_check.py at 15:48 IST Mon-Fri: every LIVE trade in the bots' own tabs is also in
 #       the V2 tab "Live P&L"; lost rows are added from the own tabs + one Telegram note (tag "# LIVE-LEDGER-CHECK")
 #   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
+#   1q. Crontab line: fill_report.py at 15:52 IST Mon-Fri: every live order's price at order time (fill_log.py, logged by
+#       ao_session for all bots) against its fill from the order book -> V2 tab "Fills" + one Telegram line per bot
+#       (tag "# FILL-REPORT")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 #   4. boot_gate.sh put in front of every bot's cron line, then /run/trading-bot-ready written: after a VM restart
@@ -141,6 +144,11 @@ echo "1l. Live and paper P&L of every bot, kept apart, to the V2 sheet tab 'P&L 
 PT_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 pnl_tracker.py >> ${TARGET_DIR}/pnl_tracker.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PNL-BY-MODE" ; \
   echo "50 15 * * 1-5 ${PT_CMD} # PNL-BY-MODE" ) | crontab -u "${USER_NAME}" -
+
+echo "1q. Slippage report: price at order time vs fill for every live order, to the V2 sheet tab 'Fills' (15:52 IST Mon-Fri, tag # FILL-REPORT)..."
+FR_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 fill_report.py >> ${TARGET_DIR}/fill_report.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# FILL-REPORT" ; \
+  echo "52 15 * * 1-5 ${FR_CMD} # FILL-REPORT" ) | crontab -u "${USER_NAME}" -
 
 echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) kept out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
 # startup.sh no longer writes their lines and their files were deleted on 8 Dec 2026 (git history has them); this only

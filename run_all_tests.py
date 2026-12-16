@@ -51,6 +51,7 @@ SUITES = [
     ("Hedges first: Adaptive Strangle + Lemonn v4", "tests/test_hedges.py", 300),
     ("Hedges first: Lemonn v3 dual-session", "tests/test_v3_hedges.py", 300),
     ("Shared AngelOne session", "tests/test_ao_session.py", 300),
+    ("Order-time price log + day-end slippage report", "tests/test_fill_log.py", 120),
     ("Key market event days", "tests/test_market_events.py", 120),
     ("Hourly consolidated P&L", "tests/test_hourly_pnl.py", 120),
     ("Afternoon gate: skip PM straddles when day is green", "tests/test_pm_gate.py", 120),
@@ -76,7 +77,7 @@ SUITES = [
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
 CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
              "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR",
-             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK"]
+             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK", "# FILL-REPORT"]
 RETIRED = ["lemonn_nifty_sideways_v4_dhan.py", "dhan_improved_with_filters.py"]
 
 

@@ -15,9 +15,11 @@ backtested on the user's 1-minute options data (2020-2026, 3 indices, 5 lots net
     on its expiry day the next one. BANKNIFTY has only monthly expiries now, so it uses the nearest monthly.
   * Entry: buy when the premium reaches 1.3x its 09:25 price, only between 11:00 and 15:25. Both sides may trigger
     the same day. One entry per side per day, no re-entry. If the premium is already above the trigger at 11:00 the
-    bot buys at the 11:00 price: the backtest does the same (fill = max(trigger, bar open)); the user checked this on
-    8 Dec 2026 and kept it (those trades made Rs 37.5L of the 98.4L; caps / fresh-cross-only rules all earned less).
-  * Stop loss 50% below the buy price, active until the exit (also the next morning; a gap below it sells at
+    bot buys at the 11:00 price (backtest: fill = max(trigger, bar open)), but from 16 Dec 2026 (user) never more
+    than 30% above the trigger (SB_MAX_ABOVE_TRIGGER_PCT): above that it keeps watching and buys only if the price
+    comes back to trigger +30% before 15:25.
+  * Stop loss 50% below the buy price; 35% when the buy was more than 10% above the trigger (SB_GAP_SL_PCT /
+    SB_GAP_SL_FROM_PCT, 16 Dec 2026). Active until the exit (also the next morning; a gap below it sells at
     market at 09:15).
   * Exit on the next trading day: from 09:15 track the option's high; sell when it falls 15% from that high,
     else sell at 10:30.
@@ -100,6 +102,17 @@ TARGET = float(env("SB_TARGET_PREMIUM", "62.5"))            # used only when SB_
 BAND_LO, BAND_HI = float(env("SB_PREMIUM_MIN", "50")), float(env("SB_PREMIUM_MAX", "75"))
 TRIGGER_X = float(env("SB_TRIGGER_X", "1.3"))
 SL_PCT = float(env("SB_SL_PCT", "50"))
+# Guards for buys ABOVE the trigger (16 Dec 2026, user: "whenever the fills were higher than the trigger price the
+# strategy lost heavily"). Minute replay Aug 2023-Oct 2026, 1 lot on each of the 3 indices, net after costs:
+#   no guard Rs 10.46L (DD -0.92L, 2025-26 Rs 5.12L)  ->  both guards Rs 9.96L (DD -1.07L, 2025-26 Rs 5.88L).
+#   Weaker 2024 (1.36L vs 2.50L), stronger 2025-26. Over 2020-26 the late fills were profitable on average.
+#  * SB_MAX_ABOVE_TRIGGER_PCT (30): never pay more than trigger +30%. Above it the bot keeps watching and buys only if
+#    the price comes back to trigger +30% before 15:25 (the order's limit never goes above it either). 0 = off.
+#  * SB_GAP_SL_PCT (35) for buys more than SB_GAP_SL_FROM_PCT (10) above the trigger: SL 35% below the buy price
+#    instead of SB_SL_PCT (50%). 0 = off.
+MAX_ABOVE_TRIGGER_PCT = float(env("SB_MAX_ABOVE_TRIGGER_PCT", "30"))
+GAP_SL_FROM_PCT = float(env("SB_GAP_SL_FROM_PCT", "10"))
+GAP_SL_PCT = float(env("SB_GAP_SL_PCT", "35"))
 TRAIL_PCT = float(env("SB_TRAIL_PCT", "15"))
 PICK_AT = env("SB_PICK_AT", "09:25")
 ENTRY_FROM, ENTRY_UNTIL = env("SB_ENTRY_FROM", "11:00"), env("SB_ENTRY_UNTIL", "15:25")
@@ -378,6 +391,20 @@ def _clean(vals):
     return ["" if v is None else v for v in vals]
 
 
+def buy_cap(trigger):
+    """Highest price the bot pays: trigger + SB_MAX_ABOVE_TRIGGER_PCT (None = no cap)."""
+    if MAX_ABOVE_TRIGGER_PCT <= 0 or not trigger:
+        return None
+    return tick(trigger * (1 + MAX_ABOVE_TRIGGER_PCT / 100.0))
+
+
+def entry_sl_pct(px, trigger):
+    """SB_GAP_SL_PCT for a buy more than SB_GAP_SL_FROM_PCT above the trigger, else SB_SL_PCT."""
+    if GAP_SL_PCT > 0 and trigger and px > trigger * (1 + GAP_SL_FROM_PCT / 100.0):
+        return GAP_SL_PCT
+    return SL_PCT
+
+
 def trade_row(p):
     gross, ch, net = money(p)
     t = lambda s: (s or "")[:16].replace("T", " ")
@@ -634,6 +661,15 @@ class Bot:
         for idx, opt, s in watch:
             ltp = px.get(s["token"])
             if ltp and ltp >= s["trigger"]:
+                cap = buy_cap(s["trigger"])
+                if cap and ltp > cap:
+                    if not s.get("capped"):
+                        s["capped"] = True
+                        s["detail"] = (f"price {ltp:.2f} is {100 * (ltp / s['trigger'] - 1):.0f}% above the trigger; "
+                                       f"buys only at or below {cap:.2f} (+{MAX_ABOVE_TRIGGER_PCT:g}%)")
+                        self.say(f"{TAG}: {s['symbol']} {s['detail']}", loud=False)
+                        self.write(PICKS_TAB, PICK_HEAD, pick_row(today.isoformat(), idx, opt, s, now))
+                    continue
                 self.buy(idx, opt, s, ltp, now)
 
     def buy(self, idx, opt, s, ltp, now):
@@ -651,7 +687,11 @@ class Bot:
                 s.update(status="SKIP", detail=f"funds {funds:,.0f} too low")
                 self.say(f"⚠️ {TAG}: {s['symbol']} NOT bought: funds {inr(funds)} < cost {inr(qty * ltp)}.", loud=True)
                 return
-            px, got, prob = self.broker.trade(s["exch"], s["symbol"], s["token"], "BUY", qty)
+            px, got, prob = self.broker.trade(s["exch"], s["symbol"], s["token"], "BUY", qty,
+                                              max_price=buy_cap(s["trigger"]))
+            if not got and prob.startswith("price above"):
+                log(f"{s['symbol']}: {prob}; still watching")      # moved above the cap: wait, no try counted
+                return
             if got < qty:
                 if got:
                     self.broker.trade(s["exch"], s["symbol"], s["token"], "SELL", got)
@@ -665,11 +705,12 @@ class Bot:
                 return
         if not px:
             return
-        sl = tick(px * (1 - SL_PCT / 100.0))
+        sl_pct = entry_sl_pct(px, s["trigger"])
+        sl = tick(px * (1 - sl_pct / 100.0))
         p = {"id": f"SB-{today:%Y%m%d}-{idx}-{opt}", "mode": MODE, "index": idx, "opt": opt, "symbol": s["symbol"],
              "token": s["token"], "exch": s["exch"], "strike": s["strike"], "expiry": s["expiry"], "lots": LOTS,
              "qty": qty, "pick_date": today.isoformat(), "ref": s["ref"], "trigger": s["trigger"],
-             "entry_time": now.isoformat(timespec="seconds"), "entry": round(px, 2), "sl": sl, "last": round(px, 2),
+             "entry_time": now.isoformat(timespec="seconds"), "entry": round(px, 2), "sl": sl, "sl_pct": sl_pct, "last": round(px, 2),
              "status": "OPEN", "exit_on": next_trading_day(today).isoformat()}
         s.update(status="BOUGHT", detail=f"bought {px:.2f} at {now:%H:%M:%S}")
         self.st["positions"].append(p)
@@ -677,7 +718,8 @@ class Bot:
             self.place_exchange_sl(p)
         self.save(now)
         self.say(f"{TAG}: BOUGHT {p['symbol']} @ {px:.2f} ({LOTS} lot = {qty})\n"
-                 f"9:25 price {s['ref']:.2f} x{TRIGGER_X} = trigger {s['trigger']:.2f} · SL {sl:.2f}\n"
+                 f"9:25 price {s['ref']:.2f} x{TRIGGER_X} = trigger {s['trigger']:.2f} · SL {sl:.2f} ({sl_pct:g}%"
+                 f"{' tighter: bought ' + format(100 * (px / s['trigger'] - 1), '.0f') + '% above the trigger' if sl_pct != SL_PCT else ''})\n"
                  f"Exit {p['exit_on']} from 09:15: 15% off the high, else 10:30", loud=not PAPER)
         self.write(TRADES_TAB, TRADE_HEAD, trade_row(p))
         self.write(PICKS_TAB, PICK_HEAD, pick_row(today.isoformat(), idx, opt, s, now))

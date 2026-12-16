@@ -44,6 +44,11 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IST = ZoneInfo("Asia/Kolkata")
+try:
+    sys.path.insert(0, HERE) if HERE not in sys.path else None
+    import fill_log as _fill_log      # order-time price log for slippage (16 Dec 2026)
+except Exception:                     # never stops a bot
+    _fill_log = None
 
 
 def _load_env(path):
@@ -316,19 +321,27 @@ class SharedSmart:
         def call(*a, **k):
             if name in QUOTE_CALLS:
                 self._before_quote(name)
+            ref = sent = None
+            if name in ("placeOrder", "modifyOrder") and _fill_log and _fill_log.enabled():
+                try:   # the price on the screen when the order is sent (slippage log, 16 Dec 2026)
+                    ref = _fill_log.price_before_order(self._smart, _fill_log._params(a, k),
+                                                       meter=lambda ep: quote_meter(ep, add=1))
+                except Exception:
+                    ref = None
+                sent = now_ist()
             try:
-                res = getattr(self._smart, name)(*a, **k)
+                res = self._logged(name, a, k, ref, sent)
             except Exception as e:
                 if name in QUOTE_CALLS and is_rate_error(e):
                     _tell_rate_limit(self._who, name, self._log)
                 if not is_token_error(e) or not self.reauth():
                     raise
-                return getattr(self._smart, name)(*a, **k)
+                return self._logged(name, a, k, ref, sent)
             if name in QUOTE_CALLS and is_rate_error(res):
                 _tell_rate_limit(self._who, name, self._log)
             if is_token_error(res):
                 if self.reauth():
-                    return getattr(self._smart, name)(*a, **k)
+                    return self._logged(name, a, k, ref, sent)
                 return res
             if name in ORDER_CALLS and (not res or (isinstance(res, dict) and not res.get("status"))):
                 # The library hides why an order call failed. Retry only if the token itself is bad
@@ -338,9 +351,19 @@ class SharedSmart:
                 except Exception as e:
                     probe = e
                 if is_token_error(probe) and self.reauth():
-                    return getattr(self._smart, name)(*a, **k)
+                    return self._logged(name, a, k, ref, sent)
             return res
         return call
+
+    def _logged(self, name, a, k, ref, sent):
+        """The real call. Price answers are remembered and order calls written to the fill log (fill_log.py)."""
+        res = getattr(self._smart, name)(*a, **k)
+        if _fill_log and _fill_log.enabled():
+            if name in QUOTE_CALLS:
+                _fill_log.note_prices(name, res, a, k)
+            elif name in ("placeOrder", "modifyOrder"):
+                _fill_log.record_order(self._who, name, _fill_log._params(a, k), ref, res, sent or now_ist())
+        return res
 
     def _before_quote(self, endpoint):
         """Count this price call in the account-wide meter. Near AngelOne's limit, a bot that is not on
