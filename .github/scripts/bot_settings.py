@@ -8,6 +8,9 @@ put in /etc/trade-config/config.env (option bots) and /etc/trade-config/etf_duka
 Reads (environment):  CURRENT     the current bot-settings text ("" if never set)
                       EKD_META    the ekd-paper-mode metadata value (from the EKD_PAPER_MODE repo variable)
                       STRATEGY, MODE, LOTS, ETF_AMOUNT, SB_INDICES, CONFIRM   the workflow inputs
+                      PLAN        "none" or a ₹30L plan preset (plan30l/plan30l.py): every bot set as the plan says
+                      PLAN30L_MODE   repo variable: only "live" lets the plan change anything; otherwise ("paper",
+                                  the default) the plan is a REPORT: what it would change, nothing saved
                       (SB_INDICES: the SAHI BTST index choice, stored as SB_INDEX_SET = 1 NIFTY + 2 BANKNIFTY + 4 SENSEX)
 Writes: --out FILE    the new bot-settings text
         --summary FILE   a plain-text report (also used as the Telegram message)
@@ -15,6 +18,7 @@ Writes: --out FILE    the new bot-settings text
 Exits 1 (and changes nothing) on a bad input or a missing LIVE confirmation.
 """
 import argparse
+import importlib.util
 import os
 import sys
 
@@ -51,6 +55,17 @@ SAHI = "SAHI BTST option buying (AngelOne)"
 SB_BITS = {"NIFTY": 1, "BANKNIFTY": 2, "SENSEX": 4}
 SB_CHOICES = {"All three": 7, "NIFTY only": 1, "BANKNIFTY only": 2, "SENSEX only": 4, "NIFTY + BANKNIFTY": 3,
               "NIFTY + SENSEX": 5, "BANKNIFTY + SENSEX": 6, "None (no new buys)": 0}
+
+
+PLAN_CHOICES = {"none": None, "₹30L plan: Start lots": "start", "₹30L plan: Full lots": "full"}
+
+
+def plan_module():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plan30l", "plan30l.py")
+    spec = importlib.util.spec_from_file_location("plan30l", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def sb_names(mask):
@@ -115,6 +130,18 @@ def main():
     old = effective(stored, os.environ.get("EKD_META", ""))
     new = dict(old)
 
+    plan_choice = os.environ.get("PLAN", "none").strip() or "none"
+    if plan_choice not in PLAN_CHOICES:
+        fail(f"Unknown plan '{plan_choice}'.")
+    preset = PLAN_CHOICES[plan_choice]
+    plan_report = False
+    if preset:
+        if mode != "keep as is" or lots or etf_amount or sb_choice != "keep as is":
+            fail("With a plan chosen, leave mode, lots, ETF amount and SAHI indices on keep / empty.")
+        new = plan_module().target_settings(old, preset)
+        plan_report = os.environ.get("PLAN30L_MODE", "").strip().lower() != "live"
+        strategy, mode = ALL, "keep as is"
+
     if strategy != ALL and strategy not in BOTS:
         fail(f"Unknown strategy '{strategy}'.")
     targets = list(BOTS) if strategy == ALL else [strategy]
@@ -160,7 +187,7 @@ def main():
         added = int(new["SB_INDEX_SET"]) & ~int(old["SB_INDEX_SET"])
         if added:
             risky.append(f"SAHI BTST adds {sb_names(added)} while live")
-    if risky and confirm != "LIVE":
+    if risky and confirm != "LIVE" and not plan_report:
         fail("This places real orders: " + "; ".join(risky) + ". Type LIVE in the 'confirm' box and run again.")
 
     changes = []
@@ -173,6 +200,25 @@ def main():
             changes.append(f"{label}: {old[size_key]} → {new[size_key]} {unit}")
     if old["SB_INDEX_SET"] != new["SB_INDEX_SET"]:
         changes.append(f"SAHI BTST indices: {sb_names(old['SB_INDEX_SET'])} → {sb_names(new['SB_INDEX_SET'])}")
+    if plan_report:            # paper controller: show the difference, save nothing
+        lines = [f"📋 ₹30L PLAN ({preset.title()} lots), controller in PAPER: report only, nothing changed."]
+        lines += (["It would change:"] + [f"• {c}" for c in changes] if changes else
+                  ["Bot settings already match the plan."])
+        if risky:
+            lines += ["", "Real orders it would start or grow: " + "; ".join(risky) + "."]
+        lines += ["", "To apply: set the repo variable PLAN30L_MODE to live, then run again with confirm LIVE.",
+                  "", "Now (unchanged):", describe(old)]
+        with open(a.out, "w") as f:
+            f.write("".join(f"{k}={old[k]}\n" for k in OPTION_KEYS + (ETF_KEYS if any(k in stored for k in ETF_KEYS)
+                                                                     else [])))
+        with open(a.summary, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        print("\n".join(lines))
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a") as f:
+                f.write("changed=false\nsb_index_only=false\n" f"sb_index_set={old['SB_INDEX_SET']}\n")
+        return
     changed = bool(changes)
     only_index = all(old[k] == new[k] for k in DEFAULTS if k != "SB_INDEX_SET")
 
@@ -183,7 +229,7 @@ def main():
     with open(a.out, "w") as f:
         f.write("".join(f"{k}={new[k]}\n" for k in keep))
 
-    lines = []
+    lines = [f"📋 ₹30L plan ({preset.title()} lots) applied."] if preset and changed else []
     if changed:
         lines += ["⚙️ BOT SETTINGS CHANGED"] + [f"• {c}" for c in changes] + [""]
     else:
