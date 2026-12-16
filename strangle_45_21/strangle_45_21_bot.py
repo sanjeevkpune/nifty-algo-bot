@@ -289,7 +289,7 @@ def others_cf():
     pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
     if pos:
         for leg, sign in ((pos.get("short") or {}, -1), (pos.get("hedge") or {}, 1)):
-            if leg.get("token") is not None:
+            if leg.get("token") is not None and leg.get("exit") is None:    # a leg closed by hand is gone
                 out[str(leg["token"])] = out.get(str(leg["token"]), 0) + sign * int(pos.get("qty") or 0)
     st = _read_json(SAHI_STATE) or {}
     if str(st.get("mode", "PAPER")).upper() == "LIVE":
@@ -803,13 +803,54 @@ class Bot:
             self.say(f"🚨 {TAG}: AngelOne's positions do not match the open strangle ({'; '.join(bad)}). The bot will "
                      "still buy back only what is really short at the exit. CHECK ANGELONE.", loud=True)
 
+    def sync_hand_close(self):
+        """Live: did the user buy back a leg (or both) by hand in the AngelOne app? (hand_close.py, 10 Dec 2026)
+        A leg closed by hand is booked at the user's fill and never bought again; the other leg stays on and keeps
+        its exit day. Both gone -> the strangle is closed (sheet row, Live P&L) and the cycle is not re-sold.
+        Returns True when the bot must place no order this run (a leg is gone but its price is not known yet)."""
+        pos = self.st["position"]
+        if PAPER or not pos or pos.get("status") != "OPEN" or self.broker is None:
+            return False
+        try:
+            import hand_close as hc
+        except Exception as e:
+            log(f"hand_close not available: {e}")
+            return False
+        legs = [{"key": n, "token": pos[n]["token"], "symbol": pos[n]["symbol"], "exch": FNO, "side": "SELL",
+                 "qty": int(pos[n].get("qty") or 0) - int(pos[n].get("qty_closed") or 0), "product": PRODUCT,
+                 "opened_at": pos["opened_at"]}
+                for n in ("ce", "pe") if pos[n].get("exit") is None and int(pos[n].get("qty") or 0)]
+        found = hc.check("strangle_45_21", legs, hc.fetch_from(self.broker), now=self.now,
+                         say=lambda t: self.say(f"{TAG}: {t}", loud=True))
+        if any(f["action"] == "hold" for f in found):
+            return True
+        if not found:
+            return False
+        for f in found:
+            leg = pos[f["key"]]
+            px = round(f["px"] or self.quote(leg["token"]).get("ltp") or leg.get("last") or leg["entry"], 2)
+            f["px"] = px
+            leg.update(exit=px, last=px, qty_closed=int(leg.get("qty") or 0), hand_closed=True, exit_src=f["src"])
+            hc.note_event("strangle_45_21", leg["symbol"], f["qty"], px, f["src"], now=self.now)
+            pos["note"] = "; ".join(x for x in (pos.get("note"), f"{leg['symbol']} closed by hand @ {px:.2f} ({f['src']})") if x)
+        self.say(f"{TAG}:\n" + "\n".join(hc.text(f) for f in found), loud=True)
+        if all(pos[n].get("exit") is not None for n in ("ce", "pe")):
+            self.close_strangle(hc.REASON)
+        else:
+            other = next(n for n in ("ce", "pe") if pos[n].get("exit") is None)
+            self.say(f"{TAG}: {pos[other]['symbol']} is still short and stays on until its exit day "
+                     f"{pos.get('exit_on', '')} (or the daily stop).")
+            self.write(TRADES_TAB, TRADE_HEAD, trade_row(pos))
+        self.save()
+        return False
+
     def mark(self):
         pos = self.st["position"]
         if pos:
             toks = [pos[n]["token"] for n in ("ce", "pe")]
             px = self.broker.ltp(FNO, toks) or {}
             for n in ("ce", "pe"):
-                if px.get(pos[n]["token"]):
+                if px.get(pos[n]["token"]) and pos[n].get("exit") is None:   # a leg closed by hand keeps its exit
                     pos[n]["last"] = px[pos[n]["token"]]
         gross, ch, net = strangle_money(pos) if pos else (0.0, 0.0, 0.0)
         self.st["mark"] = {"time": self.now.isoformat(timespec="seconds"), "pnl": round(net, 2), "gross": round(gross, 2),
@@ -828,8 +869,14 @@ class Bot:
                 actions.append("entry completed")
             pos = self.st["position"]
 
+        # 0b. closed by hand in the AngelOne app? (live)
+        hold = self.sync_hand_close()
+        if hold:
+            actions.append("waiting (hand close price)")
+        pos = self.st["position"]
+
         # 1. exit at 21 DTE (15:15), or at once if that day was missed
-        if pos and pos.get("status") in ("OPEN", "CLOSING"):
+        if pos and not hold and pos.get("status") in ("OPEN", "CLOSING"):
             self.reconcile()
             exp = dt.date.fromisoformat(pos["expiry"])
             due = dt.date.fromisoformat(pos.get("exit_on") or exit_day(exp, dt.date.fromisoformat(pos["opened_at"][:10])).isoformat())

@@ -50,6 +50,7 @@ import pyotp
 import requests
 import gspread
 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
+import hand_close    # legs the user closed by hand in the AngelOne app (10 Dec 2026)
 from hedge_pick import choose_hedge
 from SmartApi import SmartConnect
 
@@ -296,6 +297,7 @@ class Leg:
     active: bool = True
     exit_px: float = 0.0
     sl_order_ids: List[str] = field(default_factory=list)   # backup stop(s) at AngelOne (live only)
+    opened_at: float = field(default_factory=time.time)      # epoch; hand_close.py skips a leg opened moments ago
 
 # ==========================================
 # 3. BOT
@@ -319,6 +321,7 @@ class Bot:
         self.initial_premium = 0.0
         self.feed_error = ""          # why the last price call failed (request limit, token, timeout)
         self.fallback_used = False
+        self.hand_closed = False      # a leg was closed by hand in the AngelOne app today (hand_close.py)
 
     def login(self):
         """AngelOne session: the one shared by every AngelOne bot on the VM (ao_session.py logs in at
@@ -987,6 +990,53 @@ class Bot:
             px = self._avg_fill(fills, close_side) or ref_ltp or leg.entry_px
         return self._book_close(leg, px, qty_to_close), status
 
+    def sync_hand_close(self) -> bool:
+        """Live: legs the user closed by hand in the AngelOne app (hand_close.py, 10 Dec 2026). Each one is booked at
+        the user's fill from AngelOne's trade book (its backup stop cancelled first; if that stop had filled, it is
+        booked as the stop), and its side is not rolled again. Returns True when no short leg is left: the day is
+        over for the bot (its own remaining hedges are then sold by the normal exit, as when both shorts stop)."""
+        if PAPER_MODE:
+            return False
+        legs = [{"key": l.symbol, "token": l.token, "symbol": l.symbol, "exch": "NFO", "side": l.side, "qty": l.qty,
+                 "product": "INTRADAY", "opened_at": l.opened_at, "own_oids": l.sl_order_ids} for l in self.active()]
+        try:
+            found = hand_close.check("adaptive", legs, hand_close.fetch_from(self.smart), say=tg)
+        except Exception as e:
+            print(f"hand close check failed: {e}")
+            return False
+        booked = []
+        for f in found:
+            leg = next((l for l in self.active() if l.symbol == f["key"]), None)
+            if f["action"] != "closed" or not leg:
+                continue
+            close_side = "BUY" if leg.side == "SELL" else "SELL"
+            if leg.sl_order_ids:
+                if not self._cancel_confirm(order_ids=set(leg.sl_order_ids), reason=f"(closed by hand: {leg.symbol})"):
+                    tg(f"⚠️ {leg.symbol} looks closed by hand, but its backup stop could not be cancelled yet; "
+                       "trying again in a minute.")
+                    continue
+                sl_px = self.backup_stop_fill(leg)
+                leg.sl_order_ids = []
+                if sl_px:
+                    self.ledger.record(close_side, sl_px, leg.qty)
+                    self._book_close(leg, sl_px, leg.qty)
+                    if leg.side == "SELL":
+                        self.rolls[leg.opt_type] = MAX_ROLLS_PER_SIDE
+                    tg(f"🛑 {leg.symbol} was closed by its backup stop at AngelOne @ ₹{sl_px:.2f}.")
+                    continue
+            px = f["px"] or self.last_q.get(leg.token) or leg.entry_px
+            self.ledger.record(close_side, px, leg.qty)      # the user's order costs brokerage too
+            pnl = self._book_close(leg, px, leg.qty)
+            if leg.side == "SELL":
+                self.rolls[leg.opt_type] = MAX_ROLLS_PER_SIDE   # never roll / re-sell what the user closed
+            hand_close.note_event("adaptive", leg.symbol, leg.qty, round(px, 2), f["src"])
+            f["px"] = round(px, 2)
+            booked.append(hand_close.text(f) + f" Leg P&L ₹{pnl:,.0f}.")
+        if booked:
+            self.hand_closed = True
+            tg("✋ Adaptive Strangle:\n" + "\n".join(booked))
+        return bool(booked) and not any(l.side == "SELL" for l in self.active())
+
     @staticmethod
     def _avg_fill(fills, side) -> float:
         q = sum(f[1] for f in fills if f[0] == side)
@@ -1536,6 +1586,7 @@ class Bot:
 
         exit_reason, force_market = "N/A", False
         last_ok, feed_alerted, outage = time.time(), False, {}
+        last_hc = time.time()           # first hand-close check a minute after entry (hand_close.CHECK_EVERY)
         last_status = now_ist()        # first P&L update STATUS_EVERY_MIN after entry (09:45 -> 11:15, 12:45, 14:15)
 
         while True:
@@ -1546,6 +1597,11 @@ class Bot:
             if now >= exit_time:
                 exit_reason = f"Time Exit ({EXIT_HOUR}:{EXIT_MIN:02d})"
                 break
+            if not PAPER_MODE and hand_close.due(last_hc):
+                last_hc = time.time()
+                if self.sync_hand_close():
+                    exit_reason = hand_close.REASON + " (both shorts)"
+                    break
 
             active_legs = self.active()
             need = [NIFTY_SPOT_TOKEN] + [l.token for l in active_legs]
@@ -1606,6 +1662,8 @@ class Bot:
             self.emergency_square_off(f"normal exit failed for {', '.join(failures)}")
             
         flat_ok = self.verify_flat()
+        if self.hand_closed and "BY HAND" not in exit_reason:
+            exit_reason += " | leg(s) closed by hand at AngelOne"
         if not flat_ok:
             exit_reason += " | NOT VERIFIED FLAT - CHECK BROKER"
 

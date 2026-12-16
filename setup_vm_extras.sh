@@ -6,7 +6,7 @@
 #
 #   1. Crontab line: daily_summary.py at 15:45 IST Mon-Fri (tagged "# VM-DAILY-SUMMARY", replaced each boot)
 #   1b. Crontab lines: Hilega-Milega paper trading 09:25 and 15:30 IST Mon-Fri (tagged "# HM-PAPER")
-#   1b2. Crontab lines: Hilega-Milega hourly F&O scan 10:17-15:17 hourly + 15:32 IST Mon-Fri (tagged "# HM-HOURLY")
+#   1b2. Crontab lines: Hilega-Milega daily F&O scan 15:40 + back-up 16:10 IST Mon-Fri (tagged "# HM-DAILY"; old "# HM-HOURLY" lines removed)
 #   1c. Crontab line: Sunshine & Sunset paper bot, every 5 min 09:00-15:55 IST Mon-Thu with flock (tagged "# SNS-PAPER");
 #       one process runs the day, a crashed one is restarted and resumes from its state file
 #   1d. Crontab lines: Lemonn v4 sideways straddle and Lemonn v3 dual-session on AngelOne (paper unless the
@@ -26,10 +26,13 @@
 #       process runs the day (09:15-15:30), a crashed or VM-restarted one rebuilds the range from candles
 #   1o. Crontab line: live_ledger_check.py at 15:48 IST Mon-Fri: every LIVE trade in the bots' own tabs is also in
 #       the V2 tab "Live P&L"; lost rows are added from the own tabs + one Telegram note (tag "# LIVE-LEDGER-CHECK")
-#   1p. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
+#   1r. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
 #       check 09:20 and test straddle 09:30 + watchdog every 10 min to 15:10 IST Mon-Fri (tag "# MSTOCK-TEST"), only once
 #       the four MSTOCK_* GitHub secrets exist
 #   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
+#   1q. Crontab line: fill_report.py at 15:52 IST Mon-Fri: every live order's price at order time (fill_log.py, logged by
+#       ao_session for all bots) against its fill from the order book -> V2 tab "Fills" + one Telegram line per bot
+#       (tag "# FILL-REPORT")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 #   4. boot_gate.sh put in front of every bot's cron line, then /run/trading-bot-ready written: after a VM restart
@@ -51,10 +54,10 @@ HM_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hm_paper.lock /usr/bin/python
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HM-PAPER" ; \
   echo "25 9 * * 1-5 ${HM_CMD} # HM-PAPER" ; echo "30 15 * * 1-5 ${HM_CMD} # HM-PAPER" ) | crontab -u "${USER_NAME}" -
 
-echo "1b2. Hilega-Milega hourly F&O scan cron lines (2 min after each hourly candle, 10:17-15:17 + 15:32 IST, Mon-Fri)..."
-HMH_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hm_hourly.lock /usr/bin/timeout 600 /usr/bin/python3 hilega_milega/hm_hourly.py >> ${TARGET_DIR}/hilega_milega/logs/hourly.log 2>&1"
-( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# HM-HOURLY" ; \
-  echo "17 10-15 * * 1-5 ${HMH_CMD} # HM-HOURLY" ; echo "32 15 * * 1-5 ${HMH_CMD} # HM-HOURLY" ) | crontab -u "${USER_NAME}" -
+echo "1b2. Hilega-Milega daily F&O scan cron lines (15:40 IST + back-up 16:10, Mon-Fri; the hourly scan was dropped 10 Dec 2026)..."
+HMD_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/hm_daily.lock /usr/bin/timeout 600 /usr/bin/python3 hilega_milega/hm_daily.py >> ${TARGET_DIR}/hilega_milega/logs/daily_scan.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v -e "# HM-HOURLY" -e "# HM-DAILY" ; \
+  echo "40 15 * * 1-5 ${HMD_CMD} # HM-DAILY" ; echo "10 16 * * 1-5 ${HMD_CMD} # HM-DAILY" ) | crontab -u "${USER_NAME}" -
 
 echo "1c. Sunshine & Sunset paper bot cron line (every 5 min 9:00-15:55 IST, Mon-Thu)..."
 mkdir -p "${TARGET_DIR}/sunshine_sunset/logs" && chown "${USER_NAME}" "${TARGET_DIR}/sunshine_sunset/logs" 2>/dev/null || true
@@ -72,12 +75,12 @@ AO_V3_CMD="/bin/bash -c '${AO_ENV} && /usr/bin/flock -n /tmp/lemonn_ao_v3.lock /
   echo "12 9 * * 1-5 ${AO_V3_CMD} # AO-LEMONN-V3" ; \
   echo "7-57/10 9-15 * * 1-5 ${AO_V3_CMD} # AO-LEMONN-V3" ) | crontab -u "${USER_NAME}" -
 
-echo "1e. Shared AngelOne session: login 09:05, logout 15:45 IST Mon-Fri (tag # AO-SESSION)..."
+echo "1e. Shared AngelOne session: login 08:10, logout 16:25 IST Mon-Fri (tag # AO-SESSION; VM runs 08:00-16:30, user 10 Dec 2026)..."
 mkdir -p "${TARGET_DIR}/state" && chown "${USER_NAME}" "${TARGET_DIR}/state" 2>/dev/null || true
 AO_SESS_CMD="cd ${TARGET_DIR} && /usr/bin/python3 ao_session.py"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# AO-SESSION" ; \
-  echo "05 9 * * 1-5 ${AO_SESS_CMD} login >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ; \
-  echo "45 15 * * 1-5 ${AO_SESS_CMD} logout >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ) | crontab -u "${USER_NAME}" -
+  echo "10 8 * * 1-5 ${AO_SESS_CMD} login >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ; \
+  echo "25 16 * * 1-5 ${AO_SESS_CMD} logout >> ${TARGET_DIR}/ao_session.log 2>&1 # AO-SESSION" ) | crontab -u "${USER_NAME}" -
 
 echo "1h. MACD Heikin-Ashi credit spread cron line (every 5 min 9:00-15:55 IST, Mon-Fri, tag # MACD-HA)..."
 mkdir -p "${TARGET_DIR}/macd_ha/logs" "${TARGET_DIR}/macd_ha/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/macd_ha" 2>/dev/null || true
@@ -145,7 +148,7 @@ PT_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a &&
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PNL-BY-MODE" ; \
   echo "50 15 * * 1-5 ${PT_CMD} # PNL-BY-MODE" ) | crontab -u "${USER_NAME}" -
 
-echo "1p. m.Stock test bot (paper only): credentials from the VM metadata, cron lines (tag # MSTOCK-TEST)..."
+echo "1r. m.Stock test bot (paper only): credentials from the VM metadata, cron lines (tag # MSTOCK-TEST)..."
 # GitHub secrets MSTOCK_API_KEY / MSTOCK_CLIENT_CODE / MSTOCK_PASSWORD / MSTOCK_TOTP_SECRET reach the VM metadata
 # through the "Deploy to VM" workflow. They go to their own file, readable by the bot user only (not config.env).
 # Until all four exist nothing m.Stock-related is scheduled. The test bot has no order code; it never trades.
@@ -175,6 +178,11 @@ else
     crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MSTOCK-TEST" | crontab -u "${USER_NAME}" -
     echo "  m.Stock secrets not set: nothing scheduled"
 fi
+
+echo "1q. Slippage report: price at order time vs fill for every live order, to the V2 sheet tab 'Fills' (15:52 IST Mon-Fri, tag # FILL-REPORT)..."
+FR_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 fill_report.py >> ${TARGET_DIR}/fill_report.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# FILL-REPORT" ; \
+  echo "52 15 * * 1-5 ${FR_CMD} # FILL-REPORT" ) | crontab -u "${USER_NAME}" -
 
 echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) kept out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
 # startup.sh no longer writes their lines and their files were deleted on 8 Dec 2026 (git history has them); this only

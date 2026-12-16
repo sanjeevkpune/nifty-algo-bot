@@ -45,7 +45,7 @@ def read_env(path):
 CFG = {}
 for p in ("/etc/trade-config/config.env", "/etc/trade-config/etf_dukan.env", "/etc/trade-config/dashboard.env"):
     CFG.update(read_env(p))
-CFG.update({k: v for k, v in os.environ.items() if k.startswith(("DASH_", "GSHEET_", "EKD_"))})
+CFG.update({k: v for k, v in os.environ.items() if k.startswith(("DASH_", "GSHEET_", "EKD_", "SHOP_"))})
 
 PORT = int(CFG.get("DASH_PORT", "8080"))
 USER = CFG.get("DASH_USER", "admin")
@@ -191,6 +191,7 @@ RANGES = {  # name: (sheet, range)
     "strat_rules": ("v2", "'Strategy Rules'!A1:N60"),
     "strat_bt": ("v2", "'Strategy Backtests 5L'!A1:AA60"),
     "strat_monthly": ("v2", "'Strategy Monthly 5L'!A1:Z240"),
+    "shop_trades": ("v2", "'Shopping Trades'!A1:W2000"),   # manual trades from the RSI shopping list tab (shopping.py)
 }
 SNAPSHOT_FILE = os.path.join(HERE, "strategy_snapshot.json")
 STRAT_KEYS = ("strat_rules", "strat_bt", "strat_monthly")
@@ -209,12 +210,12 @@ def playbook():
         return {}
 
 
-def hm_hourly_scan():
-    """Hourly Hilega-Milega scan (hilega_milega/hm_hourly.py on the VM writes this file); read fresh on every request."""
+def hm_daily_scan():
+    """Daily Hilega-Milega scan (hilega_milega/hm_daily.py on the VM writes this file); read fresh on every request."""
     try:
-        with open(os.path.join(REPO, "hilega_milega", "state", "hm_hourly.json"), encoding="utf-8") as f:
+        with open(os.path.join(REPO, "hilega_milega", "state", "hm_daily.json"), encoding="utf-8") as f:
             d = json.load(f)
-        return {k: d.get(k) for k in ("updated", "candle", "scanned", "note", "signals", "history")}
+        return {k: d.get(k) for k in ("updated", "day", "scanned", "note", "signals", "history")}
     except (OSError, ValueError):
         return {}
 
@@ -1045,9 +1046,10 @@ def get_data():
                 raw, errors = demo_raw(), {}
             else:
                 raw, errors = fetch_raw()
+            _cache["shop"] = raw.get("shop_trades", [])
             _cache["data"] = build(raw, errors)
             _cache["at"] = time.time()
-        return {**_cache["data"], "hm_hourly": hm_hourly_scan()}
+        return {**_cache["data"], "hm_daily": hm_daily_scan()}
 
 
 # ---------------------------------------------------------------- live desk: today's line, live bots, switches
@@ -1055,6 +1057,8 @@ _DASH_DIR = os.path.dirname(os.path.abspath(__file__))
 if _DASH_DIR not in sys.path:   # also when server.py is loaded by path (tests, run_all_tests)
     sys.path.insert(0, _DASH_DIR)
 import live_desk  # noqa: E402
+
+import shopping  # noqa: E402
 
 GH_TOKEN = CFG.get("DASH_GH_TOKEN", "")
 GH_REPO = CFG.get("DASH_GH_REPO", "sanjeevkpune/nifty-algo-bot")
@@ -1090,13 +1094,73 @@ def demo_points():
     return pts
 
 
-def hm_hourly():
-    """Hourly Hilega-Milega scan results, if that scanner has written its file (hilega_milega/state/hm_hourly.json)."""
+def demo_history(start, end, tf):
+    """Fake saved days for the demo page: the last ~120 trading days, minute points, a random walk per day."""
+    import datetime as dt
+    import random
+    tfm = live_desk.TIMEFRAMES[tf]
+    bars, d, today = [], start, today_ist()
+    now = live_desk.now_ist()
+    while d <= min(end, today):
+        if d.weekday() < 5 and (today - d).days < 170:
+            r = random.Random(d.toordinal())
+            acc = live = gap = 0.0
+            pts = []
+            for i in range(391 if d < today else min(391, max(1, now.hour * 60 + now.minute - 554))):
+                live += r.gauss(0.6, 160)
+                gap = (gap if i else 0.0) + r.gauss(-1.5, 25)       # hand trades / charges make the account drift off
+                acc = live + gap
+                t = 555 + i
+                pts.append({"t": f"{t // 60:02d}:{t % 60:02d}", "account": round(acc), "live": round(live),
+                            "bots": {"adaptive": round(live * .4), "v4": round(live * .35), "sns": round(live * .25)}})
+            bars += live_desk.bars_for_day(d, pts, tfm)
+        d += dt.timedelta(days=1)
+    bars = bars[-live_desk.MAX_BARS:]
+    return {"tf": tf, "from": start.isoformat(), "to": end.isoformat(), "bars": bars,
+            "days": len({b["d"] for b in bars}), "first_day": (today - dt.timedelta(days=169)).isoformat(),
+            "saved_days": 120, "truncated": False, "bytes_on_disk": 120 * 15000}
+
+
+def pnl_history(query):
+    """/api/pnl_history?tf=5m&from=2026-11-01&to=2026-12-10 -> bars (live_desk.history)."""
+    import datetime as dt
+    from urllib.parse import parse_qs
+    q = {k: v[-1] for k, v in parse_qs(query or "").items()}
+    today = today_ist()
     try:
-        with open(os.path.join(REPO, "hilega_milega", "state", "hm_hourly.json")) as f:
+        end = dt.date.fromisoformat(q.get("to") or today.isoformat())
+        start = dt.date.fromisoformat(q.get("from") or (end - dt.timedelta(days=30)).isoformat())
+    except ValueError:
+        raise ValueError("Dates must look like 2026-12-10.")
+    if start > end:
+        start, end = end, start
+    tf = q.get("tf") or "5m"
+    if DEMO:
+        if tf not in live_desk.TIMEFRAMES:
+            raise ValueError("Unknown timeframe.")
+        return demo_history(start, end, tf)
+    return live_desk.history(start, end, tf, today)
+
+
+def hm_daily():
+    """Daily Hilega-Milega scan results, if that scanner has written its file (hilega_milega/state/hm_daily.json)."""
+    try:
+        with open(os.path.join(REPO, "hilega_milega", "state", "hm_daily.json")) as f:
             return json.load(f)
     except Exception:
         return None
+
+
+def hand_closed_today(day):
+    """Legs the user closed by hand in the AngelOne app today, as the bots booked them (hand_close.py)."""
+    try:
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        import hand_close
+        return hand_close.events(day)
+    except Exception as e:
+        print(f"hand-close events not read: {e}", flush=True)
+        return []
 
 
 def live_data():
@@ -1105,6 +1169,7 @@ def live_data():
     st = live_desk.current_settings(DEMO)
     run, saved = st["running"], st["saved"]
     by_id = {s["id"]: s for s in data.get("strategies", [])}
+    hand = [] if DEMO else hand_closed_today(today)
     bots = []
     for bid, _, _, _, unit in live_desk.BOTS:
         s, r = by_id.get(bid, {}), run[bid]
@@ -1112,11 +1177,12 @@ def live_data():
         bots.append({"id": bid, "name": s.get("name", bid), "live": r["live"], "size": r["size"], "unit": unit,
                      "today": s.get("today"), "today_src": s.get("today_src"), "open_legs": s.get("open_legs"),
                      "unpriced": s.get("unpriced"), "live_pnl": s.get("live_pnl"), "paper_pnl": s.get("paper_pnl"),
-                     "next": nxt, "indices": r.get("indices")})
+                     "next": nxt, "indices": r.get("indices"),
+                     "hand": [e for e in hand if e.get("id") == bid]})
     pts = demo_points() if DEMO else live_desk.read_day(today)
     return {"day": today.isoformat(), "points": pts, "bots": bots,
             "saved_known": st["saved_known"], "switches_off": switches_off_reason(),
-            "runs": [] if DEMO else settings_runs(), "hm_hourly": hm_hourly(),
+            "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(),
             "headline": data.get("headline"), "sample_secs": SAMPLE_SECS}
 
 
@@ -1153,6 +1219,43 @@ def settings_change(req, apply, ip):
     print(f"settings change sent from {ip}: {inputs['strategy']} {inputs['mode']} {inputs['lots'] or inputs['etf_buy_amount']}"
           f" {inputs['sahi_indices']}", flush=True)
     return {**res, "dispatched": True}
+
+
+SHOP = shopping.ShopDesk(CFG, _sheets_client, V2_SHEET, SA_FILE, DEMO)
+
+
+def shop_data():
+    """RSI shopping list tab: the user's sheet (read-only copy), the bottom-15 check, ideas and the manual trades."""
+    get_data()      # the trades tab rides in the dashboard's own V2 batch read (no extra Google read)
+    values = SHOP.demo_trade_values() if DEMO else _cache.get("shop", [])
+    return SHOP.snapshot(values)
+
+
+def shop_change(req, path, ip):
+    """Record / close / cancel a manual trade. Same settings PIN (and lock-out) as the bot switches."""
+    if not CFG.get("DASH_SETTINGS_PIN"):
+        return {"ok": False, "error": "Add DASH_SETTINGS_PIN to /etc/trade-config/dashboard.env to record trades."}
+    ok, why = PIN.check(req.get("pin"))
+    if not ok:
+        if why == "locked":
+            alert(f"⚠️ Strategy Desk: 5 wrong PINs from {ip} (trade record). Locked for 30 minutes.")
+            why = "Too many wrong PINs: locked for 30 minutes (Telegram told)."
+        return {"ok": False, "error": why}
+    try:
+        with _apply_lock:
+            if path.endswith("/add"):
+                res = SHOP.add_trade(req)
+            else:
+                get_data()
+                res = SHOP.close_trade(req, _cache.get("shop", []))
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    except Exception as e:
+        return {"ok": False, "error": f"Could not write to the V2 sheet: {str(e)[:200]}"}
+    if res.get("ok"):
+        _cache["at"] = 0.0          # read the trades tab again on the next request
+        print(f"shopping trade {path.rsplit('/', 1)[-1]} from {ip}: {res.get('added') or req.get('id')}", flush=True)
+    return res
 
 
 def alert(msg):
@@ -1220,6 +1323,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, body, "application/json")
             except Exception as e:
                 return self.send(500, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
+        if path == "/api/shop":
+            try:
+                return self.send(200, json.dumps(shop_data(), default=str).encode(), "application/json")
+            except Exception as e:
+                return self.send(500, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
+        if path == "/api/pnl_history":
+            try:
+                body = json.dumps(pnl_history(self.path.partition("?")[2]), separators=(",", ":")).encode()
+                return self.send(200, body, "application/json")
+            except ValueError as e:
+                return self.send(400, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
+            except Exception as e:
+                return self.send(500, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
         if path == "/api/live":
             try:
                 return self.send(200, json.dumps(live_data()).encode(), "application/json")
@@ -1255,6 +1371,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self.send(400, b"bad request", "text/plain")
         path = self.path.split("?")[0]
+        if path in ("/api/shop/add", "/api/shop/close"):
+            res = shop_change(req, path, self.client_address[0])
+            return self.send(200 if res.get("ok") else 400, json.dumps(res).encode(), "application/json")
         if path not in ("/api/settings/check", "/api/settings/apply"):
             return self.send(404, b"not found", "text/plain")
         res = settings_change(req, apply=path.endswith("apply"), ip=self.client_address[0])
@@ -1266,6 +1385,7 @@ if __name__ == "__main__":
         raise SystemExit("DASH_PASSWORD is not set (setup_dashboard.sh writes /etc/trade-config/dashboard.env).")
     if not DEMO:
         live_desk.Sampler(intraday_books, holidays(), SAMPLE_SECS).start()
+        SHOP.start()      # refreshes only while the RSI shopping list tab was viewed in the last SHOP_IDLE_MINS
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     cert, key = CFG.get("DASH_TLS_CERT", ""), CFG.get("DASH_TLS_KEY", "")
     scheme = "http"

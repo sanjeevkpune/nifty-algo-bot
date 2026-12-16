@@ -456,7 +456,7 @@ def s45_live_holdings():
     for n in ("ce", "pe"):
         leg = (pos or {}).get(n) or {}
         q = int(leg.get("qty") or 0) - int(leg.get("qty_closed") or 0)
-        if q and leg.get("token") is not None:
+        if q and leg.get("token") is not None and leg.get("exit") is None:
             out[str(leg["token"])] = out.get(str(leg["token"]), 0) - q
     return out
 
@@ -819,14 +819,22 @@ class Bot:
         if PAPER:
             s["exit"] = self.fill(s["token"], "BUY") or s.get("last")
             h["exit"] = self.fill(h["token"], "SELL") or h.get("last")
+        elif s.get("exit") is not None and h.get("exit") is not None:
+            pass                     # both legs were closed by hand at AngelOne (sync_hand_close): nothing to order
         else:
             held = self.broker.cf_positions()
             own_s = q if held is None else max(0, min(q, -held.get(str(s["token"]), 0)))
             own_h = q if held is None else max(0, min(q, held.get(str(h["token"]), 0)))
-            if held is not None and (own_s < q or own_h < q):
+            if s.get("exit") is not None:       # closed by hand already: never buy it again
+                own_s = 0
+            if h.get("exit") is not None:
+                own_h = 0
+            if held is not None and ((own_s < q and s.get("exit") is None) or (own_h < q and h.get("exit") is None)):
                 note = f"AngelOne showed short {own_s}/{q}, hedge {own_h}/{q} before the exit"
             ok = True
-            if own_s:
+            if s.get("exit") is not None:
+                pass
+            elif own_s:
                 px, f, prob = self.broker.trade(FNO, s["symbol"], s["token"], "BUY", own_s)
                 ok = f >= own_s
                 s["exit"] = px if px else s.get("last")
@@ -836,7 +844,9 @@ class Bot:
                     return False
             else:
                 s["exit"] = self.quote(s["token"]).get("ltp") or s.get("last")
-            if own_h:
+            if h.get("exit") is not None:
+                pass
+            elif own_h:
                 px, f, prob = self.broker.trade(FNO, h["symbol"], h["token"], "SELL", own_h)
                 h["exit"] = px if px else h.get("last")
                 if f < own_h:
@@ -866,6 +876,52 @@ class Bot:
             except Exception as e:
                 log(f"live ledger: {e}")
         return True
+
+    def sync_hand_close(self):
+        """Live: did the user close the spread (or a leg) by hand in the AngelOne app? (hand_close.py, 10 Dec 2026)
+        Both legs gone -> booked as closed at the user's fill. Short gone -> booked, and the bot sells its hedge (the
+        8 Dec rule: a hedge whose short is closed is sold). Hedge gone -> booked, the short is kept and alerted.
+        After a hand close the bot does not open the same side again until the opposite signal is confirmed.
+        Returns True when the bot must place no order this run (a leg is gone but its price is not known yet)."""
+        pos = self.st["position"]
+        if PAPER or not pos or self.broker is None:
+            return False
+        try:
+            import hand_close as hc
+        except Exception as e:
+            log(f"hand_close not available: {e}")
+            return False
+        legs = [{"key": n, "token": pos[n]["token"], "symbol": pos[n]["symbol"], "exch": FNO, "side": side,
+                 "qty": pos["qty"], "product": PRODUCT, "opened_at": pos["opened_at"]}
+                for n, side in (("short", "SELL"), ("hedge", "BUY")) if pos[n].get("exit") is None]
+        found = hc.check("macd_ha", legs, hc.fetch_from(self.broker), now=self.now,
+                         say=lambda t: self.say(f"{TAG}: {t}", loud=True))
+        if any(f["action"] == "hold" for f in found):
+            return True
+        if not found:
+            return False
+        for f in found:
+            leg = pos[f["key"]]
+            px = f["px"] or self.quote(leg["token"]).get("ltp") or leg.get("last") or leg["entry"]
+            leg.update(exit=round(px, 2), last=round(px, 2), hand_closed=True, exit_src=f["src"])
+            f["px"] = round(px, 2)
+            hc.note_event("macd_ha", leg["symbol"], pos["qty"], f["px"], f["src"], now=self.now)
+            pos["note"] = "; ".join(x for x in (pos.get("note"), f"{leg['symbol']} closed by hand @ {f['px']:.2f} "
+                                                f"({f['src']})") if x)
+        s, h = pos["short"], pos["hedge"]
+        self.say(f"{TAG}:\n" + "\n".join(hc.text(f) for f in found), loud=True)
+        if s.get("exit") is not None:
+            self.st["hand_block"] = pos["side"]
+            why = hc.REASON if h.get("exit") is not None else hc.REASON + " (short); hedge sold by the bot"
+            self.close_spread(why)
+            self.say(f"{TAG}: no new {pos['side']} spread until the opposite signal is confirmed "
+                     "(the bot does not re-open what you closed).")
+        else:
+            self.say(f"🚨 {TAG}: the hedge {h['symbol']} was closed by hand but the short {s['symbol']} is still "
+                     "open at AngelOne (unhedged). The bot keeps managing the short (reverse / roll).", loud=True)
+            self.write(TRADES_TAB, TRADE_HEAD, trade_row(pos))
+        self.save()
+        return False
 
     def mark(self):
         pos = self.st["position"]
@@ -907,21 +963,37 @@ class Bot:
         pos = self.st["position"]
         in_window = at(today, ENTRY_FROM) <= now <= at(today, ENTRY_UNTIL)
 
+        # 0. closed by hand in the AngelOne app? (live)
+        hold = self.sync_hand_close()
+        if hold:
+            log("a leg is gone at AngelOne and its exit price is not known yet: no order this run")
+            actions.append("waiting (hand close price)")
+        pos = self.st["position"]
+        want_now = "BULL" if self.sig["bull"] else "BEAR" if self.sig["bear"] else None
+        if self.st.get("hand_block") and want_now and want_now != self.st["hand_block"]:
+            log(f"{want_now} confirmed: the {self.st['hand_block']} block after the hand close is lifted")
+            self.st.pop("hand_block", None)
+
         # 1. exits: confirmed opposite signal, then the monthly roll
-        if pos and self.sig["ready"]:
+        if pos and self.sig["ready"] and not hold:
             opposite = (pos["side"] == "BULL" and self.sig["bear"]) or (pos["side"] == "BEAR" and self.sig["bull"])
             if opposite:
                 if self.close_spread("REVERSE: " + ("bear" if pos["side"] == "BULL" else "bull") + " confirmed"):
                     actions.append("reverse exit")
         pos = self.st["position"]
-        if pos and now >= at(today, ROLL_TIME) and (dt.date.fromisoformat(pos["expiry"]) - today).days <= ROLL_DTE:
+        if pos and not hold and now >= at(today, ROLL_TIME) and (dt.date.fromisoformat(pos["expiry"]) - today).days <= ROLL_DTE:
             if self.close_spread(f"ROLL: {(dt.date.fromisoformat(pos['expiry']) - today).days} days to expiry"):
                 actions.append("roll exit")
 
         # 2. entry when flat and confirmed
         pos = self.st["position"]
         want = "BULL" if self.sig["bull"] else "BEAR" if self.sig["bear"] else None
-        if not pos and want and in_window and self.sig["ready"]:
+        if not pos and want and self.st.get("hand_block") == want:
+            if not self.st["notes"].get(f"hand block {today}"):
+                self.st["notes"][f"hand block {today}"] = True
+                log(f"{want} signal but the last {want} spread was closed by hand: waiting for the opposite signal")
+            actions.append("entry skipped (closed by hand)")
+        elif not pos and want and in_window and self.sig["ready"]:
             ev = self.events(today)
             if ev:
                 key = f"event {today}"

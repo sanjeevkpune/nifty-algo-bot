@@ -94,36 +94,38 @@ branch `hilega-milega-state` (only `state.json`; main is never touched). To star
 Commands on the VM: `python3 hilega_milega/hm_paper.py status` (portfolio), `... --print` (run without
 Telegram or sheet). Test: `python3 hilega_milega/test_hm_paper.py` (offline).
 
-## Hourly F&O buy scan (`hm_hourly.py`, from 9 Dec 2026)
+## Daily F&O buy scan (`hm_daily.py`, from 10 Dec 2026)
 
-Alerts only, on the trading VM (cron lines tagged `# HM-HOURLY`, written on every boot by `setup_vm_extras.sh`;
-log `hilega_milega/logs/hourly.log`). Runs 2 minutes after each 1-hour candle closes: 10:17, 11:17 ... 15:17 and
-15:32 (for the short 15:15-15:30 candle), Mon-Fri. On a holiday Yahoo has no new candle and it does nothing.
+Replaced the hourly scan (`hm_hourly.py`, 9-10 Dec 2026), which the user found misleading and too noisy; its
+backtest had the signals 1.0% behind NIFTY on average.
 
-**Buy opportunity** = all of:
-1. the 1-hour candle that just closed is the first with RSI(9) above 50 and above both green (EMA 3 of RSI) and red
-   (WMA 21 of RSI), the weekly B2 rule on hourly candles;
-2. the daily chart agrees: daily RSI(9), with today's candle at the current price, is above 50 and both lines;
-3. in today's NSE F&O list, 20-day average turnover above ₹5 crore;
-4. not alerted in the last `HMH_REALERT_DAYS` trading days (default 5).
+Alerts only, on the trading VM (cron lines tagged `# HM-DAILY`, written on every boot by `setup_vm_extras.sh`,
+which also removes the old `# HM-HOURLY` lines; log `hilega_milega/logs/daily_scan.log`). Runs at 15:40 IST
+Mon-Fri on today's finished daily candle, with a back-up run at 16:10 that does nothing if 15:40 ran. On a
+holiday Yahoo has no candle for today and it does nothing.
 
-Data comes from Yahoo Finance (hourly each run, daily once a day, cached), so the scan never calls AngelOne and
-can't touch the live bots' session or API limits. One silent Telegram message per candle, only when there is a new
-buy: top `HMH_TOP` (5) by 3-month gain, the rest on one line. Results go to `hilega_milega/state/hm_hourly.json`,
-shown in the dashboard tab "Hilega-Milega hourly" (and the Live desk card). Switch off with `HMH_ENABLED=0` in
-config.env; `HMH_TELEGRAM=0` keeps the dashboard tab but sends no Telegram. Test: `python3 hilega_milega/test_hm_hourly.py` (offline). Dry run on the VM:
-`HMH_DRY_RUN=1 python3 hilega_milega/hm_hourly.py`.
+**Buy signal** = all of:
+1. today is the first day the daily RSI(9) closes above 50 and above both green (EMA 3 of RSI) and red (WMA 21 of
+   RSI), the weekly B2 rule on daily candles;
+2. in today's NSE F&O list, 20-day average turnover above ₹5 crore;
+3. not alerted in the last `HMD_REALERT_DAYS` trading days (default 5).
 
-**Backtest (9 Dec 2026), not a proven edge.** Mar 2024 - Dec 2026 (Yahoo keeps 2 years of hourly candles, so
-nothing older), point-in-time F&O list each month, buy at the next hourly open, 0.18% a side, one open signal per
-stock, sold at the next open after daily RSI closes below 50:
+Data comes from Yahoo Finance daily candles, so the scan never calls AngelOne. One silent Telegram message a day,
+only when there is a signal: the top `HMD_TOP` (5) by 3-month gain are named, the rest are only counted. The full
+list goes to `hilega_milega/state/hm_daily.json`, shown in the dashboard tab "Hilega-Milega daily" and the Live
+desk card. `HMD_ENABLED=0` in config.env switches it off; `HMD_TELEGRAM=0` keeps the dashboard but sends no
+Telegram. Test: `python3 hilega_milega/test_hm_daily.py` (offline). Dry run on the VM:
+`HMD_DRY_RUN=1 HMD_NOW="2026-12-10 15:40" python3 hilega_milega/hm_daily.py`.
 
-| Signal | Signals / month | Win % | Avg net per signal | vs NIFTY | 20 days later vs NIFTY |
+**Backtest (10 Dec 2026): no proven edge.** Jun 2022 - Dec 2026, point-in-time F&O list each month, buy at the
+next day's open, 0.18% a side, one open signal per stock, sold at the next open after daily RSI closes below 50:
+
+| Signals | Signals / month | Win % | Avg net per signal | vs NIFTY | 20 days later vs NIFTY |
 |---|---|---|---|---|---|
-| Hourly cross only | 752 | 33% | -0.26% | -0.29% | -0.16% |
-| Hourly cross + daily confirm (this scan) | 248 | 25% | -0.96% | -1.00% | -0.74% |
-| Daily B2 cross only | 254 | 25% | -0.46% | -0.51% | -0.30% |
+| All daily signals | 213 | 27% | 0.00% | -0.34% | -0.12% |
+| Top 5 by 3-month gain each day (the ones named on Telegram) | 56 | 30% | +0.04% | -0.28% | -0.04% |
+| Hourly cross + daily confirm (the old hourly scan, Mar 2024 - Dec 2026) | 248 | 25% | -0.96% | -1.00% | -0.74% |
 
-The scan's signals were behind NIFTY in each year (2024 -2.2%, 2025 -0.8%, 2026 -0.3%), and adding "weekly also in
-buy" or "3-month gain > 0" did not help. Treat the alerts as a watch-list, not buy orders; the weekly rule
-(`hm_alerts.py`) is still the one with a tested edge. Scripts and output: project files `hilega-milega/hourly_scan/`.
+By year (all daily signals vs NIFTY): 2022 -0.4%, 2023 +0.4%, 2024 -0.5%, 2025 -0.6%, 2026 -0.4%. Better than the
+hourly scan, but still a watch-list, not buy orders; the weekly rule (`hm_alerts.py`) is the one with a tested
+edge. Scripts and output: project files `hilega-milega/hourly_scan/` (`daily.py` for this table).

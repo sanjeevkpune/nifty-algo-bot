@@ -764,6 +764,7 @@ class Day:
         self.contracts = []
         self.sheet_warned = False
         self.data_fail_since = None
+        self.last_hc = time.time()
 
     # ---- state
     def save(self):
@@ -1124,6 +1125,7 @@ class Day:
                     tg(f"{TAG} · {self.st['index']} {name}\n🛑 Stop loss {l['symbol']}: sold {l['entry']:.2f}, "
                        f"bought back {l['exit']:.2f} (SL {l['sl']:.2f}) → ₹{leg_pnl(l):+,.0f}. "
                        f"Its hedge is sold now; the other side stays on.")
+            self.sync_hand_close(name, s)
             self.close_orphan_hedges(name, s)
             if trail and ((self.st.get("trail") or {}).get("hit") or self.check_trail(trail)):
                 if self.unwind(s, "TRAILING SL", tries=1):
@@ -1134,6 +1136,47 @@ class Day:
                 self.save()
                 last_save = time.time()
             sleep(POLL_SECS)
+
+    def sync_hand_close(self, name, s):
+        """Live: legs of this session the user closed by hand in the AngelOne app (hand_close.py, 10 Dec 2026) are
+        booked at the user's fill from AngelOne's trade book (reason CLOSED BY HAND) and never traded again; a hedge
+        whose short was closed this way is then sold by close_orphan_hedges (8 Dec rule). Read only: no order here."""
+        if PAPER or not hasattr(self.broker, "_call"):
+            return
+        try:
+            import hand_close as hc
+        except Exception as e:
+            log(f"hand_close not available: {e}")
+            return
+        if not hc.due(self.last_hc):
+            return
+        self.last_hc = time.time()
+        legs = []
+        for role, l in s.get("legs", {}).items():
+            if l.get("entry") is None or l.get("exit") is not None:
+                continue
+            opened = None
+            try:
+                opened = dt.datetime.combine(self.today, dt.time.fromisoformat(l["entry_at"]), tzinfo=IST)
+            except Exception:
+                pass
+            legs.append({"key": role, "token": l["token"], "symbol": l["symbol"], "exch": self.st["exch"],
+                         "side": l["side"], "qty": l["qty"], "product": "INTRADAY", "opened_at": opened})
+        found = hc.check("sns", legs, hc.fetch_from(self.broker), say=lambda t: tg(f"{TAG}: {t}", loud=True))
+        done = []
+        for f in found:
+            l = s["legs"].get(f["key"])
+            if f["action"] != "closed" or not l or l.get("exit") is not None:
+                continue
+            px = round(f["px"] or l.get("last") or l["entry"], 2)
+            f["px"] = px
+            l.update(exit=px, exit_at=now_ist().strftime("%H:%M:%S"), reason=hc.REASON, last=px, exit_src=f["src"])
+            hc.note_event("sns", l["symbol"], l["qty"], px, f["src"])
+            done.append(hc.text(f) + f" ₹{leg_pnl(l):+,.0f}")
+        if done:
+            self.save()
+            self.write_sheet(name)
+            tg(f"{TAG} · {self.st['index']} {name}\n" + "\n".join(done), loud=True)
 
     def close_orphan_hedges(self, name, s):
         """8 Dec 2026 (user): a hedge whose own short (HCE for SCE, HPE for SPE) is closed is sold at once,

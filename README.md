@@ -15,20 +15,20 @@ a Google Sheet and a password-protected dashboard.
 ## How the system works
 
 ```
- GitHub (main)                         Google Cloud VM  (on 08:15 - 16:00 IST, Mon-Fri, GCP instance schedule)
+ GitHub (main)                         Google Cloud VM  (on 08:00 - 16:30 IST, Mon-Fri, GCP instance schedule)
  ─────────────                         ───────────────────────────────────────────────────────────────────────
  merge PR ──► next boot: startup.sh ──► git reset --hard origin/main ─► /etc/trade-config/config.env (secrets
                                         from VM metadata) ─► crontab (startup.sh + setup_vm_extras.sh
                                         + etf_dukan/setup_etf_dukan.sh) ─► dashboard service (port 8080)
 
  cron (IST) ──► 09:00 market_calendar_sync.py     holidays + key event days → sheet tab "Market Calendar"
-               09:05 ao_session.py login          ONE AngelOne session, reused by every bot (state/ao_session.json)
+               08:10 ao_session.py login          ONE AngelOne session, reused by every bot (state/ao_session.json)
                09:08 ... 15:20 option bots        each: holiday / key-event check → filters → orders → stops → exit
                10:15 ... 15:15 hourly_pnl.py      one Telegram with every strategy's P&L (paper and live)
                14:45 ETF ki Dukan                 3:00 pm sell, 3:10 pm buys (delivery)
                09:25 / 15:30 Hilega-Milega paper  weekly-signal swing book (AngelOne prices, no orders)
                15:45 daily_summary.py             one Telegram with the day of every bot + tomorrow's warnings
-               15:45 ao_session.py logout
+               16:25 ao_session.py logout
 
  every bot ──► Telegram (notify.py: routine silent, problems ring)   ──► Google Sheet V2 (one tab per bot)
            ──► state/*.json (crash-safe; restarts resume)            ──► dashboard reads the sheet + repo files
@@ -37,7 +37,7 @@ a Google Sheet and a password-protected dashboard.
 
 Key ideas, in one place:
 
-* **Everything is on AngelOne.** One SmartAPI session is made at 09:05 by `ao_session.py` and shared by every bot,
+* **Everything is on AngelOne.** One SmartAPI session is made at 08:10 by `ao_session.py` and shared by every bot,
   so no bot logs another out. Bots only close the quantity they opened (several bots share one account).
 * **Paper first.** Every bot except the Adaptive Strangle starts in paper mode (real prices, simulated fills,
   same Telegram and sheet rows). Live and lots are switched only with the **Bot settings** workflow and a typed `LIVE`.
@@ -283,6 +283,14 @@ in `Logged at`, and sends one Telegram note listing them. `python3 live_ledger_c
 shows what it would add for older days. Also since 10 Dec a bot that queues a row waits while another bot is sending,
 so a row can no longer be wiped together with the sent ones.
 
+**Slippage log (`fill_log.py` + `fill_report.py`, from 16 Dec 2026):** every bot gets its AngelOne connection from
+`ao_session.connect()`, and that shared wrapper now remembers every price it reads and writes one line per
+`placeOrder` / `modifyOrder` to `state/fills/<date>.jsonl`: time, bot, symbol, side, qty, limit / trigger and the price on
+the screen when the order went out (with its age; read once more if older than 10 s). At 15:52 `fill_report.py` reads
+the order book once, adds each order's average fill and writes the V2 tab `Fills` (slippage ₹/unit, %, ₹ total, and fill
+vs trigger for stop orders; + = it cost you) plus one Telegram line per bot. No bot needed its own change. `FILL_LOG=0`
+in config.env turns it off; `python3 fill_report.py --dry-run` prints today's rows.
+
 ### Retired
 
 The old Dhan copies of Lemonn v3 / v4 (`dhan_improved_with_filters.py`, `lemonn_nifty_sideways_v4_dhan.py`) and their
@@ -323,7 +331,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 
 | Time | Bot | File | Broker | Mode | Log |
 |---|---|---|---|---|---|
-| 09:05 login, 15:45 logout | One AngelOne session shared by every AngelOne bot | `ao_session.py` | AngelOne | n/a | `ao_session.log` |
+| 08:10 login, 16:25 logout | One AngelOne session shared by every AngelOne bot | `ao_session.py` | AngelOne | n/a | `ao_session.log` |
 | 09:08 → exit 15:15 + watchdog every 10 min | NIFTY sideways ATM straddle (Lemonn v4) | `lemonn_nifty_sideways_v4_angelone.py` | AngelOne | Paper unless `AO_V4_PAPER_MODE=0` | `lemonn_ao_v4.log` |
 | 09:12 → afternoon exit 15:10 + watchdog every 10 min | NIFTY + SENSEX dual-session strangle (Lemonn v3) | `lemonn_dual_session_v3_angelone.py` | AngelOne | Paper unless `AO_V3_PAPER_MODE=0` | `lemonn_ao_v3.log` |
 | 09:35 start, 09:45 entry → exit 15:05 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
@@ -335,9 +343,10 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
 | 14:45 (sells 15:00, buys 15:10) + watchdog every 5 min 14:50-15:15 | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
 | 10:15, 11:15 ... 15:15 | Hourly P&L of every option strategy with a trade today, paper and live, in one Telegram message | `hourly_pnl.py` | AngelOne prices | n/a | `hourly_pnl.log` |
-| 10:17, 11:17 ... 15:17 and 15:32 | Hilega-Milega hourly F&O buy scan (1h fresh cross + daily confirm; Telegram + dashboard tab, no orders) | `hilega_milega/hm_hourly.py` | Yahoo prices | Alerts only | `hilega_milega/logs/hourly.log` |
+| 15:40 (back-up 16:10) | Hilega-Milega daily F&O buy scan (fresh daily RSI cross; Telegram top 5 + dashboard tab, no orders; replaced the hourly scan 10 Dec 2026) | `hilega_milega/hm_daily.py` | Yahoo prices | Alerts only | `hilega_milega/logs/daily_scan.log` |
 | 15:48 | Day-end check: every LIVE trade in the bots' own tabs is also in `Live P&L`; lost rows added + one Telegram note | `live_ledger_check.py` | none | n/a | `live_ledger_check.log` |
 | 15:50 | Live and paper P&L of every bot to the V2 tab "P&L by mode" | `pnl_tracker.py` | none | n/a | `pnl_tracker.log` |
+| 15:52 | Slippage: price at order time vs fill for every live order, to the V2 tab "Fills" + one Telegram line per bot | `fill_report.py` | AngelOne order book | n/a | `fill_report.log` |
 | 09:00 | NSE holidays + key event days to the V2 sheet tab "Market Calendar" | `market_calendar_sync.py` | none | n/a | `market_calendar.log` |
 | 15:45 | Daily summary of all bots to Telegram (reads the bots' files only), plus a warning when tomorrow is a holiday or key event day | `daily_summary.py` | none | n/a | `daily_summary.log` |
 | 09:00 daily, logrotate hourly | Disk housekeeping | `cleanup_logs.sh`, `bot_logrotate.conf` | none | n/a | `cleanup.log` |
@@ -374,11 +383,11 @@ for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine 
 The Adaptive Strangle (live), Sunshine & Sunset, MACD HA spread, SAHI BTST, 45-21 strangle, ORB Retest, ETF ki Dukan, Hilega-Milega paper and the two Lemonn AngelOne bots all
 use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` for the Lemonn bots):
 
-* **One session:** `ao_session.py` logs in once at 09:05 and saves the session to `state/ao_session.json` (owner-only,
+* **One session:** `ao_session.py` logs in once at 08:10 and saves the session to `state/ao_session.json` (owner-only,
   git-ignored); every AngelOne bot reuses it and no bot logs out. A bot started before 09:05 waits for it until 09:14;
   after that the first bot logs in and saves it for the rest (file lock: one login). If AngelOne rejects the token
   mid-day, the bot takes the session another bot already renewed or logs in once (at most 4 times a day per bot); an
-  order is re-sent only if the token was really bad. The 15:45 logout waits until no AngelOne bot is still running (at
+  order is re-sent only if the token was really bad. The 16:25 logout waits until no AngelOne bot is still running (at
   most until 15:58). `AO_SHARED_SESSION=0` in config.env = every bot logs in on its own, as before.
 * **Own quantity only:** the Lemonn bots close exactly the quantity they opened, never "the whole symbol". After a restart
   and after each exit they compare AngelOne's net position with their own share, after taking off what the other bots'
@@ -391,6 +400,20 @@ use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` f
   endpoint for the whole account. `ao_session.py` counts every bot's `getMarketData` / `ltpData` call in
   `state/ao_quota.json`; from 80% of a limit, bots other than `AO_QUOTE_PRIORITY` (default: the Adaptive Strangle) wait
   3 s per price call, and a refused call ("exceeding access rate") is logged and rings Telegram with the counts.
+* **Positions you close by hand (`hand_close.py`, from 10 Dec 2026):** every LIVE option bot (Adaptive, Lemonn v3/v4,
+  Sunshine & Sunset, MACD HA, SAHI BTST, 45-21) checks AngelOne's position book about once a minute (every run for the
+  cron bots). A leg whose quantity is gone at AngelOne, after taking off what the other bots hold, is booked as
+  `CLOSED BY HAND at AngelOne` at your fill price from AngelOne's trade book, in the bot's own tab, `Live P&L` and the
+  Live desk (✋ note on the bot's row). The bot cancels its own resting stop for that leg, sells its own hedge if the
+  short is gone (same rule as a stopped short), never re-opens the position you closed (MACD HA: not the same side
+  until the opposite signal; Lemonn v3 and Sunshine & Sunset still run their next session of the day as usual), and
+  keeps managing any leg you left open. It is read only: a failed or empty read, a
+  partial close or a leg opened in the last 3 minutes changes nothing, and a close must show on two reads a minute
+  apart (an intraday leg also needs today's closing trade in the book). A carry-forward leg you closed on an earlier
+  day has no fill in today's trade book: the bot then places no order on it, asks on Telegram, and takes the price you
+  type in the V2 tab `Hand exits` (Date closed, Bot, Symbol, Qty, Exit price, Note), or the last price at 15:00. One
+  cached position book (`state/ao_books.json`, under a minute old) serves all bots and the Live desk, so this adds
+  about 60 `getPosition` calls an hour and no price calls. `HAND_CLOSE=0` in config.env turns it off.
 * **Request limits:** the Lemonn bots poll every 3 s and read the order book at most once a second. A session belongs
   to the app key it was made with, so with the shared session every bot uses `API_KEY` (the optional `LEMONN_AO_API_KEY`
   / `EKD_API_KEY` are used only with `AO_SHARED_SESSION=0`).
@@ -414,7 +437,7 @@ Run locks carry the boot id, so a pid number reused after the reboot is never ta
 | ORB Retest | Back within 5 min from `orb_retest/state`; the range and signal are rebuilt from 1-minute candles. A signal more than 3 minutes old is not traded (the day is missed rather than entered late); an open spread is still stopped or closed at 15:24. |
 | ETF ki Dukan | Watchdog: starts the day if the VM was off at 14:45, or resumes a run that was cut short (at most twice); orders already sent are recovered; a finished day is never run again. |
 | Hilega-Milega, hourly P&L, daily summary | Only the slot inside the outage is missed. |
-| Shared AngelOne login | Booted after 09:05: the first bot logs in and shares it. |
+| Shared AngelOne login | Booted after 08:10: the first bot logs in and shares it. |
 
 ### If the VM is lost: rebuild it
 
@@ -425,7 +448,7 @@ snapshots and, on a bad day, rebuilds the same VM with its disk (or a snapshot) 
 ### GCP instance schedule (VM on/off)
 
 The schedule must keep the VM up from before the first bot to after the 15:45 summary. GCP can run a
-schedule up to 15 minutes late, so use **start 08:15 IST, stop 16:00 IST (or later), Monday to Friday**.
+schedule up to 15 minutes late, so use **start 08:00 IST, stop 16:30 IST, Monday to Friday** (user's schedule from 10 Dec 2026; the shared AngelOne login is 08:10 and the logout 16:25).
 The instance schedule needs the Compute Engine service agent to have permission to start/stop the VM
 (GCP shows a warning on the schedule page if it does not).
 
@@ -458,13 +481,16 @@ requirements.txt            Python packages for the root bots
 cleanup_logs.sh             Daily 09:00: old log folders, run locks, old state files, ETF caches, disk alert
 bot_logrotate.conf          Logrotate, checked hourly (weekly or 5 MB, keep 8 compressed)
 setup_vm_extras.sh          Run on boot by etf_dukan/setup_etf_dukan.sh: cron lines for the AngelOne session, Lemonn, SNS, HM,
-                            hourly P&L, market calendar, 15:45 summary, Live P&L check, P&L by mode; journald cap
-ao_session.py               One AngelOne session for every AngelOne bot (login 09:05, logout 15:45)
+                            hourly P&L, market calendar, 15:45 summary, Live P&L check, P&L by mode, fill report; journald cap
+ao_session.py               One AngelOne session for every AngelOne bot (login 08:10, logout 16:25)
 notify.py                   Shared Telegram sender (silent routine messages, no repeats)
 daily_summary.py            15:45 Telegram summary of every bot (+ tomorrow's holiday / key event warning)
 hourly_pnl.py               10:15-15:15 hourly Telegram: P&L of every option strategy, paper and live
 live_ledger.py              Live trades of every bot to the V2 tab 'Live P&L' (outbox, sent once by ref)
 live_ledger_check.py        15:48 day-end check: live trades missing from 'Live P&L' added from the bots' own tabs
+fill_log.py                 Price at order time for every order of every bot (hooked into ao_session), state/fills/
+fill_report.py              15:52 slippage report: logged price vs order-book fill -> V2 tab 'Fills' + Telegram
+hand_close.py               Positions closed by hand in the AngelOne app: read-only check shared by every live bot
 market_events.txt           Key market event days (RBI, Budget, election results, Fed): option bots skip them
 market_events.py            Reads market_events.txt and etf_dukan/nse_holidays.txt (event_on(day), calendar())
 market_calendar_sync.py     09:00: both lists to the V2 sheet tab "Market Calendar"
@@ -481,7 +507,8 @@ tests/                      Offline tests of the root bots and helpers (run_all_
                             quota retry; test_reliability.py = read-only diagnostics of the Adaptive Strangle on the VM
 
 etf_dukan/                  ETF ki Dukan bot, its own README, setup script and setup check
-dashboard/                  Strategy Desk: password-protected dashboard on port 8080 (see dashboard/README.md)
+dashboard/                  Strategy Desk: password-protected dashboard on port 8080, incl. the RSI shopping list tab
+                            (your sheet + bottom-15 reversal check, news, option ideas, your own trades; see dashboard/README.md)
 hilega_milega/              Hilega-Milega weekly F&O alerts (alerts only, runs on GitHub, not the VM)
 sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle on AngelOne, paper or live (see its README)
 macd_ha/                    MACD Heikin-Ashi 2h monthly NIFTY credit spread, positional, paper or live (see its README)

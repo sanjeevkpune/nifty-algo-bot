@@ -22,8 +22,21 @@ The tables still list every row with its marker.
   **Live bots** (the sum of each live bot's own "today so far", the same numbers as the hourly Telegram P&L).
   Hover for each bot's figure at that minute. A thread inside `server.py` takes one point a minute on market days
   (`live_desk.py`) and keeps the day in `state/dash_pnl_<yyyymmdd>.json`, so a restart keeps the line.
+- **P&L history (10 Dec 2026).** Every saved day, browsable like a trading chart: timeframe **1m / 5m / 15m / 1h /
+  1D**, range **Today / 5D / 1M / 3M / 6M / 1Y / All** or any from-to dates, **Candles or Line**, AngelOne account,
+  Live bots or both (both = account candles + live bots dashed line). Scroll or pinch to zoom, drag to move,
+  double-click or **Fit** for the whole range; nights, weekends and holidays are skipped. A candle = open, high, low,
+  close of the day's running P&L in that bar (bars start 9:15 like NSE; each bar opens at the previous close).
+  1D close = that day's P&L at 3:45 pm, before charges. Above the chart: total, green/red days, best and worst day
+  for the range, and how much the history takes on the VM. Hover shows each bot at the end of that bar.
+  - **Storage.** Nothing new is recorded: the same one-point-a-minute day files. After the day ends the sampler
+    gzips it to `state/dash_pnl_<yyyymmdd>.json.gz` (about 85 KB -> 10-25 KB a day with all 9 bots in each point),
+    so about 250 trading days = **3-6 MB a year** on the VM disk, a few hundred bytes of RAM per cached day.
+    The bars are built on request (`/api/pnl_history?tf=5m&from=2026-12-01&to=2026-12-10`, `live_desk.history`),
+    at most 20,000 bars per request (1m over about 50 days; pick a bigger timeframe for longer ranges).
+    `state/` is not in git; the VM's disk snapshots keep it, a `--from fresh` rebuild (vm_recovery) loses it.
 - **AngelOne load.** About two read-only calls a minute (one `getPosition`, one batched LTP), only through the
-  session the 9:10 `ao_session.py login` saved. The dashboard never logs in or out, so it cannot knock a bot off.
+  session the 8:10 `ao_session.py login` saved. The dashboard never logs in or out, so it cannot knock a bot off.
   No saved session = the account line is blank and the bots' line still draws from their state files.
 - **Bots today.** Every bot with its mode and size today, today's P&L, open legs, live all-time P&L, and what is
   saved for the next start.
@@ -34,7 +47,7 @@ The tables still list every row with its marker.
   Protection (user's choice, 9 Dec 2026): HTTPS, a separate **settings PIN** (5 wrong = locked 30 min + Telegram),
   and typing **LIVE** whenever a bot goes live or a live bot's size goes up. Posts must come from the page itself
   (custom header + same origin), on top of the password and `DASH_ALLOW_IPS`.
-- **Hilega-Milega hourly buys.** Shows `hilega_milega/state/hm_hourly.json` once the hourly scanner writes it.
+- **Hilega-Milega daily buys.** Shows `hilega_milega/state/hm_daily.json` once the daily scanner (15:40) writes it.
 
 ### Turning the switches on (once)
 
@@ -68,6 +81,7 @@ Telegram.
 | Hilega-Milega alerts | V2 sheet: `HM_Trades`, `HM_Signals`, `HM_Weekly` (written by the weekly GitHub workflow; every signal, no cap) |
 | Sunshine & Sunset | V2 sheet: `SnS_Paper_Trades`, `SnS_Paper_Daily` |
 | MACD HA spread | V2 sheet: `MACD_HA_Trades`, `MACD_HA_Daily`, `MACD_HA_Signals` (macd_ha/macd_ha_bot.py), plus its Tradetron backtest (id `macd_v2` in the `Strategy ...` tabs) |
+| RSI shopping list | your MySwingTradingTracker sheet (`SHOP_GSHEET_ID`, read-only): `ShoppingList`, `MasterTracker`; your trades in V2 `Shopping Trades` |
 | Backtests | V2 sheet: `Strategy Rules`, `Strategy Backtests 5L`, `Strategy Monthly 5L` (every option-selling strategy on one basis: 5 lots, ₹12L), then `Tradetron Backtests`, `Tradetron v4 Monthly`, `ETF Backtest` |
 | Backtest comparison | the same `Strategy ...` tabs, side by side: return per year bars, a ranking table (incl. return ÷ drawdown, winning months), every strategy's running total on one chart, P&L by year, and the ETF backtest on its own basis |
 
@@ -91,6 +105,77 @@ no Tradetron login. Ask Claude to refresh them after a new backtest.
 Nothing private is in the repo: sheet ids come from `/etc/trade-config/*.env`, the sheets are read with the
 existing `service_account.json`, and the login lives in `/etc/trade-config/dashboard.env` on the VM.
 
+## RSI shopping list (tab, 10 Dec 2026)
+
+Your own Google Sheet **MySwingTradingTracker**, tab **ShoppingList** (top 15 above the 20 DMA, bottom 15 below it),
+plus the MasterTracker rows behind it, shown read-only and re-read every 2 minutes while the tab is open
+(`dashboard/shopping.py`). Nothing is ever written to that sheet.
+
+**One-time step:** share that sheet with the service account (the `client_email` in `service_account.json`,
+`algo-logger@...iam.gserviceaccount.com`) as **Viewer**. Until then the tab says so (it can also read the sheet if it
+is shared "anyone with the link can view"). Another sheet: `SHOP_GSHEET_ID=<id>` in `dashboard.env`.
+
+For each **bottom 15** stock:
+- **Reversal check, score 0-10** on daily candles from AngelOne's historical API (from the 08:10 shared login; Yahoo
+  as backup; weekly built from them): RSI(14) turning up / hooking up from
+  below 35, bullish RSI divergence, bullish candle (engulfing, morning star, piercing, hammer, harami), buying volume
+  (1.5x the 20-day average on a green day; heavy volume on a red day costs a point), near support (60-day swing low,
+  52-week low, 200 DMA), daily turn (close above yesterday's high / rising 5-day EMA), weekly trend.
+  Plus **open interest** from AngelOne in market hours (2 points, refreshed every 15 min): futures short covering or
+  long build-up (+1; short build-up is a warning, -1), and put writers defending (+1: the strike with the most put OI
+  is within 5% below the price and the option-chain PCR is 0.8 or more). The card also shows the futures OI change,
+  PCR and the put / call OI walls. With OI the score is out of 12 (7+ strong, 4-6 early, 0-3 still falling); before
+  9:15 or with no session it is out of 10 (6+ / 3-5 / 0-2). The put strike also moves down to the biggest put-OI
+  strike when that is within 2 expected moves.
+- **News and why it is falling**: Google News RSS (India, English, last 14 days; Yahoo Finance search as backup), both
+  reachable from the VM with no key. Headlines are tagged (results, regulator / legal, broker downgrade, stake sale,
+  management, sector / macro, positive) and combined with group-wide selling (2+ of the same group in the list), the
+  NIFTY 5-day move and the 50/200 DMA into a "likely reasons" list.
+- **Option-selling idea, F&O stocks only** (AngelOne scrip master: real strikes, lot sizes, monthly expiries; nearest
+  expiry with 12+ days left). Strong signs: sell a put about one expected move below (or at support), with a put
+  credit spread as the safer choice. Early signs: put credit spread. Still falling: wait (a bear call spread above the
+  20 DMA is shown as the alternative). Premium, credit per lot, break-even, max loss and **margin** (AngelOne margin
+  calculator, carry-forward; "estimate" when not read: 20% of contract value naked, spread width for a spread).
+- **Your trades**: "Record a trade" (or the button on an idea) saves your manual trade, one row per leg, to the V2 sheet
+  tab **Shopping Trades** (made on first use); "Close…" records the exit price and charges (blank = estimate) and
+  books the P&L; "Cancel trade" marks a mistaken entry CANCELLED. Same settings PIN and lock-out as the bot switches.
+  Open P&L at AngelOne's last price. These trades are not part of the bots' Live P&L or the header totals.
+
+**Telegram** (user's ask, 10 Dec 2026):
+- 09:00 **morning view**: every bottom-15 stock with its verdict, score and idea, from the charts checked after the
+  08:10 login (yesterday's candle). `SHOP_DIGEST_AT=` (empty) turns it off.
+- **Reversal alert** (rings): when a stock reaches "strong reversal signs" on today's candle, 09:45-15:30, once per
+  stock per day, with the signs, OI, the first likely reason and the idea with credit and margin.
+  `SHOP_ALERT_LEVEL=early` also alerts early signs (and again if it turns strong); `SHOP_ALERTS=0` turns both off.
+  A 🔔 marks the stocks alerted today on the tab.
+
+Limits it respects. From 08:12 to 16:24 on weekdays (while the shared AngelOne session is saved: login 08:10, logout
+16:25, VM on 08:00-16:30) it keeps refreshing whether or not the tab is open, so the page is current when you look
+(`SHOP_MARKET_ALWAYS=0` = only while the tab is open). Otherwise it refreshes only while the tab was opened in the last
+30 minutes.
+- Google Sheets: 2 reads per sync of your sheet (every 2 min, about 60 an hour against the shared account's 3,600);
+  the Shopping Trades tab rides in the dashboard's existing V2 batch read; a record or close is 1-3 writes.
+- AngelOne, market hours only, through the session the 8:10 login saved (it never logs in): one batched LTP call every
+  5 minutes, OI every 15 minutes (futures + about 30 strikes per stock in batches of 50, plus 4 OI build-up calls and
+  1 put-call-ratio call), one margin call per idea per hour. About 100-150 price calls an hour, 2-3% of the account's
+  5,000, all counted in the shared `state/ao_quota.json` meter. If the whole account has already used 85% of its
+  hourly limit (`SHOP_AO_MAX_PCT`), the tab waits and retries a minute later (the bots slow themselves from 80%),
+  showing the last prices with their time meanwhile.
+- Daily candles every 15 min from 08:12 to 16:24 (3 h otherwise): AngelOne historical API, one call per stock 0.4 s
+  apart (its own limit is 3 a second), counted in the meter; Yahoo when there is no session or no answer. If neither
+  answers, each card shows "No chart data" with the reason (AngelOne's and Yahoo's answer) and the tab tries
+  again every 3 minutes in that window. If no shared session is saved by 09:15 (the 08:10 login failed), the chart
+  check logs in once (at most every 10 min, never after 16:24) and saves the session for everyone, the same
+  fallback the bots use after 09:14 (`SHOP_AO_LOGIN=0` turns it off, `SHOP_AO_LOGIN_FROM=09:15`). News every 30 min. The scrip master (40 MB) is fetched
+  once a day in a child process and slimmed to `state/shop_scrip.json` (options, futures, lot sizes). The last
+  results are kept in `state/shop_analysis.json`, so an evening view still shows the day's premiums and OI.
+
+Settings (`dashboard.env`, optional): `SHOP_GSHEET_ID`, `SHOP_SYNC_SECS=120`, `SHOP_PRICE_SECS=300`,
+`SHOP_MARGIN_SECS=3600`, `SHOP_OI_SECS=900`, `SHOP_NEWS_SECS=1800`, `SHOP_IDLE_MINS=30`, `SHOP_MIN_DTE=12`,
+`SHOP_AO_MAX_PCT=85`, `SHOP_MARKET_ALWAYS=1`, `SHOP_ACTIVE_FROM=08:12`, `SHOP_ACTIVE_UNTIL=16:24`, `SHOP_DIGEST_AT=09:00`,
+`SHOP_AO_LOGIN=1`, `SHOP_AO_LOGIN_FROM=09:15`, `SHOP_ALERTS=1`, `SHOP_ALERT_LEVEL=strong`, `SHOP_ALERT_FROM=09:45`, `SHOP_ALERT_UNTIL=15:30`, `SHOP_NEWS=0`.
+Test: `python3 tests/test_dashboard_shopping.py` (offline).
+
 ## How it gets there
 
 * `etf_dukan/setup_etf_dukan.sh` (already run by `startup.sh` on every boot or sync) calls
@@ -100,7 +185,7 @@ existing `service_account.json`, and the login lives in `/etc/trade-config/dashb
   Firewall): `allow-strategy-dashboard-8080`, ingress, allow TCP 8080, target tag `strategy-dashboard`.
   The VM carries the network tag `strategy-dashboard` (VM -> Edit -> Network tags). Set the rule's
   source range to `<your IP>/32` to allow only your own connection.
-* Address: `https://<VM static IP>:8080` (plain `http://` if `DASH_TLS=0`), user `admin`. It is up only while the VM runs (the GCP instance schedule, about 08:15 to 16:00 IST).
+* Address: `https://<VM static IP>:8080` (plain `http://` if `DASH_TLS=0`), user `admin`. It is up only while the VM runs (the GCP instance schedule, 08:00 to 16:30 IST).
 
 The page refreshes every minute (the Live desk every 30 seconds); the server caches sheet reads for 60 seconds.
 

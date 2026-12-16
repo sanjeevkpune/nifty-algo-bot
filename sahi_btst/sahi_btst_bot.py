@@ -15,9 +15,11 @@ backtested on the user's 1-minute options data (2020-2026, 3 indices, 5 lots net
     on its expiry day the next one. BANKNIFTY has only monthly expiries now, so it uses the nearest monthly.
   * Entry: buy when the premium reaches 1.3x its 09:25 price, only between 11:00 and 15:25. Both sides may trigger
     the same day. One entry per side per day, no re-entry. If the premium is already above the trigger at 11:00 the
-    bot buys at the 11:00 price: the backtest does the same (fill = max(trigger, bar open)); the user checked this on
-    8 Dec 2026 and kept it (those trades made Rs 37.5L of the 98.4L; caps / fresh-cross-only rules all earned less).
-  * Stop loss 50% below the buy price, active until the exit (also the next morning; a gap below it sells at
+    bot buys at the 11:00 price (backtest: fill = max(trigger, bar open)), but from 16 Dec 2026 (user) never more
+    than 30% above the trigger (SB_MAX_ABOVE_TRIGGER_PCT): above that it keeps watching and buys only if the price
+    comes back to trigger +30% before 15:25.
+  * Stop loss 50% below the buy price; 35% when the buy was more than 10% above the trigger (SB_GAP_SL_PCT /
+    SB_GAP_SL_FROM_PCT, 16 Dec 2026). Active until the exit (also the next morning; a gap below it sells at
     market at 09:15).
   * Exit on the next trading day: from 09:15 track the option's high; sell when it falls 15% from that high,
     else sell at 10:30.
@@ -100,6 +102,17 @@ TARGET = float(env("SB_TARGET_PREMIUM", "62.5"))            # used only when SB_
 BAND_LO, BAND_HI = float(env("SB_PREMIUM_MIN", "50")), float(env("SB_PREMIUM_MAX", "75"))
 TRIGGER_X = float(env("SB_TRIGGER_X", "1.3"))
 SL_PCT = float(env("SB_SL_PCT", "50"))
+# Guards for buys ABOVE the trigger (16 Dec 2026, user: "whenever the fills were higher than the trigger price the
+# strategy lost heavily"). Minute replay Aug 2023-Oct 2026, 1 lot on each of the 3 indices, net after costs:
+#   no guard Rs 10.46L (DD -0.92L, 2025-26 Rs 5.12L)  ->  both guards Rs 9.96L (DD -1.07L, 2025-26 Rs 5.88L).
+#   Weaker 2024 (1.36L vs 2.50L), stronger 2025-26. Over 2020-26 the late fills were profitable on average.
+#  * SB_MAX_ABOVE_TRIGGER_PCT (30): never pay more than trigger +30%. Above it the bot keeps watching and buys only if
+#    the price comes back to trigger +30% before 15:25 (the order's limit never goes above it either). 0 = off.
+#  * SB_GAP_SL_PCT (35) for buys more than SB_GAP_SL_FROM_PCT (10) above the trigger: SL 35% below the buy price
+#    instead of SB_SL_PCT (50%). 0 = off.
+MAX_ABOVE_TRIGGER_PCT = float(env("SB_MAX_ABOVE_TRIGGER_PCT", "30"))
+GAP_SL_FROM_PCT = float(env("SB_GAP_SL_FROM_PCT", "10"))
+GAP_SL_PCT = float(env("SB_GAP_SL_PCT", "35"))
 TRAIL_PCT = float(env("SB_TRAIL_PCT", "15"))
 PICK_AT = env("SB_PICK_AT", "09:25")
 ENTRY_FROM, ENTRY_UNTIL = env("SB_ENTRY_FROM", "11:00"), env("SB_ENTRY_UNTIL", "15:25")
@@ -333,8 +346,9 @@ def others_cf(today):
             st = json.load(f)
         pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
         if pos:
-            out[str(pos["short"]["token"])] = out.get(str(pos["short"]["token"]), 0) - int(pos["qty"])
-            out[str(pos["hedge"]["token"])] = out.get(str(pos["hedge"]["token"]), 0) + int(pos["qty"])
+            for leg, sign in ((pos["short"], -1), (pos["hedge"], 1)):
+                if leg.get("exit") is None:                  # a leg closed by hand (hand_close.py) is gone
+                    out[str(leg["token"])] = out.get(str(leg["token"]), 0) + sign * int(pos["qty"])
     except Exception:
         pass
     try:   # the 45-21 DTE strangle bot (strangle_45_21/, from 7 Dec 2026): LIVE short CE + PE, NIFTY monthly
@@ -344,7 +358,7 @@ def others_cf(today):
         for n in ("ce", "pe"):
             leg = (pos or {}).get(n) or {}
             q = int(leg.get("qty") or 0) - int(leg.get("qty_closed") or 0)
-            if q and leg.get("token") is not None:
+            if q and leg.get("token") is not None and leg.get("exit") is None:
                 out[str(leg["token"])] = out.get(str(leg["token"]), 0) - q
     except Exception:
         pass
@@ -375,6 +389,20 @@ TRADES_TAB, DAILY_TAB, PICKS_TAB = "SAHI_BTST_Trades", "SAHI_BTST_Daily", "SAHI_
 
 def _clean(vals):
     return ["" if v is None else v for v in vals]
+
+
+def buy_cap(trigger):
+    """Highest price the bot pays: trigger + SB_MAX_ABOVE_TRIGGER_PCT (None = no cap)."""
+    if MAX_ABOVE_TRIGGER_PCT <= 0 or not trigger:
+        return None
+    return tick(trigger * (1 + MAX_ABOVE_TRIGGER_PCT / 100.0))
+
+
+def entry_sl_pct(px, trigger):
+    """SB_GAP_SL_PCT for a buy more than SB_GAP_SL_FROM_PCT above the trigger, else SB_SL_PCT."""
+    if GAP_SL_PCT > 0 and trigger and px > trigger * (1 + GAP_SL_FROM_PCT / 100.0):
+        return GAP_SL_PCT
+    return SL_PCT
 
 
 def trade_row(p):
@@ -493,6 +521,8 @@ class Bot:
         self.last_daily = None
         self.stopping = False
         self._sl_checked = 0.0
+        self._hc_checked = 0.0
+        self._hc_hold = set()
 
     # ---- helpers
     def say(self, text, loud=None):
@@ -631,6 +661,15 @@ class Bot:
         for idx, opt, s in watch:
             ltp = px.get(s["token"])
             if ltp and ltp >= s["trigger"]:
+                cap = buy_cap(s["trigger"])
+                if cap and ltp > cap:
+                    if not s.get("capped"):
+                        s["capped"] = True
+                        s["detail"] = (f"price {ltp:.2f} is {100 * (ltp / s['trigger'] - 1):.0f}% above the trigger; "
+                                       f"buys only at or below {cap:.2f} (+{MAX_ABOVE_TRIGGER_PCT:g}%)")
+                        self.say(f"{TAG}: {s['symbol']} {s['detail']}", loud=False)
+                        self.write(PICKS_TAB, PICK_HEAD, pick_row(today.isoformat(), idx, opt, s, now))
+                    continue
                 self.buy(idx, opt, s, ltp, now)
 
     def buy(self, idx, opt, s, ltp, now):
@@ -648,7 +687,11 @@ class Bot:
                 s.update(status="SKIP", detail=f"funds {funds:,.0f} too low")
                 self.say(f"⚠️ {TAG}: {s['symbol']} NOT bought: funds {inr(funds)} < cost {inr(qty * ltp)}.", loud=True)
                 return
-            px, got, prob = self.broker.trade(s["exch"], s["symbol"], s["token"], "BUY", qty)
+            px, got, prob = self.broker.trade(s["exch"], s["symbol"], s["token"], "BUY", qty,
+                                              max_price=buy_cap(s["trigger"]))
+            if not got and prob.startswith("price above"):
+                log(f"{s['symbol']}: {prob}; still watching")      # moved above the cap: wait, no try counted
+                return
             if got < qty:
                 if got:
                     self.broker.trade(s["exch"], s["symbol"], s["token"], "SELL", got)
@@ -662,11 +705,12 @@ class Bot:
                 return
         if not px:
             return
-        sl = tick(px * (1 - SL_PCT / 100.0))
+        sl_pct = entry_sl_pct(px, s["trigger"])
+        sl = tick(px * (1 - sl_pct / 100.0))
         p = {"id": f"SB-{today:%Y%m%d}-{idx}-{opt}", "mode": MODE, "index": idx, "opt": opt, "symbol": s["symbol"],
              "token": s["token"], "exch": s["exch"], "strike": s["strike"], "expiry": s["expiry"], "lots": LOTS,
              "qty": qty, "pick_date": today.isoformat(), "ref": s["ref"], "trigger": s["trigger"],
-             "entry_time": now.isoformat(timespec="seconds"), "entry": round(px, 2), "sl": sl, "last": round(px, 2),
+             "entry_time": now.isoformat(timespec="seconds"), "entry": round(px, 2), "sl": sl, "sl_pct": sl_pct, "last": round(px, 2),
              "status": "OPEN", "exit_on": next_trading_day(today).isoformat()}
         s.update(status="BOUGHT", detail=f"bought {px:.2f} at {now:%H:%M:%S}")
         self.st["positions"].append(p)
@@ -674,7 +718,8 @@ class Bot:
             self.place_exchange_sl(p)
         self.save(now)
         self.say(f"{TAG}: BOUGHT {p['symbol']} @ {px:.2f} ({LOTS} lot = {qty})\n"
-                 f"9:25 price {s['ref']:.2f} x{TRIGGER_X} = trigger {s['trigger']:.2f} · SL {sl:.2f}\n"
+                 f"9:25 price {s['ref']:.2f} x{TRIGGER_X} = trigger {s['trigger']:.2f} · SL {sl:.2f} ({sl_pct:g}%"
+                 f"{' tighter: bought ' + format(100 * (px / s['trigger'] - 1), '.0f') + '% above the trigger' if sl_pct != SL_PCT else ''})\n"
                  f"Exit {p['exit_on']} from 09:15: 15% off the high, else 10:30", loud=not PAPER)
         self.write(TRADES_TAB, TRADE_HEAD, trade_row(p))
         self.write(PICKS_TAB, PICK_HEAD, pick_row(today.isoformat(), idx, opt, s, now))
@@ -792,9 +837,45 @@ class Bot:
         p["seeded"] = today.isoformat()
         return missed
 
+    def sync_hand_close(self, now):
+        """Live: buys the user sold by hand in the AngelOne app (hand_close.py, 10 Dec 2026) are booked at the user's
+        fill (own resting SL cancelled first) and not bought again (the pick stays BOUGHT). Checked every
+        HC_CHECK_EVERY seconds. Positions whose fill price is not known yet go in self._hc_hold: no order on them."""
+        opn = [p for p in self.st["positions"] if p.get("status") == "OPEN"]
+        if PAPER or not opn or self.broker is None:
+            return
+        try:
+            import hand_close as hc
+        except Exception as e:
+            log(f"hand_close not available: {e}")
+            return
+        if not hc.due(self._hc_checked):
+            return
+        self._hc_checked = time.time()
+        legs = [{"key": p["id"], "token": p["token"], "symbol": p["symbol"], "exch": p["exch"], "side": "BUY",
+                 "qty": int(p["qty"]) - int(p.get("qty_sold") or 0), "product": PRODUCT,
+                 "opened_at": p.get("entry_time"), "own_oids": [p.get("sl_oid")]} for p in opn]
+        found = hc.check("sahi_btst", legs, hc.fetch_from(self.broker), now=now,
+                         say=lambda t: self.say(f"{TAG}: {t}", loud=True))
+        self._hc_hold = {f["key"] for f in found if f["action"] == "hold"}
+        for f in found:
+            if f["action"] != "closed":
+                continue
+            p = next((x for x in opn if x["id"] == f["key"]), None)
+            if not p or not self.cancel_exchange_sl(p):     # SL filled (booked as SL) or could not be cancelled
+                continue
+            px = round(f["px"] or p.get("last") or p["entry"], 2)
+            f["px"] = px
+            p["note"] = "; ".join(x for x in (p.get("note"), f"closed by hand @ {px:.2f} ({f['src']})") if x)
+            p["hand_closed"] = True
+            hc.note_event("sahi_btst", p["symbol"], f["qty"], px, f["src"], now=now)
+            self.say(f"{TAG}: " + hc.text(f), loud=True)
+            self.closed(p, px, hc.REASON, now)
+
     def manage_positions(self, now):
         today = now.date()
-        opn = list(self.st["positions"])
+        self.sync_hand_close(now)
+        opn = [p for p in self.st["positions"] if p["id"] not in self._hc_hold]
         if not opn:
             return
         px = self.ltps([(p["exch"], p["token"]) for p in opn])

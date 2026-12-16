@@ -51,11 +51,13 @@ SUITES = [
     ("Hedges first: Adaptive Strangle + Lemonn v4", "tests/test_hedges.py", 300),
     ("Hedges first: Lemonn v3 dual-session", "tests/test_v3_hedges.py", 300),
     ("Shared AngelOne session", "tests/test_ao_session.py", 300),
+    ("Order-time price log + day-end slippage report", "tests/test_fill_log.py", 120),
     ("Key market event days", "tests/test_market_events.py", 120),
     ("Hourly consolidated P&L", "tests/test_hourly_pnl.py", 120),
     ("Afternoon gate: skip PM straddles when day is green", "tests/test_pm_gate.py", 120),
     ("Dashboard: live and paper P&L kept apart", "tests/test_dashboard_pnl.py", 120),
     ("Dashboard: live desk (P&L line, bot switches)", "tests/test_dashboard_live.py", 120),
+    ("Dashboard: RSI shopping list (check, ideas, trade record)", "tests/test_dashboard_shopping.py", 120),
     ("Live P&L ledger (live trades only)", "tests/test_live_ledger.py", 120),
     ("Live P&L day-end check (lost rows added)", "tests/test_live_ledger_check.py", 120),
     ("Google Sheets quota retry + dashboard reads", "tests/test_gsheet_client.py", 120),
@@ -63,10 +65,11 @@ SUITES = [
     ("Sunshine & Sunset: live order path", "sunshine_sunset/test_sns_live.py", 300),
     ("Hilega-Milega weekly alerts", "hilega_milega/test_hm_alerts.py", 300),
     ("Hilega-Milega paper trading", "hilega_milega/test_hm_paper.py", 300),
-    ("Hilega-Milega hourly scan", "hilega_milega/test_hm_hourly.py", 120),
+    ("Hilega-Milega daily scan", "hilega_milega/test_hm_daily.py", 120),
     ("ETF ki Dukan universe refresh", "etf_dukan/test_universe_refresh.py", 300),
     ("ETF ki Dukan after a VM restart (watchdog, lock)", "etf_dukan/test_restart.py", 120),
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),
+    ("Positions closed by hand at AngelOne (all live bots)", "tests/test_hand_close.py", 120),
     ("SAHI BTST option buying", "sahi_btst/test_sahi_btst.py", 300),
     ("45-21 DTE NIFTY strangle", "strangle_45_21/test_strangle_45_21.py", 300),
     ("ORB Retest credit spread", "orb_retest/test_orb_retest.py", 300),
@@ -75,7 +78,7 @@ SUITES = [
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
 CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
              "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR",
-             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK"]
+             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK", "# FILL-REPORT"]
 RETIRED = ["lemonn_nifty_sideways_v4_dhan.py", "dhan_improved_with_filters.py"]
 
 
@@ -128,6 +131,7 @@ OFFLINE_ENV = {
     "EKD_SERVICE_ACCOUNT_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
     "GCP_SA_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
     "LIVE_LEDGER_OFF": "1", "LIVE_LEDGER_STATE_DIR": os.path.join(SANDBOX_DIR, "live_ledger"),
+    "HAND_CLOSE_STATE_DIR": os.path.join(SANDBOX_DIR, "hand_close"),       # never the bots' shared AngelOne book cache
 }
 
 
