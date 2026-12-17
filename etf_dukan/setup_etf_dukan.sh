@@ -40,7 +40,7 @@ if [ -z "${BOT_SETTINGS}" ]; then
 elif [ -f "${CONF}" ]; then
     for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS SNS_PAPER_MODE SNS_LOTS \
                AO_V3_PAPER_MODE AO_V3_NUM_LOTS AO_V4_PAPER_MODE AO_V4_NUM_LOTS MHA_PAPER_MODE MHA_LOTS \
-               SB_PAPER_MODE SB_LOTS SB_INDEX_SET S45_PAPER_MODE S45_LOTS ORB_PAPER_MODE ORB_LOTS; do
+               SB_PAPER_MODE SB_LOTS SB_INDEX_SET S45_PAPER_MODE S45_LOTS ORB_PAPER_MODE ORB_LOTS ORB_TOL_PCT; do
         VAL=$(setting "${KEY}")
         [ -n "${VAL}" ] || continue
         # Replace the line in place (some bots read config.env themselves and keep the FIRST value).

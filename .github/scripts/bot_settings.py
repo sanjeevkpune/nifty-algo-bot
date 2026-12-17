@@ -8,6 +8,7 @@ put in /etc/trade-config/config.env (option bots) and /etc/trade-config/etf_duka
 Reads (environment):  CURRENT     the current bot-settings text ("" if never set)
                       EKD_META    the ekd-paper-mode metadata value (from the EKD_PAPER_MODE repo variable)
                       STRATEGY, MODE, LOTS, ETF_AMOUNT, SB_INDICES, CONFIRM   the workflow inputs
+                      ORB_TOL     opening-range tolerance in % (whole number 0-25, "" = keep), stored as ORB_TOL_PCT
                       PLAN        "none" or a ₹30L plan preset (plan30l/plan30l.py): every bot set as the plan says
                       PLAN30L_MODE   repo variable: only "live" lets the plan change anything; otherwise ("paper",
                                   the default) the plan is a REPORT: what it would change, nothing saved
@@ -43,12 +44,17 @@ DEFAULTS = {"PAPER_MODE": "0", "NUM_LOTS": "4", "DHAN_PAPER_MODE": "1", "DHAN_NU
             "EKD_BUY_AMOUNT": "40000", "EKD_AVG_AMOUNT": "40000", "SNS_PAPER_MODE": "1", "SNS_LOTS": "5",
             "AO_V3_PAPER_MODE": "1", "AO_V3_NUM_LOTS": "5", "AO_V4_PAPER_MODE": "1", "AO_V4_NUM_LOTS": "5",
             "MHA_PAPER_MODE": "1", "MHA_LOTS": "5", "SB_PAPER_MODE": "1", "SB_LOTS": "1", "SB_INDEX_SET": "7",
-            "S45_PAPER_MODE": "1", "S45_LOTS": "1", "ORB_PAPER_MODE": "1", "ORB_LOTS": "3"}
+            "S45_PAPER_MODE": "1", "S45_LOTS": "1", "ORB_PAPER_MODE": "1", "ORB_LOTS": "3",
+            "ORB_TOL_PCT": "5"}
 OPTION_KEYS = ["PAPER_MODE", "NUM_LOTS", "DHAN_PAPER_MODE", "DHAN_NUM_LOTS", "DHAN_V4_LIVE", "DHAN_V4_NUM_LOTS",
                "SNS_PAPER_MODE", "SNS_LOTS", "AO_V3_PAPER_MODE", "AO_V3_NUM_LOTS", "AO_V4_PAPER_MODE", "AO_V4_NUM_LOTS",
                "MHA_PAPER_MODE", "MHA_LOTS", "SB_PAPER_MODE", "SB_LOTS", "SB_INDEX_SET", "S45_PAPER_MODE", "S45_LOTS",
-               "ORB_PAPER_MODE", "ORB_LOTS"]
+               "ORB_PAPER_MODE", "ORB_LOTS", "ORB_TOL_PCT"]
 ETF_KEYS = ["EKD_PAPER_MODE", "EKD_BUY_AMOUNT", "EKD_AVG_AMOUNT"]
+# Opening-range tolerance (17 Dec 2026, user): Adaptive, Lemonn v3 (morning) and Lemonn v4 still enter when the
+# opening range is up to this many % over their limit (140 pts NIFTY / 450 SENSEX). Whole number, 0 = strict.
+ORB_TOL_MAX = 25
+ORB_BOTS = "Adaptive Strangle, Lemonn v3 (morning), Lemonn v4"
 MAX_LOTS = 20                     # NIFTY freeze limit is 1800 qty (27 lots of 65), SENSEX 1000 (50 lots of 20)
 ETF_MIN, ETF_MAX = 5_000, 200_000
 SAHI = "SAHI BTST option buying (AngelOne)"
@@ -105,6 +111,8 @@ def describe(s):
         if name == SAHI:
             size += f", indices: {sb_names(s['SB_INDEX_SET'])}"
         rows.append(f"{mode}  {label}: {size}")
+    rows.append(f"Opening-range tolerance: +{s['ORB_TOL_PCT']}% ({ORB_BOTS}; NIFTY 140 → "
+                f"{140 * (1 + int(s['ORB_TOL_PCT']) / 100):g} pts)")
     return "\n".join(rows)
 
 
@@ -125,6 +133,7 @@ def main():
     etf_amount = os.environ.get("ETF_AMOUNT", "").strip().replace(",", "")
     confirm = os.environ.get("CONFIRM", "").strip()
     sb_choice = os.environ.get("SB_INDICES", "keep as is").strip() or "keep as is"
+    orb_tol = os.environ.get("ORB_TOL", "").strip().rstrip("%").strip()
 
     stored = parse(os.environ.get("CURRENT", ""))
     old = effective(stored, os.environ.get("EKD_META", ""))
@@ -136,8 +145,8 @@ def main():
     preset = PLAN_CHOICES[plan_choice]
     plan_report = False
     if preset:
-        if mode != "keep as is" or lots or etf_amount or sb_choice != "keep as is":
-            fail("With a plan chosen, leave mode, lots, ETF amount and SAHI indices on keep / empty.")
+        if mode != "keep as is" or lots or etf_amount or sb_choice != "keep as is" or orb_tol:
+            fail("With a plan chosen, leave mode, lots, ETF amount, SAHI indices and ORB tolerance on keep / empty.")
         new = plan_module().target_settings(old, preset)
         plan_report = os.environ.get("PLAN30L_MODE", "").strip().lower() != "live"
         strategy, mode = ALL, "keep as is"
@@ -166,6 +175,11 @@ def main():
         if sb_choice not in SB_CHOICES:
             fail(f"Unknown SAHI BTST index choice '{sb_choice}'.")
         new["SB_INDEX_SET"] = str(SB_CHOICES[sb_choice])
+
+    if orb_tol:
+        if not orb_tol.isdigit() or not 0 <= int(orb_tol) <= ORB_TOL_MAX:
+            fail(f"ORB tolerance must be a whole number of % from 0 to {ORB_TOL_MAX} (got '{orb_tol}').")
+        new["ORB_TOL_PCT"] = str(int(orb_tol))
 
     if etf_amount:
         if ETF not in targets:
@@ -198,6 +212,8 @@ def main():
         if old[size_key] != new[size_key]:
             unit = "₹/buy" if name == ETF else "lots"
             changes.append(f"{label}: {old[size_key]} → {new[size_key]} {unit}")
+    if old["ORB_TOL_PCT"] != new["ORB_TOL_PCT"]:
+        changes.append(f"Opening-range tolerance: +{old['ORB_TOL_PCT']}% → +{new['ORB_TOL_PCT']}% ({ORB_BOTS})")
     if old["SB_INDEX_SET"] != new["SB_INDEX_SET"]:
         changes.append(f"SAHI BTST indices: {sb_names(old['SB_INDEX_SET'])} → {sb_names(new['SB_INDEX_SET'])}")
     if plan_report:            # paper controller: show the difference, save nothing
