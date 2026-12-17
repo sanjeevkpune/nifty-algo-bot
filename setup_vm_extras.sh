@@ -30,6 +30,9 @@
 #   1q. Crontab line: fill_report.py at 15:52 IST Mon-Fri: every live order's price at order time (fill_log.py, logged by
 #       ao_session for all bots) against its fill from the order book -> V2 tab "Fills" + one Telegram line per bot
 #       (tag "# FILL-REPORT")
+#   1r. Crontab lines: ₹30L plan (plan30l/plan30l.py, read-only): 08:30 margin cover check (pledged reserve + cash vs
+#       the live bots' and the plan's option margin, 50% cash rule; Telegram alert when short) and 15:55 account
+#       value record + month-end salary reminder (tag "# PLAN30L")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 #   4. boot_gate.sh put in front of every bot's cron line, then /run/trading-bot-ready written: after a VM restart
@@ -149,6 +152,12 @@ echo "1q. Slippage report: price at order time vs fill for every live order, to 
 FR_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 fill_report.py >> ${TARGET_DIR}/fill_report.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# FILL-REPORT" ; \
   echo "52 15 * * 1-5 ${FR_CMD} # FILL-REPORT" ) | crontab -u "${USER_NAME}" -
+
+echo "1r. ₹30L plan: margin cover check 08:30 + account value / month-end salary reminder 15:55 IST Mon-Fri (tag # PLAN30L)..."
+PL_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/plan30l.lock /usr/bin/timeout 300 /usr/bin/python3 plan30l/plan30l.py"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PLAN30L" ; \
+  echo "30 8 * * 1-5 ${PL_CMD} check >> ${TARGET_DIR}/plan30l.log 2>&1' # PLAN30L" ; \
+  echo "55 15 * * 1-5 ${PL_CMD} snapshot >> ${TARGET_DIR}/plan30l.log 2>&1' # PLAN30L" ) | crontab -u "${USER_NAME}" -
 
 echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) kept out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
 # startup.sh no longer writes their lines and their files were deleted on 8 Dec 2026 (git history has them); this only
