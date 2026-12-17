@@ -1172,6 +1172,53 @@ class Bot:
                 w.writerow(row)
         except Exception as e:
             print(f"Local log write failed: {e}")
+        if not GSHEET_ID_V2:
+            print("Sheet logging off (GSHEET_ID_V2 not set)")
+            return
+        pending = self._sheet_pending()
+        pending.append(list(row))
+        self._send_sheet_rows(pending, headers)
+
+    # Rows Google refused (429 busy, ...) wait in this file and are resent in order from the monitor loop every
+    # minute and after the exit (17 Dec 2026). Before, a refused row was lost ("please log this trade manually").
+    SHEET_PENDING = os.environ.get("ADAPTIVE_SHEET_PENDING", "adaptive_sheet_pending.json")
+    SHEET_HEADERS = ["Date", "Timestamp", "Strategy_Version", "Session_Status", "Nifty_Spot_950", "Gap_Pct",
+                     "ORB_915_950_Pts", "Initial_CE_Symbol", "Initial_PE_Symbol", "Initial_Combined_Premium",
+                     "Final_CE_Symbol", "Final_PE_Symbol", "Active_Qty", "Rolled_Status", "Exit_Reason",
+                     "Gross_PnL", "Charges", "Net_PnL", "Margin_Used",
+                     "Margin_No_Hedge", "Hedge_CE_Symbol", "Hedge_PE_Symbol", "Hedge_Premium"]
+
+    def _sheet_pending(self):
+        try:
+            with open(self.SHEET_PENDING) as f:
+                rows = json.load(f)
+            return rows if isinstance(rows, list) else []
+        except Exception:
+            return []
+
+    def _save_sheet_pending(self, rows):
+        try:
+            if rows:
+                with open(self.SHEET_PENDING + ".tmp", "w") as f:
+                    json.dump(rows, f)
+                os.replace(self.SHEET_PENDING + ".tmp", self.SHEET_PENDING)
+            elif os.path.exists(self.SHEET_PENDING):
+                os.remove(self.SHEET_PENDING)
+        except Exception as e:
+            print(f"Sheet pending rows not saved: {e}")
+
+    def retry_sheet(self, force=False):
+        """Resend rows Google refused earlier (at most once a minute unless force). True when none are left."""
+        if not GSHEET_ID_V2:
+            return True
+        if not force and time.time() < getattr(self, "_sheet_next_try", 0.0):
+            return False
+        pending = self._sheet_pending()
+        if not pending:
+            return True
+        return self._send_sheet_rows(pending, self.SHEET_HEADERS)
+
+    def _send_sheet_rows(self, pending, headers):
         try:
             if not os.path.exists(SERVICE_ACCOUNT_FILE):
                 raise FileNotFoundError(SERVICE_ACCOUNT_FILE)
@@ -1190,10 +1237,22 @@ class Bot:
                     ws.add_cols(len(headers) - ws.col_count)
                 for i in range(len(have), len(headers)):
                     ws.update_cell(1, i + 1, headers[i])
-            ws.append_row(row)
+            while pending:
+                ws.append_row(pending[0])
+                pending.pop(0)
+            self._save_sheet_pending(pending)
+            if getattr(self, "_sheet_warned", False):
+                tg("✅ Sheet rows that had failed are now written.")
+                self._sheet_warned = False
+            return True
         except Exception as e:
-            print(f"Sheet logging failed: {e}")
-            tg(f"⚠️ SHEET LOGGING FAILED ({e}). Please log this trade manually.")
+            self._save_sheet_pending(pending)
+            self._sheet_next_try = time.time() + 60
+            print(f"Sheet logging failed ({len(pending)} row(s) kept, resent every minute): {e}")
+            if not getattr(self, "_sheet_warned", False):
+                self._sheet_warned = True
+                tg(f"⚠️ Sheet busy ({str(e)[:120]}). The row is kept and resent every minute.")
+            return False
 
     def version_tag(self):
         return f"{STRATEGY_VERSION} {'PAPER' if PAPER_MODE else 'LIVE'}"
@@ -1654,6 +1713,7 @@ class Bot:
                 exit_reason, force_market = f"Roll order failed: {e}", True
                 break
 
+            self.retry_sheet()
             time.sleep(POLL_SECS)
 
         self.cancel_pending_orders("at exit time")
@@ -1688,6 +1748,10 @@ class Bot:
                         round(spot, 2), round(gap_pct, 2), round(orb, 2), initial_ce_sym, initial_pe_sym,
                         round(initial_premium, 2), last_sym("SHORT_CE", "N/A"), last_sym("SHORT_PE", "N/A"),
                         self.qty, rolled, exit_reason, round(gross, 2), round(charges, 2), round(net, 2)])
+        for wait in (20, 40):              # positions are closed: a short wait for a busy sheet is harmless now
+            if self.retry_sheet(force=True):
+                break
+            time.sleep(wait)
         if not PAPER_MODE:
             live_ledger.record("Adaptive Strangle", f"NIFTY strangle {initial_ce_sym} / {initial_pe_sym}"
                                + (f" ({rolled})" if rolled != "No" else ""), self.qty, gross, charges, exit_reason,

@@ -54,6 +54,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)                                  # notify.py, ao_session.py, angelone_broker.py
+import sheet_sync  # noqa: E402  (resend queue for sheet rows Google refused)
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
@@ -654,6 +655,8 @@ class Bot:
         self.today = now.date()
         self.broker = broker
         self.sheet = sheet
+        self.sheetq = sheet_sync.SheetQueue(os.path.join(STATE_DIR, "sheet_pending.json"), get=lambda: self.sheet,
+                                            set_sheet=lambda sh: setattr(self, "sheet", sh), log=log)
         self.st = load_state()
         self.master_loader = master_loader
         self.candles_loader = candles_loader or (lambda: load_candles(self.broker, self.today, self.now))
@@ -705,11 +708,13 @@ class Bot:
         tg(text, loud=loud)
 
     def write(self, tab, head, row):
-        if self.sheet:
-            try:
-                self.sheet.upsert(tab, head, row)
-            except Exception as e:
-                log(f"sheet write {tab} failed: {e}")
+        """Upsert one row; a row Google refuses (429 busy, ...) is kept on disk and resent by retry_sheet()
+        (sheet_sync.py, 17 Dec 2026: before, it was dropped until the next write of that row, often at day end)."""
+        if self.sheet or self.sheetq.reopen:
+            self.sheetq.write(tab, head, row)
+
+    def retry_sheet(self):
+        self.sheetq.retry()
 
     def margin_for(self, short, hedge, qty):
         legs = [(FNO, hedge["token"], qty, "BUY"), (FNO, short["token"], qty, "SELL")]
@@ -923,6 +928,57 @@ class Bot:
         self.save()
         return False
 
+    def watch_parked_live(self):
+        """PAPER mode: a LIVE spread left open when the bot was switched to paper (it no longer trades it) is still
+        watched, read-only. Each leg AngelOne shows gone, with a known exit price (trade book, 'Hand exits' tab,
+        position book), is booked; when both are, the spread is CLOSED in MACD_HA_Trades and goes to Live P&L
+        (17 Dec 2026). No order is ever placed for it."""
+        if not PAPER or self.broker is None:
+            return
+        try:
+            import hand_close as hc
+        except Exception:
+            return
+        path = os.path.join(STATE_DIR, "macd_ha_state_live.json")
+        st = _read_json(path)
+        pos = (st or {}).get("position")
+        if not pos or str(st.get("mode", "LIVE")).upper() != "LIVE":
+            return
+        legs = [{"key": n, "token": pos[n]["token"], "symbol": pos[n]["symbol"], "exch": FNO, "side": side,
+                 "qty": pos["qty"], "product": PRODUCT, "opened_at": pos["opened_at"]}
+                for n, side in (("short", "SELL"), ("hedge", "BUY")) if pos[n].get("exit") is None]
+        say = lambda t: self.say(f"{TAG} (LIVE before the switch to paper): {t}", loud=True)
+        found = hc.parked_found("macd_ha", hc.check("macd_ha", legs, hc.fetch_from(self.broker), now=self.now, say=say),
+                                now=self.now, say=say)
+        if not found:
+            return
+        for f in found:
+            leg = pos[f["key"]]
+            px = round(f["px"], 2)
+            leg.update(exit=px, last=px, hand_closed=True, exit_src=f["src"])
+            hc.note_event("macd_ha", leg["symbol"], pos["qty"], px, f["src"], now=self.now)
+            pos["note"] = "; ".join(x for x in (pos.get("note"), f"{leg['symbol']} closed at AngelOne @ {px:.2f} "
+                                                f"({f['src']})") if x)
+            say(hc.text(f))
+        if all(pos[n].get("exit") is not None for n in ("short", "hedge")):
+            pos["closed_at"] = self.now.isoformat(timespec="seconds")
+            pos["reason"] = hc.REASON + " (after the switch to paper)"
+            gross, ch, net = spread_money(pos)
+            d = st.setdefault("days", {}).setdefault(self.today.isoformat(), {"realised": 0.0})
+            d["realised"] = round(float(d.get("realised") or 0) + net, 2)
+            st.setdefault("closed", []).append(pos)
+            st["position"] = None
+            say(f"LIVE {pos['side']} spread booked CLOSED: net {inr(net)} (gross {inr(gross)}, charges {inr(ch)}).")
+            try:
+                import live_ledger
+                live_ledger.record("MACD HA credit spread", f"NIFTY {pos['side']} spread {pos['short']['symbol']} / "
+                                   f"{pos['hedge']['symbol']}", pos["qty"], gross, ch, pos["reason"],
+                                   ref=f"macd_ha-{pos.get('opened_at', '')}-{pos['short']['symbol']}", when=self.now)
+            except Exception as e:
+                log(f"live ledger: {e}")
+        save_json(path, st)
+        self.write(TRADES_TAB, TRADE_HEAD, trade_row(pos))
+
     def mark(self):
         pos = self.st["position"]
         if pos:
@@ -938,6 +994,7 @@ class Bot:
     # ---- one run
     def run(self):
         now, today = self.now, self.today
+        self.retry_sheet()
         try:
             candles = self.candles_loader()
         except RuntimeError as e:      # incomplete candle history: no signal, so no new entry and no reversal
@@ -963,7 +1020,8 @@ class Bot:
         pos = self.st["position"]
         in_window = at(today, ENTRY_FROM) <= now <= at(today, ENTRY_UNTIL)
 
-        # 0. closed by hand in the AngelOne app? (live)
+        # 0. closed by hand in the AngelOne app? (live; in paper: a LIVE spread left from before the switch)
+        self.watch_parked_live()
         hold = self.sync_hand_close()
         if hold:
             log("a leg is gone at AngelOne and its exit price is not known yet: no order this run")
@@ -1076,9 +1134,12 @@ def run(now=None, broker=None, sheet="open"):
     if broker is None:
         broker = make_broker()
         broker.login()
-    if sheet == "open":
+    reopen = sheet == "open"
+    if reopen:
         sheet = open_sheet()
     bot = Bot(now, broker, sheet)
+    if reopen:
+        bot.sheetq.reopen = open_sheet       # the sheet could not be opened at start (Google busy): try again later
     try:
         return bot.run()
     except Exception as e:

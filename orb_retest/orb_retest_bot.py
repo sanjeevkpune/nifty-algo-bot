@@ -58,6 +58,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)                                  # notify.py, ao_session.py, angelone_broker.py
+import sheet_sync  # noqa: E402  (resend queue for sheet rows Google refused)
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
@@ -499,6 +500,8 @@ class Bot:
     def __init__(self, broker, sheet, master_loader=None, events=event_today):
         self.broker = broker
         self.sheet = sheet
+        self.sheetq = sheet_sync.SheetQueue(os.path.join(STATE_DIR, "sheet_pending.json"), get=lambda: self.sheet,
+                                            set_sheet=lambda sh: setattr(self, "sheet", sh), log=log)
         self.st = load_state()
         self.master_loader = master_loader
         self.events = events
@@ -554,11 +557,13 @@ class Bot:
         return True
 
     def write(self, tab, head, row):
-        if self.sheet:
-            try:
-                self.sheet.upsert(tab, head, row)
-            except Exception as e:
-                log(f"sheet write {tab} failed: {e}")
+        """Upsert one row; a row Google refuses (429 busy, ...) is kept on disk and resent by retry_sheet()
+        (sheet_sync.py, 17 Dec 2026: before, it was dropped until the next write of that row, often at day end)."""
+        if self.sheet or self.sheetq.reopen:
+            self.sheetq.write(tab, head, row)
+
+    def retry_sheet(self):
+        self.sheetq.retry()
 
     def day(self, today):
         return self.st["days"].setdefault(today.isoformat(), {"realised": 0.0, "signal": "", "trade": "", "note": ""})
@@ -783,6 +788,49 @@ class Bot:
                 log(f"live ledger: {e}")
         return True
 
+    def sync_hand_close(self, now):
+        """Live: legs the user closed by hand in the AngelOne app (hand_close.py; ORB added 17 Dec 2026). A leg
+        closed by hand is booked at the user's fill and never ordered again. Short gone -> the spread is closed now
+        (the bot sells its own hedge, as at any exit); hedge gone -> booked, the short is kept with its stop.
+        Returns True when the trade changed."""
+        tr = self.st["trade"]
+        if PAPER or not tr or self.broker is None:
+            return False
+        try:
+            import hand_close as hc
+        except Exception as e:
+            log(f"hand_close not available: {e}")
+            return False
+        if not hc.due(getattr(self, "_hc_checked", 0.0)):
+            return False
+        self._hc_checked = time.time()
+        legs = [{"key": n, "token": tr[n]["token"], "symbol": tr[n]["symbol"], "exch": FNO, "side": side,
+                 "qty": int(tr[n].get("qty") or 0) - int(tr[n].get("qty_closed") or 0), "product": PRODUCT,
+                 "opened_at": tr.get("opened_at")}
+                for n, side in (("short", "SELL"), ("hedge", "BUY"))
+                if tr[n].get("entry") is not None and tr[n].get("exit") is None]
+        found = [f for f in hc.check("orb_retest", legs, hc.fetch_from(self.broker), now=now,
+                                     say=lambda t: self.say(f"{TAG}: {t}", loud=True)) if f["action"] == "closed"]
+        if not found:
+            return False
+        for f in found:
+            leg = tr[f["key"]]
+            px = round(f["px"] or leg.get("last") or leg["entry"], 2)
+            f["px"] = px
+            leg.update(exit=px, last=px, qty_closed=int(leg.get("qty") or 0), hand_closed=True, exit_src=f["src"])
+            hc.note_event("orb_retest", leg["symbol"], f["qty"], px, f["src"], now=now)
+            tr["note"] = "; ".join(x for x in (tr.get("note"), f"{leg['symbol']} closed by hand @ {px:.2f} ({f['src']})") if x)
+        self.say(f"{TAG}:\n" + "\n".join(hc.text(f) for f in found), loud=True)
+        if tr["short"].get("exit") is not None:
+            self.close_spread(now, hc.REASON if tr["hedge"].get("exit") is not None
+                              else hc.REASON + " (short); hedge sold by the bot")
+        else:
+            self.say(f"🚨 {TAG}: the hedge {tr['hedge']['symbol']} was closed by hand but the short "
+                     f"{tr['short']['symbol']} is still open (unhedged). The bot keeps its stop and exit time.", loud=True)
+            self.write(TRADES_TAB, TRADE_HEAD, trade_row(tr))
+        self.save(now)
+        return True
+
     def mark(self, now):
         """Last prices of the two legs, once a minute (price calls count in the account-wide quote meter)."""
         tr = self.st["trade"]
@@ -799,6 +847,7 @@ class Bot:
 
     # ---- one step (once per finished minute is enough; cheap otherwise)
     def step(self, now):
+        self.retry_sheet()
         today = now.date()
         if self.today != today:
             self.today, self.closes, self.ltp_minutes = today, {}, set()
@@ -822,6 +871,8 @@ class Bot:
             self.unwind(now, "the bot stopped during the entry")
             tr = None
         # exits
+        if tr and tr.get("status") == "OPEN" and self.sync_hand_close(now):
+            tr = self.st["trade"]
         if tr and tr.get("status") in ("OPEN", "CLOSING"):
             self.mark(now)
             if tr.get("status") == "CLOSING":
@@ -946,9 +997,12 @@ def run(broker=None, sheet="open", clock=now_ist, sleep=time.sleep, master_loade
     if broker is None:
         broker = make_broker()
         broker.login()
-    if sheet == "open":
+    reopen = sheet == "open"
+    if reopen:
         sheet = open_sheet()
     bot = Bot(broker, sheet, master_loader=master_loader, events=events)
+    if reopen:
+        bot.sheetq.reopen = open_sheet       # the sheet could not be opened at start (Google busy): try again later
     try:
         bot.master(today)
     except Exception as e:

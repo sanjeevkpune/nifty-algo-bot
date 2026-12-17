@@ -80,9 +80,9 @@ CF = {"CARRYFORWARD", "NRML"}
 
 BOT_NAMES = {"adaptive": "Adaptive Strangle", "lemonn_ao_v3": "Lemonn v3", "lemonn_ao_v4": "Lemonn v4",
              "sns": "Sunshine & Sunset", "macd_ha": "MACD HA", "sahi_btst": "SAHI BTST",
-             "strangle_45_21": "45-21 DTE strangle"}
+             "strangle_45_21": "45-21 DTE strangle", "orb_retest": "ORB Retest"}
 DASH_ID = {"adaptive": "adaptive", "lemonn_ao_v3": "v3", "lemonn_ao_v4": "v4", "sns": "sns", "macd_ha": "mha",
-           "sahi_btst": "sb", "strangle_45_21": "s45"}
+           "sahi_btst": "sb", "strangle_45_21": "s45", "orb_retest": "orb"}
 REASON = "CLOSED BY HAND at AngelOne"
 
 
@@ -173,6 +173,16 @@ def _add(out, exch, cls, token, side, qty):
     out[k] = out.get(k, 0) + (-int(qty) if str(side).upper() == "SELL" else int(qty))
 
 
+def _live_state(state_dir, stem):
+    """A carry-forward bot's LIVE state: its state file when the bot is LIVE, else the file it parked when it was
+    switched to PAPER (<stem>_live.json): LIVE positions left open at that switch are still held at AngelOne."""
+    st = _read(os.path.join(state_dir, f"{stem}.json")) or {}
+    if str(st.get("mode", "PAPER")).upper() == "LIVE":
+        return st
+    st = _read(os.path.join(state_dir, f"{stem}_live.json")) or {}
+    return st if str(st.get("mode", "LIVE")).upper() == "LIVE" else {}
+
+
 def live_holdings(today, exclude=None, root=None):
     """{(exch, 'I'/'CF', token): signed qty} that each LIVE bot's own state file says it holds now, without the bot
     named `exclude`. Paper bots hold nothing at AngelOne. Unreadable files count as holding nothing."""
@@ -203,25 +213,32 @@ def live_holdings(today, exclude=None, root=None):
                     if d.get("entry") is not None and d.get("exit") is None:
                         _add(out, st.get("exch", "NFO"), "I", d.get("token"), d.get("side"), d.get("qty"))
     if exclude != "macd_ha":
-        st = _read(os.path.join(root, "macd_ha", "state", "macd_ha_state.json")) or {}
-        pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
+        st = _live_state(os.path.join(root, "macd_ha", "state"), "macd_ha_state")
+        pos = st.get("position")
         if pos:
             for leg, side in ((pos.get("short") or {}, "SELL"), (pos.get("hedge") or {}, "BUY")):
                 if leg.get("exit") is None:
                     _add(out, "NFO", "CF", leg.get("token"), side, pos.get("qty"))
     if exclude != "sahi_btst":
-        st = _read(os.path.join(root, "sahi_btst", "state", "sahi_btst_state.json")) or {}
-        if str(st.get("mode", "PAPER")).upper() == "LIVE":
+        st = _live_state(os.path.join(root, "sahi_btst", "state"), "sahi_btst_state")
+        if st:
             for p in st.get("positions") or []:
                 _add(out, p.get("exch", "NFO"), "CF", p.get("token"), "BUY",
                      int(p.get("qty") or 0) - int(p.get("qty_sold") or 0))
     if exclude != "strangle_45_21":
-        st = _read(os.path.join(root, "strangle_45_21", "state", "s45_state.json")) or {}
-        pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
+        st = _live_state(os.path.join(root, "strangle_45_21", "state"), "s45_state")
+        pos = st.get("position")
         for n in ("ce", "pe"):
             leg = (pos or {}).get(n) or {}
             if leg.get("exit") is None:
                 _add(out, "NFO", "CF", leg.get("token"), "SELL", int(leg.get("qty") or 0) - int(leg.get("qty_closed") or 0))
+    if exclude != "orb_retest":
+        st = _read(os.path.join(root, "orb_retest", "state", "orb_state.json")) or {}
+        tr = st.get("trade") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
+        for n, side in (("short", "SELL"), ("hedge", "BUY")):
+            leg = (tr or {}).get(n) or {}
+            if leg.get("entry") is not None and leg.get("exit") is None:
+                _add(out, "NFO", "I", leg.get("token"), side, leg.get("qty") or (tr or {}).get("qty"))
     return {k: v for k, v in out.items() if v}
 
 
@@ -407,6 +424,35 @@ def check(bot, legs, fetch, now=None, say=None, root=None, state_dir=None, sheet
     except Exception:
         pass
     return out
+
+
+def parked_found(bot, found, now=None, say=None, state_dir=None):
+    """For LIVE positions a bot left open when it was switched to PAPER (it no longer trades them, it only watches
+    them, 17 Dec 2026). Of check()'s answer, keep only the legs with a real exit price; a leg whose price is not known
+    (px None after the wait) is never booked at a stale last price: the user is asked once a day to type it in the
+    'Hand exits' tab."""
+    now = now or now_ist()
+    say = say or (lambda t: print(t, flush=True))
+    keep = []
+    for f in found:
+        if f.get("action") != "closed":
+            continue
+        if f.get("px"):
+            keep.append(f)
+            continue
+        path = os.path.join(state_dir or STATE_DIR, f"hand_close_parked_asked_{bot}.json")
+        asked = _read(path, {}) or {}
+        if asked.get(f["symbol"]) != now.date().isoformat():
+            asked[f["symbol"]] = now.date().isoformat()
+            try:
+                _write(path, asked)
+            except Exception:
+                pass
+            say(f"✋ {BOT_NAMES.get(bot, bot)}: the LIVE position {f['symbol']} ({f['qty']}) from before the switch to "
+                f"paper is no longer open at AngelOne, but its exit price is not known. Type it in the '{TAB}' tab "
+                f"of the V2 sheet (columns: {', '.join(TAB_HEAD)}; 0.05 if it expired worthless) and the bot books "
+                "it in the sheet and Live P&L.")
+    return keep
 
 
 def due(last_check, every=None):

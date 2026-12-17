@@ -64,6 +64,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)                                  # notify.py
+import sheet_sync  # noqa: E402  (resend queue for sheet rows Google refused)
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
@@ -758,6 +759,8 @@ class Day:
         self.today = today
         self.broker = broker
         self.sheet = sheet
+        self.sheetq = sheet_sync.SheetQueue(os.path.join(STATE_DIR, "sheet_pending.json"), get=lambda: self.sheet,
+                                            set_sheet=lambda sh: setattr(self, "sheet", sh), log=log)
         self.loader = contracts_loader
         self.path = os.path.join(STATE_DIR, f"sns_{today:%Y%m%d}.json")
         self.st = None
@@ -781,17 +784,19 @@ class Day:
         return None
 
     def write_sheet(self, *session_names):
-        if not self.sheet:
+        """Upsert the sessions' trade rows and the day row. A row Google refuses (429 busy, ...) is kept on disk and
+        resent from the monitor / wait loops every minute (sheet_sync.py, 17 Dec 2026). Before, it waited for the
+        next write, which was often the day-end one: the trade showed in the sheet and on the dashboard only at EOD."""
+        if not self.sheet and not self.sheetq.reopen:
             return
-        try:
-            for n in session_names:
-                self.sheet.upsert(TRADES_TAB, TRADE_HEAD, trade_row(self.st, n, self.st["sessions"][n]))
-            self.sheet.upsert(DAILY_TAB, DAILY_HEAD, daily_row(self.st))
-        except Exception as e:
-            log(f"sheet write failed: {e}")
-            if not self.sheet_warned:
-                self.sheet_warned = True
-                tg(f"⚠️ {TAG}: Google Sheet not updated ({str(e)[:150]}). Trades are still tracked in the bot's state file.")
+        ok = True
+        for n in session_names:
+            ok = self.sheetq.write(TRADES_TAB, TRADE_HEAD, trade_row(self.st, n, self.st["sessions"][n])) and ok
+        ok = self.sheetq.write(DAILY_TAB, DAILY_HEAD, daily_row(self.st)) and ok
+        if not ok and not self.sheet_warned:
+            self.sheet_warned = True
+            tg(f"⚠️ {TAG}: Google Sheet busy, rows not written yet. The bot resends them every minute; trades are "
+               "tracked in its state file meanwhile.")
 
     # ---- prices
     def cfg(self):
@@ -1135,6 +1140,7 @@ class Day:
             if time.time() - last_save > 30:
                 self.save()
                 last_save = time.time()
+            self.sheetq.retry()
             sleep(POLL_SECS)
 
     def sync_hand_close(self, name, s):
@@ -1291,6 +1297,7 @@ class Day:
             left = (t - now_ist()).total_seconds()
             if left <= 0:
                 return
+            self.sheetq.retry()
             sleep(min(left, 30))
 
     # ---- whole day
@@ -1307,11 +1314,8 @@ class Day:
                            "qty": None, "exch": INDICES[idx]["exch"] if idx else None, "sessions": {},
                            "status": "NO TRADE", "note": reason, "done": True, "mode": MODE}
                 self.save()
-                if self.sheet:
-                    try:
-                        self.sheet.upsert(DAILY_TAB, DAILY_HEAD, daily_row(self.st))
-                    except Exception as e:
-                        log(f"sheet write failed: {e}")
+                if self.sheet or self.sheetq.reopen:
+                    self.sheetq.write(DAILY_TAB, DAILY_HEAD, daily_row(self.st))
                 tg(f"{TAG}: no trade today. {reason}.", loud=False)
             log(f"no trade today: {reason}")
             return 0
@@ -1423,9 +1427,12 @@ def run(today=None, broker=None, sheet="open", contracts_loader=load_contracts):
     event = key_event_today(today)
     if event:
         return skip_once(today, f"Key market event: {event}")
-    if sheet == "open":
+    reopen = sheet == "open"
+    if reopen:
         sheet = open_sheet()
     day = Day(today, broker or Broker(), sheet, contracts_loader)
+    if reopen:
+        day.sheetq.reopen = open_sheet       # the sheet could not be opened at start (Google busy): try again later
     return day.start()
 
 
