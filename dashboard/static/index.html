@@ -436,7 +436,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="grid" id="rz-cards"></div>
     <div class="panel"><h3 id="rz-chart-h">Realised P&amp;L</h3><div class="chart" id="rz-chart"></div></div>
     <div class="panel"><h3 id="rz-table-h">By day, newest first</h3><div class="tw"><table id="rz-table"></table></div>
-      <p class="muted">Real money = live bots + your own RSI shopping list option trades. Paper bots are counted apart and never added to real money. Only booked P&amp;L counts: a position still open shows up on the day it is closed. Lemonn v4 and v3 are before charges (their tabs record it that way); every other bot and your own trades are net of charges. From each bot's own sheet tab and the V2 'Shopping Trades' tab (CLOSED rows, by exit date).</p></div>
+      <p class="muted">Every day with a booked trade is listed, paper-only days too, so day, month and year rows add up to the same totals. Real money = live bots + your own RSI shopping list option trades; Running follows the Real money / Paper / All choice. Paper bots are counted apart and never added to real money. Only booked P&amp;L counts: a position still open shows up on the day it is closed. Lemonn v4 and v3 are before charges (their tabs record it that way); every other bot and your own trades are net of charges. From each bot's own sheet tab and the V2 'Shopping Trades' tab (CLOSED rows, by exit date).</p></div>
     <div class="panel"><h3 id="rz-bots-h">By strategy</h3><div class="tw"><table id="rz-bots"></table></div></div>
   </section>
 
@@ -1840,28 +1840,31 @@ function realised(d) {
   const rows = R.rows.filter((r) => r.date >= from && (RZ.bot === 'all' || r.bot === RZ.bot));
   // one line per period: live bots, own trades, real money, paper, all, trades, and what made it
   const per = {};
-  rows.forEach((r) => { const k = rzKey(r.date), p = per[k] || (per[k] = {period: k, live: 0, own: 0, paper: 0, n: 0, days: new Set(), by: {}});
+  rows.forEach((r) => { const k = rzKey(r.date), p = per[k] || (per[k] = {period: k, live: 0, own: 0, paper: 0, n: 0, nv: 0, days: new Set(), by: {}});
     if (r.mode === 'Live') p.live += r.pnl; else if (r.mode === 'Own') p.own += r.pnl; else p.paper += r.pnl;
-    if (rzInView(r.mode)) { p.n += r.n; p.days.add(r.date); const nm = (names[r.bot] || r.bot) + (r.mode === 'Paper' && RZ.which === 'all' ? ' (paper)' : ''); p.by[nm] = (p.by[nm] || 0) + r.pnl; } });
+    // every period with any booked trade is listed (paper-only days too), so the Day, Month and Year tables add up the same
+    p.n += r.n; p.days.add(r.date); if (rzInView(r.mode)) p.nv += r.n;
+    const nm = (names[r.bot] || r.bot) + (r.mode === 'Paper' && RZ.which !== 'paper' ? ' (paper)' : ''); p.by[nm] = (p.by[nm] || 0) + r.pnl; });
   const list = Object.values(per).map((p) => { const real = p.live + p.own, all = real + p.paper;
     const shown = RZ.which === 'paper' ? p.paper : RZ.which === 'all' ? all : real;
     return {period: p.period, label: rzLabel(p.period), live: +p.live.toFixed(2), own: +p.own.toFixed(2), real: +real.toFixed(2), paper: +p.paper.toFixed(2),
-      all: +all.toFixed(2), pnl: +shown.toFixed(2), n: p.n, days: p.days.size,
+      all: +all.toFixed(2), pnl: +shown.toFixed(2), n: p.n, nv: p.nv, days: p.days.size,
       what: Object.entries(p.by).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => k + ' ' + (v < 0 ? '−' : '+') + INR.format(Math.abs(Math.round(v)))).join(' · ')}; })
-    .filter((p) => p.n > 0 || p.pnl !== 0).sort((a, b) => a.period < b.period ? -1 : 1);
+    .sort((a, b) => a.period < b.period ? -1 : 1);
   let cum = 0; list.forEach((p) => { cum += p.pnl; p.cum = +cum.toFixed(2); });
+  const act = list.filter((p) => p.nv > 0);   // periods with a trade of the chosen kind: chart, winning / average / best / worst
   const word = {day: 'day', month: 'month', year: 'year'}[RZ.view], whichTxt = {real: 'real money (live bots + your own trades)', paper: 'paper bots', all: 'real money and paper together'}[RZ.which];
-  const tot = (k) => k === 'pnl' ? list.reduce((a, p) => a + p.pnl, 0)   // cards: every booked row in range, not only the periods shown
+  const tot = (k) => k === 'pnl' ? act.reduce((a, p) => a + p.pnl, 0)   // cards: every booked row in range, not only the periods shown
     : rows.filter((r) => k === 'real' ? r.mode !== 'Paper' : r.mode === {live: 'Live', own: 'Own', paper: 'Paper'}[k]).reduce((a, r) => a + r.pnl, 0);
-  const wins = list.filter((p) => p.pnl > 0).length, best = list.reduce((b, p) => !b || p.pnl > b.pnl ? p : b, null), worst = list.reduce((b, p) => !b || p.pnl < b.pnl ? p : b, null);
+  const wins = act.filter((p) => p.pnl > 0).length, best = act.reduce((b, p) => !b || p.pnl > b.pnl ? p : b, null), worst = act.reduce((b, p) => !b || p.pnl < b.pnl ? p : b, null);
   cards('rz-cards', [['Real money booked', tot('real'), 'rs', 1], ['Live bots', tot('live'), 'rs', 1], ['Your own trades (RSI list)', tot('own'), 'rs', 1],
-    ['Paper bots (kept apart)', tot('paper'), 'rs', 1], ['Winning ' + word + 's' + (list.length ? ' (' + Math.round(wins / list.length * 100) + '%)' : ''), list.length ? wins + ' / ' + list.length : null],
-    ['Average ' + word, list.length ? +(tot('pnl') / list.length).toFixed(0) : null, 'rs', 1],
+    ['Paper bots (kept apart)', tot('paper'), 'rs', 1], ['Winning ' + word + 's' + (act.length ? ' (' + Math.round(wins / act.length * 100) + '%)' : ''), act.length ? wins + ' / ' + act.length : null],
+    ['Average ' + word, act.length ? +(tot('pnl') / act.length).toFixed(0) : null, 'rs', 1],
     ['Best ' + word + (best ? ' · ' + best.label : ''), best ? best.pnl : null, 'rs', 1], ['Worst ' + word + (worst ? ' · ' + worst.label : ''), worst ? worst.pnl : null, 'rs', 1]]);
   $('rz-note').textContent = 'Showing ' + whichTxt + (RZ.bot === 'all' ? ', every strategy' : ', ' + (names[RZ.bot] || RZ.bot)) + (from ? ', from ' + from : ', all dates')
     + '. The cards always show real money and paper apart; the chart, the running total and the winning / best / worst figures follow the Real money / Paper / All choice.';
   $('rz-chart-h').textContent = 'Realised P&L by ' + word + ' (bars) and running total (line) · ' + whichTxt;
-  chart('rz-chart', list, {x: 'label', y: 'pnl', line: 'cum', label: 'Realised P&L by ' + word,
+  chart('rz-chart', act, {x: 'label', y: 'pnl', line: 'cum', label: 'Realised P&L by ' + word,
     tip: (r) => r.label + ' · ' + fmt(r.pnl, 'rs') + ' · running ' + fmt(r.cum, 'rs') + (r.what ? ' · ' + r.what : ''), empty: 'Nothing booked in this range yet.'});
   $('rz-table-h').textContent = 'By ' + word + ', newest first';
   const tcols = [['label', RZ.view === 'day' ? 'Date' : RZ.view === 'month' ? 'Month' : 'Year'], ['live', 'Live bots ₹', 'r'], ['own', 'Own trades ₹', 'r'],
