@@ -51,6 +51,7 @@ SUITES = [
     ("Hedges first: Adaptive Strangle + Lemonn v4", "tests/test_hedges.py", 300),
     ("Hedges first: Lemonn v3 dual-session", "tests/test_v3_hedges.py", 300),
     ("Shared AngelOne session", "tests/test_ao_session.py", 300),
+    ("Telegram message layout (no real sends)", "tests/test_notify.py", 60),
     ("Order-time price log + day-end slippage report", "tests/test_fill_log.py", 120),
     ("Key market event days", "tests/test_market_events.py", 120),
     ("Hourly consolidated P&L", "tests/test_hourly_pnl.py", 120),
