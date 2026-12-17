@@ -11,7 +11,13 @@ this job reads the AngelOne account once after the close and fills in the V2 she
   * bought and sold the same day -> one CLOSED row;
   * expiry day  -> an option still open on its expiry day is closed at its value at the stock's closing price
                    (0 if out of the money; in the money stock options settle by delivery, the note says so);
-  * a position AngelOne shows open in a shopping-list stock with no row at all -> an OPEN row at AngelOne's average.
+  * a position AngelOne shows open in a shopping-list stock with no row at all -> a Telegram ask, no row: the real
+    entry price is not in today's books (AngelOne's carry-forward price is the previous day's close).
+
+Exits of trades made on earlier days always close the existing row at ITS entry price, also when that row was recorded
+with the button today (the position book's carry-forward quantity says the position is older than today). Contracts
+are matched by exchange + token (NSE and NFO token numbers overlap). For each contract, today's bought and sold
+quantities in the trade book must equal the position book's; otherwise nothing is booked and Telegram asks.
 
 Which trades: today's AngelOne trade book (and the position book), only
   * stock options (NFO OPTSTK; shares too with SHOP_REC_EQ=1), never index options;
@@ -124,9 +130,9 @@ def _scrip_tokens(scrip):
     out = {}
     for stock, rows in ((scrip or {}).get("opt") or {}).items():
         for r in rows:   # [expiry, strike, CE/PE, symbol, token, lot]
-            out[str(r[4])] = {"stock": stock, "expiry": r[0], "strike": r[1], "instrument": r[2], "symbol": r[3], "lot": r[5]}
+            out[("NFO", str(r[4]))] = {"stock": stock, "expiry": r[0], "strike": r[1], "instrument": r[2], "symbol": r[3], "lot": r[5]}
     for stock, tok in ((scrip or {}).get("eq") or {}).items():
-        out.setdefault(str(tok), {"stock": stock, "instrument": "EQ", "symbol": stock + "-EQ", "lot": 1, "expiry": "", "strike": ""})
+        out.setdefault(("NSE", str(tok)), {"stock": stock, "instrument": "EQ", "symbol": stock + "-EQ", "lot": 1, "expiry": "", "strike": ""})
     return out
 
 
@@ -136,9 +142,9 @@ def contract(row, tokmap):
     tok = str(row.get("symboltoken") or "")
     exch = str(row.get("exchange") or "").upper()
     sym = str(row.get("tradingsymbol") or "").upper()
-    hit = tokmap.get(tok)
-    if hit and (hit["instrument"] != "EQ" or exch in ("NSE", "BSE")):
-        return dict(hit, token=tok, exch=exch or ("NSE" if hit["instrument"] == "EQ" else "NFO"))
+    hit = tokmap.get((exch, tok))     # token numbers repeat across exchanges: always with the exchange
+    if hit:
+        return dict(hit, token=tok, exch=exch)
     if exch == "NFO":
         m = OPT_RE.match(sym)
         if not m:
@@ -286,17 +292,42 @@ def build(fills, sheet_values, today, now=None, positions=None, tokmap=None, sto
         plan.ids.add(r["id"])
         r["entered_day"] = _date(r["entered"])
     tday = today.isoformat()
-    stamp = now.strftime("%H:%M")
     by_tok = {}
     for fl in fills:
-        by_tok.setdefault(fl["token"], []).append(fl)
+        by_tok.setdefault((fl["exch"], str(fl["token"])), []).append(fl)
 
-    for tok, fl in by_tok.items():
+    for (exch, tok), fl in by_tok.items():
         c = fl[0]
-        mine = [r for r in rows if str(r["token"]) == str(tok) and r["status"] in ("OPEN", "CLOSED")]
-        carried_closed = [r for r in mine if r["entered_day"] < tday and r["status"] == "CLOSED" and _date(r["exit_date"]) == tday]
-        carried_open = sorted([r for r in mine if r["entered_day"] < tday and r["status"] == "OPEN"], key=lambda r: r["entered"])
-        today_rows = [r for r in mine if r["entered_day"] == tday]
+        prow = [p for p in positions or [] if str(p.get("symboltoken")) == tok and str(p.get("exchange") or "").upper() == exch]
+        # AngelOne's position book is the check: today's bought / sold quantity must be what the fills add up to
+        if prow:
+            bq = sum(int(_f(p.get("buyqty")) or 0) for p in prow)
+            sq = sum(int(_f(p.get("sellqty")) or 0) for p in prow)
+            fb = sum(f["qty"] for f in fl if f["side"] == "BUY")
+            fs = sum(f["qty"] for f in fl if f["side"] == "SELL")
+            if (bq, sq) != (fb, fs) and (bq or sq):
+                plan.log.append(("warn", f"{_label(c)}: the trade book ({fb} bought, {fs} sold) does not match the position "
+                                         f"book ({bq} bought, {sq} sold) today; nothing booked, record it with the button"))
+                continue
+        mine = [r for r in rows if str(r["token"]) == tok and str(r["exchange"] or "NFO").upper() == exch
+                and r["status"] in ("OPEN", "CLOSED")]
+        # Positions carried in from earlier days (position book cfbuyqty / cfsellqty). A row the user recorded with the
+        # button TODAY for a trade made days ago (17 Dec 2026: CGPOWER sold at 8.16 days back, recorded today, bought
+        # back today at 5) is part of that carried position, not a new trade of today: its entry stays the row's own.
+        cf = {"BUY": sum(int(_f(p.get("cfbuyqty")) or 0) for p in prow),
+              "SELL": sum(int(_f(p.get("cfsellqty")) or 0) for p in prow)}
+        for side in ("BUY", "SELL"):
+            cf[side] -= sum(int(r["qty"] or 0) for r in mine if r["side"] == side and r["entered_day"] < tday
+                            and (r["status"] == "OPEN" or _date(r["exit_date"]) == tday))
+        early = set()
+        for r in sorted([r for r in mine if r["entered_day"] == tday], key=lambda r: r["entered"]):
+            if cf[r["side"]] > 0 and (r["status"] == "OPEN" or _date(r["exit_date"]) == tday):
+                early.add(r["id"])
+                cf[r["side"]] -= int(r["qty"] or 0)
+        old = [r for r in mine if r["entered_day"] < tday or r["id"] in early]
+        carried_closed = [r for r in old if r["status"] == "CLOSED" and _date(r["exit_date"]) == tday]
+        carried_open = sorted([r for r in old if r["status"] == "OPEN"], key=lambda r: r["entered"])
+        today_rows = [r for r in mine if r["entered_day"] == tday and r["id"] not in early]
         # FIFO over the day: what was open this morning first (rows already closed today by the button come first:
         # their exits are recorded), then today's own opening fills.
         lots = [{"kind": "done", "side": r["side"], "qty": int(r["qty"] or 0)} for r in carried_closed] + \
@@ -332,10 +363,7 @@ def build(fills, sheet_values, today, now=None, positions=None, tokmap=None, sto
                 plan.log.append(("closed", f"{_label(c)} {lot['row']['side']} {lot['cq']} closed @ {px:.2f}: P&L ₹{pnl:+,.0f}"))
         # A closing trade of a position that has no row (opened before auto-record): AngelOne shows the contract flat
         # today, yet the trades would leave an open leg here. Never book that as a new position: ask instead.
-        book_net = None
-        for p in positions or []:
-            if str(p.get("symboltoken")) == str(tok):
-                book_net = (book_net or 0) + int(_f(p.get("netqty")) or 0)
+        book_net = sum(int(_f(p.get("netqty")) or 0) for p in prow) if prow else None
         open_here = sum((a["q"] - a["cq"]) * (1 if sd == "BUY" else -1) for sd, a in new.items())
         if book_net == 0 and open_here and not carried_open and not [r for r in today_rows if r["status"] == "OPEN"]:
             plan.log.append(("warn", f"{_label(c)}: today's trades close a position that has no row in the tab "
@@ -384,29 +412,24 @@ def build(fills, sheet_values, today, now=None, positions=None, tokmap=None, sto
         open_net = {}
         for r in rows:
             if r["status"] == "OPEN" and r.get("qty"):
-                open_net[str(r["token"])] = open_net.get(str(r["token"]), 0) + int(r["qty"]) * (1 if r["side"] == "BUY" else -1)
+                k = (str(r["exchange"] or "NFO").upper(), str(r["token"]))
+                open_net[k] = open_net.get(k, 0) + int(r["qty"]) * (1 if r["side"] == "BUY" else -1)
         for a in plan.appends:
             if a[15] == "OPEN":
-                open_net[str(a[7])] = open_net.get(str(a[7]), 0) + int(a[13]) * (1 if a[5] == "BUY" else -1)
+                k = (str(a[8]).upper(), str(a[7]))
+                open_net[k] = open_net.get(k, 0) + int(a[13]) * (1 if a[5] == "BUY" else -1)
         for p in positions:
             c = contract(p, tokmap)
             if not in_scope(c, stocks or set(), any_stock, eq) or c["instrument"] == "EQ":
                 continue
             net = int(_f(p.get("netqty")) or 0)
-            have = open_net.get(str(c["token"]), 0)
+            have = open_net.get((c["exch"], str(c["token"])), 0)
             if net == 0 or net == have:
                 continue
-            if have == 0 and str(c["token"]) not in by_tok:
-                side = "BUY" if net > 0 else "SELL"
-                px = _f(p.get("netprice")) or _f(p.get("avgnetprice")) or \
-                    _f(p.get("cfbuyavgprice" if side == "BUY" else "cfsellavgprice")) or \
-                    _f(p.get("buyavgprice" if side == "BUY" else "sellavgprice"))
-                if px:
-                    plan.appends.append(_row(plan, c, side, abs(net), px, f"{tday} {stamp}",
-                                             f"{TAG} position book: open before auto-record, entry = AngelOne average"))
-                    plan.log.append(("new", f"{_label(c)} {side} {_lots_txt(c, abs(net))} @ {px:.2f} (open at AngelOne, no row before)"))
-                    open_net[str(c["token"])] = net
-                    continue
+            if have == 0:
+                plan.log.append(("warn", f"{_label(c)}: AngelOne shows {net:+d} open and the tab has no row; record it "
+                                         "with the button (your entry price is not in today's AngelOne books)"))
+                continue
             plan.log.append(("warn", f"{_label(c)}: AngelOne shows {net:+d} open, the tab {have:+d}; check the rows"))
 
     # options open on (or past) their expiry day
