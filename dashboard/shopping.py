@@ -19,7 +19,8 @@ What it does
      once per stock per day (SHOP_ALERT_LEVEL=early also alerts early signs, and again if it moves up to strong).
      With the score, the signs, OI, the first likely reason and the option idea with its credit and margin.
   6. Records the user's own manual trades on these stocks in the V2 sheet tab "Shopping Trades" (PIN-protected,
-     like the bot switches) and shows open P&L at the last price and booked P&L.
+     like the bot switches) and shows open P&L at the last price and booked P&L. From 17 Dec 2026 the day-end job
+     shop_autorecord.py (15:54) also reads the AngelOne trade book and writes the trades the user did not record.
 
 Load it puts on shared limits. From 08:12 to 16:24 on weekdays (while the shared AngelOne session is saved; VM on
 08:00-16:30) it keeps refreshing whether or not the tab is open (SHOP_MARKET_ALWAYS=1); otherwise only while the tab
