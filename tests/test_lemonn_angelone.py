@@ -20,6 +20,7 @@ Scenarios:
   6. Adaptive Strangle clash: live entry refused if the Adaptive Strangle holds the same strike.
   7. Restart: a live v4 restart reconciles with AngelOne net minus the other bot's share.
   8. Session ended by another bot (logout / expiry): data and order calls log in again and carry on.
+  12. Opening-range tolerance (17 Dec 2026): v4 and v3 still enter at 145 pts (limit 140 +5% = 147), skip at 150.
 """
 # Moved to tests/ on 8 Dec 2026: the repo root (bots, helpers, dashboard/) goes on the path and is the working
 # folder, exactly as when this file sat in the root. run_all_tests.py runs it from there too.
@@ -492,6 +493,44 @@ def t10_event_day_skip():
               and st["info"].get("decision", "").startswith("SKIP: event day"), (sent, st["info"]))
 
 
+
+def t12_orb_tolerance():
+    """17 Dec 2026 (user): a 09:15 range up to ORB_TOL_PCT (5%) over the limit still enters; above it skips."""
+    check("ORB tolerance: limits are 140 / 147 pts (NIFTY)",
+          v4.MAX_ORB_PTS == 140 and v4.MAX_ORB_ALLOWED == 147 and v3.MAX_ORB_ALLOWED == 147,
+          (v4.MAX_ORB_ALLOWED, v3.MAX_ORB_ALLOWED))
+    for width, want in ((145, "TRADE"), (150, "SKIP: orb")):
+        clock = Clock(at(9, 8))
+        spot = lambda t: 24000
+        fake = FakeSmart(clock, make_prices(spot))
+        candles = fake.getCandleData
+
+        def wide_candles(p, w=width, candles=candles):     # one 09:30 bar reaches w points above the others' low
+            out = candles(p)
+            low = min((row[3] for row in out["data"]), default=0)
+            for row in out["data"]:
+                if p["interval"] == "ONE_MINUTE" and row[0][11:16] == "09:30":
+                    row[2] = low + w
+            return out
+        fake.getCandleData = wide_candles
+        bot = v4.LemonnV4AngelBot(broker=setup(v4, clock, fake, paper=True))
+        bot.run()
+        st = json.load(open(bot.state_path))
+        check(f"v4: range {width} pts -> {want}", str(st["info"].get("decision", "")).startswith(want),
+              (st["info"].get("orb_pts"), st["info"].get("decision")))
+    for width, wide in ((145, False), (150, True)):
+        clock = Clock(at(9, 15))
+        # the fake quote's day high/low is spot +-20, so a spike of width-20 makes a range of exactly `width`
+        spot = lambda t, w=width: 24000 + (w - 20 if at(9, 30) <= t < at(9, 31) else 0)
+        fake = FakeSmart(clock, make_prices(spot))
+        br = setup(v3, clock, fake, paper=True)
+        v3.tg = lambda m: None
+        bot = v3.LemonnDualAngelBot(broker=br)
+        bot.today = DAY
+        got = bot.orb_too_wide()
+        check(f"v3: morning range {width} pts -> {'skip' if wide else 'trade'}", got == wide, bot.info.get("orb_pts"))
+        v3.tg = TG3
+
 def t11_sheet_header_grows_grid():
     """7 Dec 2026: AO_v4_Daily was 24 columns wide, the bot's header had grown to 27 names, writing the new header
     cells failed with 'exceeds grid limits' and the day row (the one the dashboard reads) was never written."""
@@ -530,7 +569,7 @@ def t11_sheet_header_grows_grid():
 if __name__ == "__main__":
     for t in (t1_v4_paper_combined_stop, t2_v4_live_time_exit_with_other_bot, t3_v3_live_stop_and_survivor,
               t4_trade_partial, t5_margin_skip, t6_adaptive_clash, t7_restart_reconcile, t8_relogin, t9_squared_off_by_angelone,
-              t10_event_day_skip, t11_sheet_header_grows_grid):
+              t10_event_day_skip, t11_sheet_header_grows_grid, t12_orb_tolerance):
         try:
             t()
         except Exception as e:

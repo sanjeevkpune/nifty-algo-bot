@@ -9,7 +9,7 @@ The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (deleted 8 Dec 2026; git h
   * NIFTY weekly options (nearest expiry), AO_V4_NUM_LOTS lots (default 5), intraday, one trade a day.
   * Entry 10:20-10:25 (moved from 10:00 on 8 Dec 2026, user), only if ALL of these hold:
       - opening gap vs previous close <= 0.5%
-      - 09:15-09:59 NIFTY range <= 140 points (kept at 09:59 when the entry moved to 10:20; backtest 8 Dec 2026)
+      - 09:15-09:59 NIFTY range <= 140 points +ORB_TOL_PCT % (default 5% = 147, 17 Dec 2026; range kept at 09:59 when the entry moved to 10:20)
       - 0 to 3 NSE trading days to the weekly expiry
       - at least 2 of these 4 "sideways" signs:
           1. India VIX <= previous close + 3%
@@ -101,6 +101,9 @@ SPOT_EXCH, SPOT_TOKEN = ab.SPOT[INDEX]
 STRIKE_STEP = 50
 MAX_GAP_PCT = 0.50
 MAX_ORB_PTS = 140.0
+# 17 Dec 2026 (user): a range up to ORB_TOL_PCT % over the limit still enters (Bot settings workflow, default 5).
+ORB_TOL_PCT = float(os.environ.get("ORB_TOL_PCT", "5") or 5)
+MAX_ORB_ALLOWED = round(MAX_ORB_PTS * (1 + ORB_TOL_PCT / 100.0), 2)
 MAX_DTE = 3
 MIN_SCORE = 2
 VIX_MAX_RISE = 1.03
@@ -444,12 +447,12 @@ class LemonnV4AngelBot:
 
         I["score"] = int(s1) + int(s2) + int(s3) + int(s4)
         checks = {"gap": I.get("gap_pct") is None or I["gap_pct"] <= MAX_GAP_PCT,
-                  "orb": I["orb_pts"] <= MAX_ORB_PTS, "dte": I["dte"] <= MAX_DTE, "score": I["score"] >= MIN_SCORE}
+                  "orb": I["orb_pts"] <= MAX_ORB_ALLOWED, "dte": I["dte"] <= MAX_DTE, "score": I["score"] >= MIN_SCORE}
         ok = all(checks.values())
         mk = lambda b: "✅" if b else "❌"
         tg(f"🧭 NIFTY v4 {ENTRY_HHMM} check\n"
            f"{mk(checks['gap'])} Gap {I.get('gap_pct')}% (max {MAX_GAP_PCT}%)\n"
-           f"{mk(checks['orb'])} 09:15-{ORB_LAST_HHMM} range {I['orb_pts']} pts (max {MAX_ORB_PTS:.0f})\n"
+           f"{mk(checks['orb'])} 09:15-{ORB_LAST_HHMM} range {I['orb_pts']} pts (max {MAX_ORB_PTS:.0f} +{ORB_TOL_PCT:g}% = {MAX_ORB_ALLOWED:g})\n"
            f"{mk(checks['dte'])} {I['dte']} trading day(s) to expiry {self.expiry} (max {MAX_DTE})\n"
            f"{mk(checks['score'])} Sideways score {I['score']}/4 (need {MIN_SCORE}):\n"
            f"   {mk(s1)} VIX {I.get('vix')} vs prev {I.get('vix_prev')}\n"

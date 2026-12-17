@@ -146,6 +146,9 @@ EXIT_HOUR, EXIT_MIN = 15, 5      # 7 Dec 2026 (user): option bots exit Adaptive 
 
 DELTA_WIDTH_MULTIPLIER = env_float("DELTA_WIDTH_MULTIPLIER", 1.25)
 MAX_OPENING_RANGE_PTS = env_float("MAX_OPENING_RANGE_PTS", 140.0)
+# 17 Dec 2026 (user): a range up to ORB_TOL_PCT % over the limit still enters (Bot settings workflow, default 5).
+ORB_TOL_PCT = env_float("ORB_TOL_PCT", 5.0)
+MAX_OPENING_RANGE_ALLOWED = round(MAX_OPENING_RANGE_PTS * (1 + ORB_TOL_PCT / 100.0), 2)
 MAX_GAP_PERCENT = env_float("MAX_GAP_PERCENT", 0.60)
 MAX_PREMIUM_LOSS_PCT = env_float("MAX_PREMIUM_LOSS_PCT", 0.40)
 SPOT_ROLL_BUFFER = env_float("SPOT_ROLL_BUFFER", 40.0)
@@ -560,8 +563,12 @@ class Bot:
         
         if abs(gap_pct) > MAX_GAP_PERCENT:
             return False, o["ltp"], gap_pct, orb, f"Opening gap {gap_pct:+.2f}% exceeds {MAX_GAP_PERCENT}%."
+        if orb > MAX_OPENING_RANGE_ALLOWED:
+            return False, o["ltp"], gap_pct, orb, (f"9:15-{ENTRY_HOUR}:{ENTRY_MIN:02d} range {orb:.1f} pts exceeds "
+                                                   f"{MAX_OPENING_RANGE_PTS} pts +{ORB_TOL_PCT:g}% = {MAX_OPENING_RANGE_ALLOWED} pts.")
         if orb > MAX_OPENING_RANGE_PTS:
-            return False, o["ltp"], gap_pct, orb, f"9:15-{ENTRY_HOUR}:{ENTRY_MIN:02d} range {orb:.1f} pts exceeds {MAX_OPENING_RANGE_PTS} pts."
+            tg(f"ℹ️ 9:15-{ENTRY_HOUR}:{ENTRY_MIN:02d} range {orb:.1f} pts is over {MAX_OPENING_RANGE_PTS:g} but within "
+               f"+{ORB_TOL_PCT:g}% ({MAX_OPENING_RANGE_ALLOWED} pts): entering.")
         return True, o["ltp"], gap_pct, orb, "PASSED"
 
     def check_margin(self):
