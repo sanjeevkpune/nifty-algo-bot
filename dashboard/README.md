@@ -183,6 +183,29 @@ Settings (`dashboard.env`, optional): `SHOP_GSHEET_ID`, `SHOP_SYNC_SECS=120`, `S
 `SHOP_AO_LOGIN=1`, `SHOP_AO_LOGIN_FROM=09:15`, `SHOP_ALERTS=1`, `SHOP_ALERT_LEVEL=strong`, `SHOP_ALERT_FROM=09:45`, `SHOP_ALERT_UNTIL=15:30`, `SHOP_NEWS=0`.
 Test: `python3 tests/test_dashboard_shopping.py` (offline).
 
+## Realised P&L (tab, 17 Dec 2026)
+
+Every booked trade, day by day: all bots (live and paper, each row by its own marker) plus your own RSI shopping
+list option trades (V2 'Shopping Trades', CLOSED rows, by exit date). Buttons group it by **Day / Month / Year**,
+pick **Real money** (live bots + your own trades), **Paper** or **All**, a date range (1M / 3M / 1Y / All) and one
+strategy or all of them. Paper is never added to real money; the cards always show live bots, own trades, real
+money and paper apart. Open positions are not counted until they are closed.
+
+Where each number comes from (no new sheet tab, nothing written; `server.realised_book()`):
+
+| Strategy | Source | Basis |
+|---|---|---|
+| ETF ki Dukan | Bot Log SELL / CORE_SELL rows, Net P&L | net |
+| Lemonn v4 | AO_v4_Daily, Day P&L (traded days) | before charges |
+| Lemonn v3 | AO_Dual_v3 legs summed per day | before charges |
+| Adaptive | Sheet1 TRADED rows, Net_PnL | net |
+| Sunshine & Sunset | SnS_Paper_Daily, Day net | net |
+| MACD HA, SAHI BTST, 45-21, ORB Retest | their Daily tab, Realised today (last row of the day) | net |
+| Hilega-Milega paper | HM_Paper_Trades CLOSED, by sell date | after charges |
+| RSI shopping list | Shopping Trades CLOSED, by exit date, P&L ₹ | net |
+
+The Hilega-Milega weekly alerts are signals, not trades, so they are not in it. Test: `tests/test_dashboard_realised.py`.
+
 ## How it gets there
 
 * `etf_dukan/setup_etf_dukan.sh` (already run by `startup.sh` on every boot or sync) calls

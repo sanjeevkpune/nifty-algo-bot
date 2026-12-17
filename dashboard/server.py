@@ -502,6 +502,111 @@ def market_calendar():
         return []
 
 
+# ---------------------------------------------------------------- realised P&L, day by day, every bot + own trades
+_MON = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
+
+
+def iso_date(v):
+    """'2026-12-17', '2026-12-17 15:20', '17-Dec-2026', '17/12/2026' -> '2026-12-17' (None if not a date)."""
+    s = str(v or "").strip()
+    m = re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})", s)
+    if m:
+        y, mo, d = (int(x) for x in m.groups())
+    else:
+        m = re.match(r"(\d{1,2})[-/ ]([A-Za-z]{3})[A-Za-z]*[-/ ](\d{4})", s)
+        if m and m.group(2).lower() in _MON:
+            d, mo, y = int(m.group(1)), _MON[m.group(2).lower()], int(m.group(3))
+        else:
+            m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", s)   # Indian sheets: day first
+            if not m:
+                return None
+            d, mo, y = (int(x) for x in m.groups())
+    if not (1 <= mo <= 12 and 1 <= d <= 31 and 2000 <= y <= 2100):
+        return None
+    return f"{y:04d}-{mo:02d}-{d:02d}"
+
+
+REALISED_BOTS = [  # id, name, basis (what the number is), group: Live/Paper from the row's own marker, Own = user's trades
+    ("etf", "ETF ki Dukan", "net of charges (Bot Log SELL rows)"),
+    ("v4", "Lemonn v4 straddle", "before charges"),
+    ("v3", "Lemonn v3 dual session", "before charges"),
+    ("adaptive", "Adaptive strangle", "net of charges"),
+    ("sns", "Sunshine & Sunset", "net of charges"),
+    ("mha", "MACD HA credit spread", "net of charges"),
+    ("sb", "SAHI BTST option buying", "net of charges"),
+    ("s45", "45-21 DTE NIFTY Strangle", "net of charges"),
+    ("orb", "ORB Retest credit spread", "net of charges"),
+    ("hmp", "Hilega-Milega swing", "after charges (closed trades)"),
+    ("shop", "RSI shopping list (own trades)", "net of charges (Shopping Trades, CLOSED rows)"),
+]
+
+
+def realised_book(R):
+    """Booked (realised) P&L per day, bot and mode: one entry per (date, bot, mode) with the P&L and the number of
+    closed trades / sessions behind it. Open positions are left out (only money that was booked counts).
+    Mode: "Live" / "Paper" from each row's own marker (a bot that switched keeps both records), "Own" for the
+    user's own RSI shopping list trades (real money, kept apart from the bots)."""
+    g = {}
+
+    def add(date, bot, mode, pnl, n=1):
+        d = iso_date(date)
+        if not d or not isinstance(pnl, (int, float)):
+            return
+        e = g.setdefault((d, bot, mode), {"pnl": 0.0, "n": 0})
+        e["pnl"] += pnl
+        e["n"] += n
+
+    lv = lambda live: "Live" if live else "Paper"  # noqa: E731
+    for r in R.get("etf_botlog", []):
+        ev = str(r.get("event") or "").upper()
+        if ev == "SELL" or ev.startswith("CORE_SELL") or ev.startswith("CORE SELL"):
+            add(r.get("date"), "etf", lv(str(r.get("mode") or "").lower() == "live"), r.get("net_p_l"))
+    for r in R.get("v4_daily", []):
+        p = r.get("day_p_l_before_charges")
+        traded = r.get("decision") and not str(r["decision"]).upper().startswith("SKIP")
+        if isinstance(p, float) and (p or traded):
+            add(r.get("date"), "v4", lv(paper_flag_live(r)), p)
+    v3 = {}
+    for r in R.get("v3_legs", []):
+        if isinstance(r.get("leg_pnl"), float):
+            k = (iso_date(r.get("date")), lv(paper_flag_live(r)))
+            e = v3.setdefault(k, {"pnl": 0.0, "s": set()})
+            e["pnl"] += r["leg_pnl"]
+            e["s"].add(f'{r.get("index") or ""} {r.get("session") or ""}')   # one trade = one index session
+    for (d, mode), e in v3.items():
+        add(d, "v3", mode, e["pnl"], len(e["s"]) or 1)
+    for r in R.get("adaptive_log", []):
+        if r.get("session_status") == "TRADED":
+            add(r.get("date"), "adaptive", lv("LIVE" in str(r.get("strategy_version", "")).upper()), num(r.get("net_pnl")))
+    for r in R.get("sns_daily", []):
+        if isinstance(r.get("day_net"), float):
+            add(r.get("date"), "sns", lv(str(r.get("mode") or "").upper() == "LIVE"), r["day_net"])
+    # positional bots: the Daily row's "Realised today" (one row a day and mode; the last one wins if repeated)
+    for bot, daily, trades, closed_key in (("mha", "mha_daily", "mha_trades", "closed"), ("sb", "sb_daily", "sb_trades", "exit_ist"),
+                                           ("s45", "s45_daily", "s45_trades", "closed"), ("orb", "orb_daily", "orb_trades", "date")):
+        last = {}
+        for r in R.get(daily, []):
+            last[(iso_date(r.get("date")), lv(str(r.get("mode") or "").upper() == "LIVE"))] = r.get("realised_today")
+        count = {}
+        for t in R.get(trades, []):
+            if t.get("status") == "CLOSED":
+                k = (iso_date(t.get(closed_key) or t.get("closed") or t.get("date")),
+                     lv(str(t.get("mode") or "").upper() == "LIVE"))
+                count[k] = count.get(k, 0) + 1
+        for (d, mode), p in last.items():
+            if isinstance(p, float) and p:
+                add(d, bot, mode, p, count.get((d, mode), 1))
+    for r in R.get("hmp_trades", []):
+        if r.get("status") == "CLOSED":
+            add(r.get("sell_date"), "hmp", "Paper", r.get("p_l_after_charges"))
+    for r in R.get("shop_trades", []):
+        if str(r.get("status") or "").upper() == "CLOSED":
+            add(r.get("exit_date"), "shop", "Own", r.get("p_l"))
+    rows = [{"date": d, "bot": b, "mode": m, "pnl": round(e["pnl"], 2), "n": e["n"]}
+            for (d, b, m), e in sorted(g.items())]
+    return {"rows": rows, "bots": [{"id": i, "name": n, "basis": b} for i, n, b in REALISED_BOTS]}
+
+
 def build(raw, errors):
     R = {k: to_rows(v) for k, v in raw.items() if k != "etf_capital"}
     cap = capital_row(raw.get("etf_capital"))
@@ -884,6 +989,7 @@ def build(raw, errors):
         "total_pnl": head["live_total"],      # the header number: live money only (user's choice, 3 Dec 2026)
         "strategies": strategies,
         "pct": pct,
+        "realised": demo_realised(realised_book(R)) if DEMO else realised_book(R),
         "etf": {"capital": cap, "nav": etf_nav,
                 "open": [r for r in R.get("etf_holdings", []) if r.get("status") == "OPEN"],
                 "botlog": list(reversed(botlog))[:80], "sold": list(reversed(R.get("etf_sold", [])))},
@@ -1033,6 +1139,26 @@ def demo_raw():
                       ["2026-12-04", "9", "3", "140", "9", "12000", "0", "12000", "0"],
                       ["2026-11-27", "8", "12", "138", "0", "0", "0", "0", "0"]],
     }
+
+
+def demo_realised(book):
+    """Demo page only: about 14 months of made-up booked days so the day / month / year views have something to show."""
+    import datetime as dt
+    import random
+    rnd = random.Random(7)
+    rows = list(book["rows"])
+    d, end = dt.date(2025, 10, 1), today_ist()
+    while d <= end:
+        if d.weekday() < 5:
+            for bot, mode, p, size in (("v4", "Paper", 0.35, 9000), ("adaptive", "Live", 0.45, 7000), ("sns", "Paper", 0.3, 6000),
+                                       ("orb", "Paper", 0.2, 8000), ("sb", "Live", 0.25, 5000), ("etf", "Paper", 0.15, 4000),
+                                       ("shop", "Own", 0.08, 6000)):
+                if rnd.random() < p:
+                    rows.append({"date": d.isoformat(), "bot": bot, "mode": mode,
+                                 "pnl": round(rnd.gauss(size * 0.12, size), 2), "n": 1 + (rnd.random() < 0.2)})
+        d += dt.timedelta(days=1)
+    rows.sort(key=lambda r: (r["date"], r["bot"]))
+    return {**book, "rows": rows}
 
 
 _cache = {"at": 0.0, "data": None}

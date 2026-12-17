@@ -225,6 +225,7 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
 .ld-top .card .big{font-size:26px;font-weight:720}
 .ph-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 .ph-seg button{padding:5px 11px;font-size:12.5px}
+.rz-sel{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:5px 8px}
 .ph-dates{display:inline-flex;gap:6px;align-items:center}
 .ph-dates input{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:4px 8px}
 .ph-zoom{display:inline-flex;gap:4px;margin-left:auto}.ph-zoom .btn{min-width:34px}
@@ -350,6 +351,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <span class="ind" id="ind" aria-hidden="true"></span>
       <button class="tab on" data-t="live">Live desk</button>
       <button class="tab" data-t="overview">Overview</button>
+      <button class="tab" data-t="realised">Realised P&amp;L</button>
       <button class="tab" data-t="etf">ETF ki Dukan</button>
       <button class="tab" data-t="v4">Lemonn v4 straddle</button>
       <button class="tab" data-t="v3">Lemonn v3 dual session</button>
@@ -418,6 +420,24 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <p class="muted">On an NSE holiday no bot trades. On a key event day (RBI rate decision, Union Budget, election results, US Fed decision) the option bots do not trade and send one Telegram note; ETF ki Dukan and Hilega-Milega carry on. From etf_dukan/nse_holidays.txt and market_events.txt in the repo (also copied to the "Market Calendar" tab of the V2 sheet every morning).</p></div>
     <div class="panel"><h3>All strategies</h3><div class="tw"><table id="ov-table"></table></div>
       <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges; the MACD HA spread, SAHI BTST and the 45-21 strangle are realised plus their open positions, net of charges. Click a card to open its tab, and any column header to sort.</p></div>
+  </section>
+
+  <section id="realised" hidden>
+    <div class="banner" id="bn-realised"></div>
+    <div class="panel">
+      <div class="ph-bar">
+        <div class="seg ph-seg" id="rz-view" role="group" aria-label="Group by"><button type="button" data-v="day">Day</button><button type="button" data-v="month">Month</button><button type="button" data-v="year">Year</button></div>
+        <div class="seg ph-seg" id="rz-which" role="group" aria-label="Which money"><button type="button" data-v="real">Real money</button><button type="button" data-v="paper">Paper</button><button type="button" data-v="all">All</button></div>
+        <div class="seg ph-seg" id="rz-range" role="group" aria-label="Date range"><button type="button" data-v="30">1M</button><button type="button" data-v="91">3M</button><button type="button" data-v="365">1Y</button><button type="button" data-v="all">All</button></div>
+        <select id="rz-bot" class="rz-sel" aria-label="Strategy"></select>
+      </div>
+      <p class="muted" id="rz-note"></p>
+    </div>
+    <div class="grid" id="rz-cards"></div>
+    <div class="panel"><h3 id="rz-chart-h">Realised P&amp;L</h3><div class="chart" id="rz-chart"></div></div>
+    <div class="panel"><h3 id="rz-table-h">By day, newest first</h3><div class="tw"><table id="rz-table"></table></div>
+      <p class="muted">Real money = live bots + your own RSI shopping list option trades. Paper bots are counted apart and never added to real money. Only booked P&amp;L counts: a position still open shows up on the day it is closed. Lemonn v4 and v3 are before charges (their tabs record it that way); every other bot and your own trades are net of charges. From each bot's own sheet tab and the V2 'Shopping Trades' tab (CLOSED rows, by exit date).</p></div>
+    <div class="panel"><h3 id="rz-bots-h">By strategy</h3><div class="tw"><table id="rz-bots"></table></div></div>
   </section>
 
   <section id="etf" hidden>
@@ -667,6 +687,7 @@ const STRAT = {
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
   hmh: {name: 'Hilega-Milega daily F&O scan', c: '#22c55e', icon: 'bolt'},
   shop: {name: 'RSI shopping list', c: '#db2777', icon: 'shop'},
+  realised: {name: 'Realised P&L, every trade', c: '#0284c7', icon: 'book'},
   sns: {name: 'Sunshine & Sunset', c: '#f97316', icon: 'sun'},
   mha: {name: 'MACD Heikin-Ashi credit spread', c: '#e11d48', icon: 'spread'},
   sb: {name: 'SAHI BTST option buying', c: '#84cc16', icon: 'bolt'},
@@ -1096,6 +1117,7 @@ function render() {
   const vis = (id) => !$(id).hidden;
   if (vis('overview')) overview(d);
   if (vis('live')) liveDesk();
+  if (vis('realised')) realised(d);
 
   if (vis('etf')) {
     const c = d.etf.capital || {}; banner('etf', S.etf.mode, ['AngelOne']); playbook('etf');
@@ -1789,6 +1811,82 @@ $('sd-go').addEventListener('click', () => {
 });
 $('sd-cancel-trade').addEventListener('click', () => shopSend({id: SD.t.id, action: 'cancel'}));
 setInterval(() => { if (!$('shop').hidden) loadShop(); }, 60000);
+
+// ---------------------------------------------------------------- realised P&L: every booked trade, by day / month / year
+const RZ_SIGN = ['live', 'own', 'real', 'paper', 'all', 'cum', 'pnl', 'best', 'worst'];
+function rzSign(tr, row, cols) { cols.forEach(([k], i) => { if (RZ_SIGN.includes(k)) sign(tr.children[i], row[k]); }); }
+const RZ = {view: 'day', which: 'real', range: 'all', bot: 'all'};
+try { Object.assign(RZ, JSON.parse(localStorage.getItem('sd-rz') || '{}')); } catch (e) {}
+function rzSave() { try { localStorage.setItem('sd-rz', JSON.stringify(RZ)); } catch (e) {} }
+function rzKey(date) { return RZ.view === 'year' ? date.slice(0, 4) : RZ.view === 'month' ? date.slice(0, 7) : date; }
+function rzLabel(k) {
+  if (RZ.view !== 'month') return k;
+  const [y, m] = k.split('-'); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m - 1] + ' ' + y;
+}
+function rzInView(mode) { return RZ.which === 'all' || (RZ.which === 'paper' ? mode === 'Paper' : mode !== 'Paper'); }
+function realised(d) {
+  const R = d.realised || {rows: [], bots: []}, names = Object.fromEntries(R.bots.map((b) => [b.id, b.name]));
+  banner('realised', null, ['booked P&L only', 'live + own trades = real money', 'paper kept apart']);
+  const sel = $('rz-bot');
+  if (sel.options.length !== R.bots.length + 1) {
+    sel.replaceChildren(el('option', '', 'All strategies'), ...R.bots.map((b) => { const o = el('option', '', b.name); o.value = b.id; return o; }));
+    sel.options[0].value = 'all';
+  }
+  sel.value = RZ.bot;
+  [['rz-view', RZ.view], ['rz-which', RZ.which], ['rz-range', RZ.range]].forEach(([id, v]) =>
+    $(id).querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); }));
+  let from = '';
+  if (RZ.range !== 'all') { const t = new Date(phToday() + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - (+RZ.range) + 1); from = t.toISOString().slice(0, 10); }
+  const rows = R.rows.filter((r) => r.date >= from && (RZ.bot === 'all' || r.bot === RZ.bot));
+  // one line per period: live bots, own trades, real money, paper, all, trades, and what made it
+  const per = {};
+  rows.forEach((r) => { const k = rzKey(r.date), p = per[k] || (per[k] = {period: k, live: 0, own: 0, paper: 0, n: 0, days: new Set(), by: {}});
+    if (r.mode === 'Live') p.live += r.pnl; else if (r.mode === 'Own') p.own += r.pnl; else p.paper += r.pnl;
+    if (rzInView(r.mode)) { p.n += r.n; p.days.add(r.date); const nm = (names[r.bot] || r.bot) + (r.mode === 'Paper' && RZ.which === 'all' ? ' (paper)' : ''); p.by[nm] = (p.by[nm] || 0) + r.pnl; } });
+  const list = Object.values(per).map((p) => { const real = p.live + p.own, all = real + p.paper;
+    const shown = RZ.which === 'paper' ? p.paper : RZ.which === 'all' ? all : real;
+    return {period: p.period, label: rzLabel(p.period), live: +p.live.toFixed(2), own: +p.own.toFixed(2), real: +real.toFixed(2), paper: +p.paper.toFixed(2),
+      all: +all.toFixed(2), pnl: +shown.toFixed(2), n: p.n, days: p.days.size,
+      what: Object.entries(p.by).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => k + ' ' + (v < 0 ? '−' : '+') + INR.format(Math.abs(Math.round(v)))).join(' · ')}; })
+    .filter((p) => p.n > 0 || p.pnl !== 0).sort((a, b) => a.period < b.period ? -1 : 1);
+  let cum = 0; list.forEach((p) => { cum += p.pnl; p.cum = +cum.toFixed(2); });
+  const word = {day: 'day', month: 'month', year: 'year'}[RZ.view], whichTxt = {real: 'real money (live bots + your own trades)', paper: 'paper bots', all: 'real money and paper together'}[RZ.which];
+  const tot = (k) => k === 'pnl' ? list.reduce((a, p) => a + p.pnl, 0)   // cards: every booked row in range, not only the periods shown
+    : rows.filter((r) => k === 'real' ? r.mode !== 'Paper' : r.mode === {live: 'Live', own: 'Own', paper: 'Paper'}[k]).reduce((a, r) => a + r.pnl, 0);
+  const wins = list.filter((p) => p.pnl > 0).length, best = list.reduce((b, p) => !b || p.pnl > b.pnl ? p : b, null), worst = list.reduce((b, p) => !b || p.pnl < b.pnl ? p : b, null);
+  cards('rz-cards', [['Real money booked', tot('real'), 'rs', 1], ['Live bots', tot('live'), 'rs', 1], ['Your own trades (RSI list)', tot('own'), 'rs', 1],
+    ['Paper bots (kept apart)', tot('paper'), 'rs', 1], ['Winning ' + word + 's' + (list.length ? ' (' + Math.round(wins / list.length * 100) + '%)' : ''), list.length ? wins + ' / ' + list.length : null],
+    ['Average ' + word, list.length ? +(tot('pnl') / list.length).toFixed(0) : null, 'rs', 1],
+    ['Best ' + word + (best ? ' · ' + best.label : ''), best ? best.pnl : null, 'rs', 1], ['Worst ' + word + (worst ? ' · ' + worst.label : ''), worst ? worst.pnl : null, 'rs', 1]]);
+  $('rz-note').textContent = 'Showing ' + whichTxt + (RZ.bot === 'all' ? ', every strategy' : ', ' + (names[RZ.bot] || RZ.bot)) + (from ? ', from ' + from : ', all dates')
+    + '. The cards always show real money and paper apart; the chart, the running total and the winning / best / worst figures follow the Real money / Paper / All choice.';
+  $('rz-chart-h').textContent = 'Realised P&L by ' + word + ' (bars) and running total (line) · ' + whichTxt;
+  chart('rz-chart', list, {x: 'label', y: 'pnl', line: 'cum', label: 'Realised P&L by ' + word,
+    tip: (r) => r.label + ' · ' + fmt(r.pnl, 'rs') + ' · running ' + fmt(r.cum, 'rs') + (r.what ? ' · ' + r.what : ''), empty: 'Nothing booked in this range yet.'});
+  $('rz-table-h').textContent = 'By ' + word + ', newest first';
+  const tcols = [['label', RZ.view === 'day' ? 'Date' : RZ.view === 'month' ? 'Month' : 'Year'], ['live', 'Live bots ₹', 'r'], ['own', 'Own trades ₹', 'r'],
+    ['real', 'Real money ₹', 'r'], ['paper', 'Paper bots ₹', 'r'], ['all', 'All ₹', 'r'], ['cum', 'Running ₹', 'r'], ['n', 'Trades', 'n']]
+    .concat(RZ.view === 'day' ? [] : [['days', 'Days', 'n']]).concat([['what', 'Made up of']]);
+  ROWHOOK['rz-table'] = (tr, row) => rzSign(tr, row, tcols);
+  table('rz-table', list.slice().reverse(), tcols, 'Nothing booked in this range yet.');
+  // per strategy over the chosen range, live and paper on their own lines
+  const sb = {};
+  R.rows.filter((r) => r.date >= from && (RZ.bot === 'all' || r.bot === RZ.bot) && rzInView(r.mode)).forEach((r) => {
+    const k = r.bot + '|' + r.mode, e = sb[k] || (sb[k] = {name: names[r.bot] || r.bot, mode: r.mode === 'Own' ? 'Own (real)' : r.mode, pnl: 0, n: 0, days: new Set(), win: 0, dd: {}});
+    e.pnl += r.pnl; e.n += r.n; e.days.add(r.date); e.dd[r.date] = (e.dd[r.date] || 0) + r.pnl; });
+  const basis = Object.fromEntries(R.bots.map((b) => [b.id, b.basis]));
+  const blist = Object.entries(sb).map(([k, e]) => { const dv = Object.values(e.dd);
+    return {name: e.name, mode: e.mode, pnl: +e.pnl.toFixed(2), n: e.n, days: e.days.size, wins: dv.filter((v) => v > 0).length,
+      best: dv.length ? Math.max(...dv) : null, worst: dv.length ? Math.min(...dv) : null, basis: basis[k.split('|')[0]] || ''}; })
+    .sort((a, b) => b.pnl - a.pnl);
+  const bcols = [['name', 'Strategy'], ['mode', 'Mode'], ['pnl', 'Booked P&L ₹', 'r'], ['n', 'Trades', 'n'], ['days', 'Days', 'n'], ['wins', 'Winning days', 'n'],
+    ['best', 'Best day ₹', 'r'], ['worst', 'Worst day ₹', 'r'], ['basis', 'Basis']];
+  ROWHOOK['rz-bots'] = (tr, row) => rzSign(tr, row, bcols);
+  table('rz-bots', blist, bcols, 'Nothing booked in this range yet.');
+}
+[['rz-view', 'view'], ['rz-which', 'which'], ['rz-range', 'range']].forEach(([id, k]) => $(id).addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return; RZ[k] = b.dataset.v; rzSave(); if (DATA) realised(DATA); }));
+$('rz-bot').addEventListener('change', (e) => { RZ.bot = e.target.value; rzSave(); if (DATA) realised(DATA); });
 
 // ---------------------------------------------------------------- data + navigation
 async function load() {
