@@ -33,6 +33,9 @@
 #   1r. Crontab lines: ₹30L plan (plan30l/plan30l.py, read-only): 08:30 margin cover check (pledged reserve + cash vs
 #       the live bots' and the plan's option margin, 50% cash rule; Telegram alert when short) and 15:55 account
 #       value record + month-end salary reminder (tag "# PLAN30L")
+#   1s. Crontab lines: dashboard/shop_autorecord.py at 15:54 IST Mon-Fri (back-up 16:15, flock): the user's own AngelOne
+#       trades in RSI shopping-list stocks (trade book + position book, read only, shared session) -> V2 tab
+#       "Shopping Trades" (new legs, exits, P&L; no duplicates with the Record button) + one Telegram note (tag "# SHOP-AUTOREC")
 #   2. journald capped at 200 MB / 30 days (system logs were unbounded on the 20 GB disk)
 #   3. apt package cache emptied (the boot's apt-get install leaves .deb files behind)
 #   4. boot_gate.sh put in front of every bot's cron line, then /run/trading-bot-ready written: after a VM restart
@@ -152,6 +155,12 @@ echo "1q. Slippage report: price at order time vs fill for every live order, to 
 FR_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 fill_report.py >> ${TARGET_DIR}/fill_report.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# FILL-REPORT" ; \
   echo "52 15 * * 1-5 ${FR_CMD} # FILL-REPORT" ) | crontab -u "${USER_NAME}" -
+
+echo "1s. Shopping list: record the user's own AngelOne trades in shopping-list stocks in the V2 tab 'Shopping Trades' (15:54 + back-up 16:15 IST Mon-Fri, tag # SHOP-AUTOREC)..."
+SA_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/shop_autorecord.lock /usr/bin/timeout 180 /usr/bin/python3 dashboard/shop_autorecord.py >> ${TARGET_DIR}/shop_autorecord.log 2>&1'"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# SHOP-AUTOREC" ; \
+  echo "54 15 * * 1-5 ${SA_CMD} # SHOP-AUTOREC" ; \
+  echo "15 16 * * 1-5 ${SA_CMD} # SHOP-AUTOREC" ) | crontab -u "${USER_NAME}" -
 
 echo "1r. ₹30L plan: margin cover check 08:30 + account value / month-end salary reminder 15:55 IST Mon-Fri (tag # PLAN30L)..."
 PL_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/plan30l.lock /usr/bin/timeout 300 /usr/bin/python3 plan30l/plan30l.py"

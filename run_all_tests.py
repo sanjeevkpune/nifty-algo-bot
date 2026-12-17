@@ -76,11 +76,12 @@ SUITES = [
     ("45-21 DTE NIFTY strangle", "strangle_45_21/test_strangle_45_21.py", 300),
     ("ORB Retest credit spread", "orb_retest/test_orb_retest.py", 300),
     ("₹30L plan: switch (paper report), margin cover, salary", "plan30l/test_plan30l.py", 120),
+    ("Shopping list: day-end auto-record of your AngelOne trades", "tests/test_shop_autorecord.py", 120),
 ]
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
 CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
              "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR",
-             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK", "# FILL-REPORT", "# PLAN30L"]
+             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK", "# FILL-REPORT", "# PLAN30L", "# SHOP-AUTOREC"]
 RETIRED = ["lemonn_nifty_sideways_v4_dhan.py", "dhan_improved_with_filters.py"]
 
 

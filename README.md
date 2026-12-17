@@ -358,6 +358,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 15:48 | Day-end check: every LIVE trade in the bots' own tabs is also in `Live P&L`; lost rows added + one Telegram note | `live_ledger_check.py` | none | n/a | `live_ledger_check.log` |
 | 15:50 | Live and paper P&L of every bot to the V2 tab "P&L by mode" | `pnl_tracker.py` | none | n/a | `pnl_tracker.log` |
 | 15:52 | Slippage: price at order time vs fill for every live order, to the V2 tab "Fills" + one Telegram line per bot | `fill_report.py` | AngelOne order book | n/a | `fill_report.log` |
+| 15:54 (back-up 16:15) | Your own AngelOne trades in RSI shopping-list stocks (stock options; bots' orders left out) to the V2 tab "Shopping Trades": new legs, exits with P&L, expiry; no duplicates with the Record button + one Telegram note | `dashboard/shop_autorecord.py` | AngelOne trade + position book (read only) | n/a | `shop_autorecord.log` |
 | 09:00 | NSE holidays + key event days to the V2 sheet tab "Market Calendar" | `market_calendar_sync.py` | none | n/a | `market_calendar.log` |
 | 15:45 | Daily summary of all bots to Telegram (reads the bots' files only), plus a warning when tomorrow is a holiday or key event day | `daily_summary.py` | none | n/a | `daily_summary.log` |
 | 09:00 daily, logrotate hourly | Disk housekeeping | `cleanup_logs.sh`, `bot_logrotate.conf` | none | n/a | `cleanup.log` |
@@ -507,6 +508,7 @@ live_ledger.py              Live trades of every bot to the V2 tab 'Live P&L' (o
 live_ledger_check.py        15:48 day-end check: live trades missing from 'Live P&L' added from the bots' own tabs
 fill_log.py                 Price at order time for every order of every bot (hooked into ao_session), state/fills/
 fill_report.py              15:52 slippage report: logged price vs order-book fill -> V2 tab 'Fills' + Telegram
+dashboard/shop_autorecord.py 15:54 your AngelOne trades in shopping-list stocks -> V2 tab 'Shopping Trades' + Telegram
 hand_close.py               Positions closed by hand in the AngelOne app: read-only check shared by every live bot
 sheet_sync.py               Sheet rows as they happen: resend queue for rows Google refused, key-matched row updates
 market_events.txt           Key market event days (RBI, Budget, election results, Fed): option bots skip them
