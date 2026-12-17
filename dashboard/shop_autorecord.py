@@ -326,19 +326,26 @@ def build(fills, sheet_values, today, now=None, positions=None, tokmap=None, sto
         for side in ("BUY", "SELL"):
             cf[side] -= sum(int(r["qty"] or 0) for r in mine if r["side"] == side and r["entered_day"] < tday
                             and (r["status"] == "OPEN" or _date(r["exit_date"]) == tday))
-        early = set()
+        # One button row can also hold the older lot AND today's lot at their average (17 Dec 2026: SHRIRAMFIN 2 lots
+        # at 21.25 = 1 lot from earlier days + 1 lot sold today at 25.5). Only the carried part of such a row is old;
+        # the rest counts as today's trade already recorded, so nothing is added for it.
+        early, extra = {}, []
         for r in sorted([r for r in mine if r["entered_day"] == tday], key=lambda r: r["entered"]):
             if cf[r["side"]] > 0 and (r["status"] == "OPEN" or _date(r["exit_date"]) == tday):
-                early.add(r["id"])
-                cf[r["side"]] -= int(r["qty"] or 0)
+                q = int(r["qty"] or 0)
+                early[r["id"]] = min(q, cf[r["side"]])
+                if q > early[r["id"]]:
+                    extra.append(dict(r, qty=q - early[r["id"]], _part=True))
+                cf[r["side"]] -= early[r["id"]]
         old = [r for r in mine if r["entered_day"] < tday or r["id"] in early]
         carried_closed = [r for r in old if r["status"] == "CLOSED" and _date(r["exit_date"]) == tday]
         carried_open = sorted([r for r in old if r["status"] == "OPEN"], key=lambda r: r["entered"])
-        today_rows = [r for r in mine if r["entered_day"] == tday and r["id"] not in early]
+        today_rows = [r for r in mine if r["entered_day"] == tday and r["id"] not in early] + extra
         # FIFO over the day: what was open this morning first (rows already closed today by the button come first:
         # their exits are recorded), then today's own opening fills.
-        lots = [{"kind": "done", "side": r["side"], "qty": int(r["qty"] or 0)} for r in carried_closed] + \
-               [{"kind": "row", "side": r["side"], "qty": int(r["qty"] or 0), "row": r, "cq": 0, "cv": 0.0} for r in carried_open]
+        oq = lambda r: early.get(r["id"], int(r["qty"] or 0))  # noqa: E731  (carried part of the row)
+        lots = [{"kind": "done", "side": r["side"], "qty": oq(r)} for r in carried_closed] + \
+               [{"kind": "row", "side": r["side"], "qty": oq(r), "row": r, "cq": 0, "cv": 0.0} for r in carried_open]
         new = {}   # side -> {"q", "v", "cq", "cv", "t"}
         for f in fl:
             q = f["qty"]
@@ -391,6 +398,10 @@ def build(fills, sheet_values, today, now=None, positions=None, tokmap=None, sto
             for r in known_open:              # recorded with the button, exited today: close that row
                 if closed_q <= 0:
                     break
+                if r.get("_part"):            # part of a mixed old+today row: leave that row to the user
+                    plan.log.append(("warn", f"{_label(c)}: today's lot in your averaged row was also exited today; "
+                                             "close that row with the button"))
+                    continue
                 take = min(closed_q, avail[r["id"]])
                 pnl = _close_row(plan, r, take, exit_px, f"{TAG} exit {take} @ {exit_px:.2f}")
                 plan.log.append(("closed", f"{_label(c)} {side} {take} closed @ {exit_px:.2f}: P&L ₹{pnl:+,.0f}"))
