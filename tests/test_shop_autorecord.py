@@ -261,6 +261,14 @@ check("17 Dec real case: nothing new, nothing changed (both legs already recorde
       not plan.appends and not plan.updates and not sent, (plan.appends, plan.log))
 check("contract found by symbol when the token is missing", ar.contract(nt[1], TOK)["token"] == "139103")
 
+# 10e. one button row holds the older lot AND today's lot at their average (SHRIRAMFIN 17 Dec) -> nothing added
+sf = [fill("SHRIRAMFIN25JAN27840PE", "", "SELL", 825, 25.5, "10:00:00", "S2")]
+sf_pos = [{"exchange": "NFO", "tradingsymbol": "SHRIRAMFIN25JAN27840PE", "symboltoken": "139103", "netqty": "-1650",
+           "cfsellqty": "825", "sellqty": "825", "buyqty": "0"}]
+sf_row = H + [real[2]]
+ws, plan, sent = run(sf_row, sf, positions=sf_pos)
+check("averaged old + today row: no duplicate row", not plan.appends and not plan.updates and not sent, (plan.appends, plan.log))
+
 # 11. the seen list keeps stocks that left the list
 seen = ar.list_symbols(TODAY)
 with open(sp.ANALYSIS_FILE, "w") as f:
