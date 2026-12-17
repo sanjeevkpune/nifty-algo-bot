@@ -77,6 +77,7 @@ if os.path.exists(CONFIG_ENV_PATH):
 
 import requests
 import angelone_broker as ab
+import sheet_sync    # sheet rows written as they happen, resent when Google is busy (17 Dec 2026)
 import hand_close    # legs the user closed by hand in the AngelOne app (10 Dec 2026)
 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
 from hedge_pick import choose_hedge
@@ -962,18 +963,38 @@ class LemonnDualAngelBot:
                                ", ".join(sorted({l.exit_reason for l in shorts if l.exit_reason})), ref=ref)
             done.add(ref)
 
-    def flush_sheet(self, force: bool = False, include_open: bool = False):
+    def flush_sheet(self, force: bool = False, include_open: bool = True):
+        """Each leg's AO_Dual_v3 row is written when the leg opens (Reason OPEN) and updated in place when it closes
+        (17 Dec 2026; before, an open leg reached the sheet only at day end, so the dashboard showed a live session
+        late). Rows are matched by Date + Index + Session + Side + Symbol; only legs whose row changed are sent.
+        A refused write (Google busy) is tried again 60 s later from the monitor loop."""
         self.ledger_live_legs()        # Live P&L has its own sheet settings and outbox (live_ledger.py)
         if not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
             return
-        todo = [l for l in self.legs if not l.sheet_logged and (include_open or not l.active)]
-        if not todo or (not force and time.time() < self._sheet_retry_at):
+        sigs = self.__dict__.setdefault("_sheet_sigs", {})
+        rows = {}
+        for l in self.legs:
+            if l.active and not include_open:
+                continue
+            row = self._row(l)
+            if l.active:
+                row[8], row[9] = "", "OPEN"
+            k = (l.session, l.side, l.symbol)
+            if l.sheet_logged and not l.active and k not in sigs:
+                continue                          # written before a restart, already final
+            if sigs.get(k) != json.dumps(row, default=str):
+                rows[k] = row
+        if not rows or (not force and time.time() < self._sheet_retry_at):
             return
         try:
             ws = self._sheet()
-            ws.append_rows([self._by_header(self._row(l)) for l in todo])
-            for l in todo:
-                l.sheet_logged = True
+            sheet_sync.upsert_keyed(ws, LEG_HEADER, ["Date", "Index", "Session", "Side", "Symbol"], list(rows.values()))
+            for l in self.legs:
+                k = (l.session, l.side, l.symbol)
+                if k in rows:
+                    sigs[k] = json.dumps(rows[k], default=str)
+                    if not l.active:
+                        l.sheet_logged = True
             self.save_state()
         except Exception as e:
             self._ws = None
@@ -981,7 +1002,7 @@ class LemonnDualAngelBot:
             print(f"⚠️ Sheet logging failed (will retry): {e}")
 
     def log_sheet(self):
-        self.flush_sheet(force=True, include_open=True)
+        self.flush_sheet(force=True)
 
     def pm_gate(self) -> Tuple[bool, str]:
         """Skip the afternoon when the intraday bots' combined day P&L is already >= 0 (pm_gate.py, 9 Dec 2026)."""
@@ -1045,6 +1066,7 @@ class LemonnDualAngelBot:
                     if spot > 0:
                         ce_k, pe_k = self.select_strikes(spot, "MORNING_OTM2")
                         if self.deploy_session("MORNING_OTM2", ce_k, pe_k):
+                            self.flush_sheet(force=True)      # the open legs reach the sheet / dashboard now
                             self.phase = "morning_open"; self.save_state()
                     else:
                         tg("⚠️ No spot price for the morning session.")
@@ -1079,6 +1101,7 @@ class LemonnDualAngelBot:
                     if spot > 0:
                         k, _ = self.select_strikes(spot, "AFTERNOON_ATM")
                         if self.deploy_session("AFTERNOON_ATM", k, k):
+                            self.flush_sheet(force=True)      # the open legs reach the sheet / dashboard now
                             self.phase = "afternoon_open"; self.save_state()
                     else:
                         tg("⚠️ No spot price for the afternoon session.")

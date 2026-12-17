@@ -70,6 +70,7 @@ SUITES = [
     ("ETF ki Dukan after a VM restart (watchdog, lock)", "etf_dukan/test_restart.py", 120),
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),
     ("Positions closed by hand at AngelOne (all live bots)", "tests/test_hand_close.py", 120),
+    ("Sheet rows as they happen (resend queue, v3/v4 entry rows, parked LIVE)", "tests/test_sheet_sync.py", 120),
     ("SAHI BTST option buying", "sahi_btst/test_sahi_btst.py", 300),
     ("45-21 DTE NIFTY strangle", "strangle_45_21/test_strangle_45_21.py", 300),
     ("ORB Retest credit spread", "orb_retest/test_orb_retest.py", 300),

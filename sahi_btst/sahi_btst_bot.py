@@ -58,6 +58,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)                                  # notify.py, ao_session.py, angelone_broker.py
+import sheet_sync  # noqa: E402  (resend queue for sheet rows Google refused)
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
@@ -514,6 +515,8 @@ class Bot:
     def __init__(self, broker, sheet, master_loader=None):
         self.broker = broker
         self.sheet = sheet
+        self.sheetq = sheet_sync.SheetQueue(os.path.join(STATE_DIR, "sheet_pending.json"), get=lambda: self.sheet,
+                                            set_sheet=lambda sh: setattr(self, "sheet", sh), log=log)
         self.master_loader = master_loader
         self.st = load_state()
         self.options = None
@@ -530,11 +533,13 @@ class Bot:
         tg(text, loud=loud)
 
     def write(self, tab, head, row):
-        if self.sheet:
-            try:
-                self.sheet.upsert(tab, head, row)
-            except Exception as e:
-                log(f"sheet write {tab} failed: {e}")
+        """Upsert one row; a row Google refuses (429 busy, ...) is kept on disk and resent by retry_sheet()
+        (sheet_sync.py, 17 Dec 2026: before, it was dropped until the next write of that row, often at day end)."""
+        if self.sheet or self.sheetq.reopen:
+            self.sheetq.write(tab, head, row)
+
+    def retry_sheet(self):
+        self.sheetq.retry()
 
     def master(self, today):
         if self.options is None or self.master_day != today:
@@ -872,8 +877,58 @@ class Bot:
             self.say(f"{TAG}: " + hc.text(f), loud=True)
             self.closed(p, px, hc.REASON, now)
 
+    def watch_parked_live(self, now):
+        """PAPER mode: LIVE buys left open when the bot was switched to paper (it no longer sells them) are still
+        watched, read-only. Once AngelOne shows one gone (sold by hand, or expired) and its exit price is known
+        (trade book, the 'Hand exits' tab, the position book), it is booked: CLOSED in SAHI_BTST_Trades and a row in
+        Live P&L (17 Dec 2026: the two 8 Dec LIVE buys stayed OPEN in the sheet after the switch on 9 Dec)."""
+        if not PAPER or self.broker is None:
+            return
+        try:
+            import hand_close as hc
+        except Exception:
+            return
+        if not hc.due(getattr(self, "_parked_checked", 0.0)):
+            return
+        self._parked_checked = time.time()
+        path = os.path.join(STATE_DIR, "sahi_btst_state_live.json")
+        st = _read_json(path)
+        opn = [p for p in (st or {}).get("positions") or [] if p.get("status") == "OPEN"]
+        if not opn or str(st.get("mode", "LIVE")).upper() != "LIVE":
+            return
+        legs = [{"key": p["id"], "token": p["token"], "symbol": p["symbol"], "exch": p["exch"], "side": "BUY",
+                 "qty": int(p["qty"]) - int(p.get("qty_sold") or 0), "product": PRODUCT,
+                 "opened_at": p.get("entry_time"), "own_oids": [p.get("sl_oid")]} for p in opn]
+        say = lambda t: self.say(f"{TAG} (LIVE before the switch to paper): {t}", loud=True)
+        found = hc.parked_found("sahi_btst", hc.check("sahi_btst", legs, hc.fetch_from(self.broker), now=now, say=say),
+                                now=now, say=say)
+        for f in found:
+            p = next((x for x in opn if x["id"] == f["key"]), None)
+            if not p:
+                continue
+            px = round(f["px"], 2)
+            p.update(status="CLOSED", exit=px, exit_time=now.isoformat(timespec="seconds"), exit_reason=hc.REASON,
+                     last=px, hand_closed=True,
+                     note="; ".join(x for x in (p.get("note"), f"closed at AngelOne @ {px:.2f} ({f['src']})") if x))
+            gross, ch, net = money(p)
+            d = st.setdefault("days", {}).setdefault(now.date().isoformat(), {"realised": 0.0})
+            d["realised"] = round(float(d.get("realised") or 0) + net, 2)
+            st["positions"] = [x for x in st["positions"] if x["id"] != p["id"]]
+            st.setdefault("closed", []).append(p)
+            save_json(path, st)
+            hc.note_event("sahi_btst", p["symbol"], f["qty"], px, f["src"], now=now)
+            say(hc.text(f) + f" Booked: net {inr(net)} (gross {inr(gross)}, charges {inr(ch)}).")
+            self.write(TRADES_TAB, TRADE_HEAD, trade_row(p))
+            try:
+                import live_ledger
+                live_ledger.record("SAHI BTST", f"{p['index']} {p['opt']} buy {p['symbol']}", p["qty"], gross, ch,
+                                   hc.REASON, ref=f"sahi_btst-{p['id']}", when=now)
+            except Exception as e:
+                log(f"live ledger: {e}")
+
     def manage_positions(self, now):
         today = now.date()
+        self.watch_parked_live(now)
         self.sync_hand_close(now)
         opn = [p for p in self.st["positions"] if p["id"] not in self._hc_hold]
         if not opn:
@@ -953,6 +1008,7 @@ class Bot:
     # ---- one tick
     def step(self, now):
         today = now.date()
+        self.retry_sheet()
         self.manage_positions(now)
         d = self.day(today)
         if not d.get("picked") and now >= at(today, PICK_AT) and now <= at(today, ENTRY_UNTIL):
@@ -985,9 +1041,12 @@ def run(broker=None, sheet="open", clock=now_ist, sleep=time.sleep):
     if broker is None:
         broker = make_broker()
         broker.login()
-    if sheet == "open":
+    reopen = sheet == "open"
+    if reopen:
         sheet = open_sheet()
     bot = Bot(broker, sheet)
+    if reopen:
+        bot.sheetq.reopen = open_sheet       # the sheet could not be opened at start (Google busy): try again later
     try:
         bot.master(today)                 # the scrip master download (once a day) happens before 9:25, not at it
     except Exception as e:
