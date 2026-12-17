@@ -284,6 +284,55 @@ class MacdTests(unittest.TestCase):
         self.assertEqual(M.trade_row(done)[18], "CLOSED")
 
 
+class MacdParkedTests(unittest.TestCase):
+    """17 Dec 2026: a LIVE spread left open when the bot was switched to PAPER is still watched (read-only) and
+    booked when the user closes it at AngelOne; no order is ever placed for it."""
+
+    def setUp(self):
+        clean()
+        shutil = __import__("shutil")
+        shutil.rmtree(os.environ["MHA_STATE_DIR"], ignore_errors=True)
+        os.makedirs(os.environ["MHA_STATE_DIR"], exist_ok=True)
+        SENT.clear()
+        M.PAPER, M.MODE = True, "PAPER"
+        M.save_json(M.STATE_FILE, M.new_state())
+        live = M.new_state()
+        live["mode"] = "LIVE"
+        live["position"] = {"id": "MHA-20261203-0915-BEAR", "mode": "LIVE", "side": "BEAR", "opt": "CE",
+                            "expiry": "2026-12-29", "lots": 3, "qty": 195, "opened_at": "2026-12-03T09:15:00+05:30",
+                            "spot": 25577.65, "short": {"symbol": "NIFTY29DEC2626200CE", "token": "444", "strike": 26200,
+                                                        "entry": 141.6, "last": 120.0},
+                            "hedge": {"symbol": "NIFTY29DEC2626700CE", "token": "555", "strike": 26700, "entry": 50.0,
+                                      "last": 31.5}, "margin": 175039.92, "margin_src": "AngelOne API", "why": "x"}
+        self.parked = os.path.join(M.STATE_DIR, "macd_ha_state_live.json")
+        M.save_json(self.parked, live)
+        M.compute_signal = lambda c, n: bull_signal()
+
+    def tearDown(self):
+        M.PAPER, M.MODE = False, "LIVE"
+
+    def test_parked_live_spread_booked_without_orders(self):
+        smart = FakeSmart()
+        rows = [["2026-12-16", "MACD HA", "NIFTY29DEC2626200CE", "195", "120.00", ""],
+                ["2026-12-16", "MACD HA", "NIFTY29DEC2626700CE", "195", "31.50", ""]]
+        for minute in (5, 10, 15):
+            hc._tab_cache.update(at=9e18, rows=list(rows))
+            b = M.make_broker()
+            b.smart = smart
+            bot = M.Bot(NOON.replace(hour=10, minute=minute), b, None, master_loader=lambda d: {"options": []},
+                        candles_loader=lambda: [])
+            bot.run()
+        live = M._read_json(self.parked)
+        self.assertIsNone(live["position"])
+        done = live["closed"][-1]
+        self.assertEqual((done["short"]["exit"], done["hedge"]["exit"]), (120.0, 31.5))
+        self.assertTrue(done["reason"].startswith(hc.REASON))
+        self.assertEqual(M.trade_row(done)[1], "LIVE")
+        self.assertEqual(M.trade_row(done)[18], "CLOSED")
+        self.assertEqual(smart.orders, [])
+        self.assertTrue(any("booked CLOSED" in m for m in SENT))
+
+
 # ------------------------------------------------------------------ Lemonn v4 (intraday, exchange stop)
 class V4Tests(unittest.TestCase):
     def setUp(self):

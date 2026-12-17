@@ -283,6 +283,17 @@ in `Logged at`, and sends one Telegram note listing them. `python3 live_ledger_c
 shows what it would add for older days. Also since 10 Dec a bot that queues a row waits while another bot is sending,
 so a row can no longer be wiped together with the sent ones.
 
+**Rows as they happen (`sheet_sync.py`, from 17 Dec 2026):** some live trades reached the sheet and the dashboard only
+at day end. Two causes: (1) when Google refused a write (429 "busy": every bot, the dashboard and the tests share one
+service account) the row was dropped until that bot's next write of it, usually the day-end one, and a bot whose sheet
+could not be opened at start wrote nothing all day; (2) Lemonn v4 wrote its `AO_v4_Daily` / `AO_v4_Trades` rows only
+at day end, and Lemonn v3 wrote a leg only after it closed. Now every bot keeps a refused row on disk
+(`<bot>/state/sheet_pending.json`, Adaptive `adaptive_sheet_pending.json`) and resends it every minute from its loop
+(cron bots: on their next run), without ever waiting on Google; the sheet is opened again if it failed at start; rows
+waiting for `Live P&L` are resent on the same minute pace (not only with the next trade or at 15:48). v4 writes its day
+row and its legs (Reason `OPEN`) at entry and updates the same rows at each exit; v3 writes a session's legs when they
+open and updates them when they close; v4 also writes its row on key event days (10 Dec had none).
+
 **Slippage log (`fill_log.py` + `fill_report.py`, from 16 Dec 2026):** every bot gets its AngelOne connection from
 `ao_session.connect()`, and that shared wrapper now remembers every price it reads and writes one line per
 `placeOrder` / `modifyOrder` to `state/fills/<date>.jsonl`: time, bot, symbol, side, qty, limit / trigger and the price on
@@ -347,6 +358,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 15:48 | Day-end check: every LIVE trade in the bots' own tabs is also in `Live P&L`; lost rows added + one Telegram note | `live_ledger_check.py` | none | n/a | `live_ledger_check.log` |
 | 15:50 | Live and paper P&L of every bot to the V2 tab "P&L by mode" | `pnl_tracker.py` | none | n/a | `pnl_tracker.log` |
 | 15:52 | Slippage: price at order time vs fill for every live order, to the V2 tab "Fills" + one Telegram line per bot | `fill_report.py` | AngelOne order book | n/a | `fill_report.log` |
+| 15:54 (back-up 16:15) | Your own AngelOne trades in RSI shopping-list stocks (stock options; bots' orders left out) to the V2 tab "Shopping Trades": new legs, exits with P&L, expiry; no duplicates with the Record button + one Telegram note | `dashboard/shop_autorecord.py` | AngelOne trade + position book (read only) | n/a | `shop_autorecord.log` |
 | 09:00 | NSE holidays + key event days to the V2 sheet tab "Market Calendar" | `market_calendar_sync.py` | none | n/a | `market_calendar.log` |
 | 15:45 | Daily summary of all bots to Telegram (reads the bots' files only), plus a warning when tomorrow is a holiday or key event day | `daily_summary.py` | none | n/a | `daily_summary.log` |
 | 09:00 daily, logrotate hourly | Disk housekeeping | `cleanup_logs.sh`, `bot_logrotate.conf` | none | n/a | `cleanup.log` |
@@ -414,6 +426,12 @@ use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` f
   type in the V2 tab `Hand exits` (Date closed, Bot, Symbol, Qty, Exit price, Note), or the last price at 15:00. One
   cached position book (`state/ao_books.json`, under a minute old) serves all bots and the Live desk, so this adds
   about 60 `getPosition` calls an hour and no price calls. `HAND_CLOSE=0` in config.env turns it off.
+  From 17 Dec 2026 ORB Retest is covered too, and a LIVE position a bot still held when it was switched to PAPER
+  (SAHI BTST, MACD HA, 45-21: the bot parks it and stops trading it) is still watched, read only. When AngelOne shows
+  it gone (closed by you, or expired) it is booked CLOSED in the bot's tab (Mode LIVE) and in `Live P&L`, but only with
+  a real price (trade book, `Hand exits` tab, position book): never at a stale last price. Without one, Telegram asks
+  once a day for the price in `Hand exits` (0.05 for an option that expired worthless). The other bots count these
+  parked positions as held, so they never look like a hand close of their own.
 * **Request limits:** the Lemonn bots poll every 3 s and read the order book at most once a second. A session belongs
   to the app key it was made with, so with the shared session every bot uses `API_KEY` (the optional `LEMONN_AO_API_KEY`
   / `EKD_API_KEY` are used only with `AO_SHARED_SESSION=0`).
@@ -490,7 +508,9 @@ live_ledger.py              Live trades of every bot to the V2 tab 'Live P&L' (o
 live_ledger_check.py        15:48 day-end check: live trades missing from 'Live P&L' added from the bots' own tabs
 fill_log.py                 Price at order time for every order of every bot (hooked into ao_session), state/fills/
 fill_report.py              15:52 slippage report: logged price vs order-book fill -> V2 tab 'Fills' + Telegram
+dashboard/shop_autorecord.py 15:54 your AngelOne trades in shopping-list stocks -> V2 tab 'Shopping Trades' + Telegram
 hand_close.py               Positions closed by hand in the AngelOne app: read-only check shared by every live bot
+sheet_sync.py               Sheet rows as they happen: resend queue for rows Google refused, key-matched row updates
 market_events.txt           Key market event days (RBI, Budget, election results, Fed): option bots skip them
 market_events.py            Reads market_events.txt and etf_dukan/nse_holidays.txt (event_on(day), calendar())
 market_calendar_sync.py     09:00: both lists to the V2 sheet tab "Market Calendar"

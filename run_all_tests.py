@@ -51,6 +51,7 @@ SUITES = [
     ("Hedges first: Adaptive Strangle + Lemonn v4", "tests/test_hedges.py", 300),
     ("Hedges first: Lemonn v3 dual-session", "tests/test_v3_hedges.py", 300),
     ("Shared AngelOne session", "tests/test_ao_session.py", 300),
+    ("Telegram message layout (no real sends)", "tests/test_notify.py", 60),
     ("Order-time price log + day-end slippage report", "tests/test_fill_log.py", 120),
     ("Key market event days", "tests/test_market_events.py", 120),
     ("Hourly consolidated P&L", "tests/test_hourly_pnl.py", 120),
@@ -70,16 +71,18 @@ SUITES = [
     ("ETF ki Dukan after a VM restart (watchdog, lock)", "etf_dukan/test_restart.py", 120),
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),
     ("Positions closed by hand at AngelOne (all live bots)", "tests/test_hand_close.py", 120),
+    ("Sheet rows as they happen (resend queue, v3/v4 entry rows, parked LIVE)", "tests/test_sheet_sync.py", 120),
     ("SAHI BTST option buying", "sahi_btst/test_sahi_btst.py", 300),
     ("45-21 DTE NIFTY strangle", "strangle_45_21/test_strangle_45_21.py", 300),
     ("ORB Retest credit spread", "orb_retest/test_orb_retest.py", 300),
     ("₹30L plan: switch (paper report), margin cover, salary", "plan30l/test_plan30l.py", 120),
+    ("Shopping list: day-end auto-record of your AngelOne trades", "tests/test_shop_autorecord.py", 120),
     ("m.Stock adapter + paper test bot", "mstock_test/test_mstock.py", 120),
 ]
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
 CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
              "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR",
-             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK", "# FILL-REPORT", "# PLAN30L"]
+             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK", "# FILL-REPORT", "# PLAN30L", "# SHOP-AUTOREC"]
 RETIRED = ["lemonn_nifty_sideways_v4_dhan.py", "dhan_improved_with_filters.py"]
 
 

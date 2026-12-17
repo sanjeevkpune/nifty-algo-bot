@@ -19,7 +19,8 @@ What it does
      once per stock per day (SHOP_ALERT_LEVEL=early also alerts early signs, and again if it moves up to strong).
      With the score, the signs, OI, the first likely reason and the option idea with its credit and margin.
   6. Records the user's own manual trades on these stocks in the V2 sheet tab "Shopping Trades" (PIN-protected,
-     like the bot switches) and shows open P&L at the last price and booked P&L.
+     like the bot switches) and shows open P&L at the last price and booked P&L. From 17 Dec 2026 the day-end job
+     shop_autorecord.py (15:54) also reads the AngelOne trade book and writes the trades the user did not record.
 
 Load it puts on shared limits. From 08:12 to 16:24 on weekdays (while the shared AngelOne session is saved; VM on
 08:00-16:30) it keeps refreshing whether or not the tab is open (SHOP_MARKET_ALWAYS=1); otherwise only while the tab
@@ -35,8 +36,12 @@ was opened in the last SHOP_IDLE_MINS.
     About 100-150 price calls an hour in all (2-3% of the account's 5000). If the whole account has already used
     SHOP_AO_MAX_PCT (85%) of its hourly limit, the tab waits (the bots slow themselves from 80%) and retries in a
     minute, showing the last prices with their time meanwhile.
-  * Daily candles: AngelOne historical API (getCandleData, its own limit of 3 a second; 16 calls every 15 minutes,
-    0.4 s apart, counted in the meter) while the session is saved, Yahoo otherwise or when AngelOne has no answer.
+  * Daily candles (17 Dec 2026): the finished candles are fetched ONCE A DAY per stock (NIFTY + bottom 15, ~16
+    getCandleData calls a day, SHOP_CANDLE_GAP 1.2 s apart because the bots share that endpoint) and kept in
+    state/shop_candles.json; a refused call ("exceeding access rate") waits 3 s / 10 s, then AngelOne history rests
+    SHOP_CANDLE_REST (300 s). Yahoo is the backup, SHOP_YAHOO_GAP (3 s) apart, resting SHOP_YAHOO_REST (900 s) after
+    a 429. Today's candle for all of them is ONE batched FULL quote every 15 minutes (1 price call). If both sources
+    fail, the last saved candles are used and the tab says so.
   * Google News: 15 calls every 30 minutes.
 
 Settings (/etc/trade-config/dashboard.env, all optional)
@@ -46,6 +51,7 @@ Settings (/etc/trade-config/dashboard.env, all optional)
   SHOP_ACTIVE_FROM=08:12 SHOP_ACTIVE_UNTIL=16:24 (always refreshing in this window) SHOP_DIGEST_AT=09:00 ("" = off)
   SHOP_ALERTS=1 SHOP_ALERT_LEVEL=strong (or early) SHOP_ALERT_FROM=09:45 SHOP_ALERT_UNTIL=15:30
   SHOP_AO_MAX_PCT=85 SHOP_OI_SECS=900 SHOP_MARKET_ALWAYS=1 (0 = only while the tab is viewed) SHOP_NEWS=1
+  SHOP_CANDLE_GAP=1.2 SHOP_CANDLE_REST=300 SHOP_YAHOO_GAP=3 SHOP_YAHOO_REST=900
 
 Run `python3 dashboard/shopping.py --scrip` to rebuild the slim F&O scrip file by hand (the dashboard does it once
 a day in a child process, so the 40 MB download never sits in the dashboard's memory).
@@ -197,16 +203,41 @@ def read_sheet(client_factory, sheet_id, sa_file=""):
 
 # ---------------------------------------------------------------- candles (Yahoo, daily)
 YAHOO_ERR = {"last": ""}     # why the last Yahoo call failed (shown on the tab)
+# Yahoo answers 429 to bursts from one address. Calls are spaced YAHOO_GAP seconds apart, a 429 is never retried
+# at once, and after one Yahoo is left alone for YAHOO_REST seconds (the tab says until when).
+YAHOO_GAP = float(os.environ.get("SHOP_YAHOO_GAP", "3"))
+YAHOO_REST = float(os.environ.get("SHOP_YAHOO_REST", "900"))
+_YAHOO = {"last_call": 0.0, "rest_until": 0.0}
+
+
+def _yahoo_pace():
+    wait = YAHOO_GAP - (time.time() - _YAHOO["last_call"])
+    if wait > 0:
+        time.sleep(wait)
+    _YAHOO["last_call"] = time.time()
+
+
+def yahoo_resting():
+    """'' or why Yahoo is not being asked right now (resting after a 429)."""
+    if time.time() < _YAHOO["rest_until"]:
+        until = dt.datetime.fromtimestamp(_YAHOO["rest_until"], IST).strftime("%H:%M")
+        return f"Yahoo: resting after 429 (too many requests) until {until}"
+    return ""
 
 
 def yahoo_daily(ysym, rng="1y", timeout=20):
     """{'t': [date], 'o','h','l','c','v': [...]} oldest first, or None. Today's candle is the day so far."""
     last = None
-    for attempt in range(3):
+    rest = yahoo_resting()
+    if rest:
+        YAHOO_ERR["last"] = rest
+        return None
+    for attempt in range(2):
         host = "query1" if attempt % 2 == 0 else "query2"
         url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ysym)}?"
                + urllib.parse.urlencode({"range": rng, "interval": "1d"}))
         try:
+            _yahoo_pace()
             try:
                 import requests   # same client as hm_daily.py, which Yahoo answers from the VM
                 rr = requests.get(url, headers=UA, timeout=timeout)
@@ -241,7 +272,10 @@ def yahoo_daily(ysym, rng="1y", timeout=20):
             return out
         except Exception as e:
             last = e
-            time.sleep(1 + attempt)
+            if "429" in str(e) or "too many requests" in str(e).lower():
+                _YAHOO["rest_until"] = time.time() + YAHOO_REST
+                break
+            time.sleep(2 + 2 * attempt)
     YAHOO_ERR["last"] = "Yahoo: " + (str(last)[:90] or type(last).__name__)
     print(f"shopping: Yahoo {ysym}: {last}", flush=True)
     return None
@@ -272,6 +306,46 @@ def ao_daily(smart, token, exchange="NSE", days=400, now=None):
         for k, v in zip("ohlcv", vals):
             out[k].append(v)
     return out if len(out["t"]) >= 30 else None
+
+
+CANDLE_CACHE_FILE = os.path.join(STATE_DIR, "shop_candles.json")
+
+
+def history_only(c, today):
+    """The finished daily candles (before today): what the cache keeps. Today's candle comes from a quote."""
+    if not c:
+        return None
+    n = sum(1 for d in c["t"] if d < today)
+    return {k: list(v[:n]) for k, v in c.items()} if n >= 30 else None
+
+
+def candles_to_json(c):
+    return {**{k: c[k] for k in "ohlcv"}, "t": [d.isoformat() for d in c["t"]]}
+
+
+def candles_from_json(j):
+    try:
+        return {**{k: [float(x) for x in j[k]] for k in "ohlcv"}, "t": [dt.date.fromisoformat(x) for x in j["t"]]}
+    except Exception:
+        return None
+
+
+def with_today(hist, q):
+    """History + today's candle from a FULL quote {open, high, low, ltp, tradeVolume, exchTradeTime}, if the quote
+    is for a day after the last finished candle (on a holiday the quote is the last session's, already in history)."""
+    if not hist or not q:
+        return hist
+    try:
+        day = dt.datetime.strptime(str(q.get("exchTradeTime") or q.get("exchFeedTime"))[:11], "%d-%b-%Y").date()
+    except Exception:
+        day = now_ist().date()
+    o, h, l, c = (_f(q.get(k)) for k in ("open", "high", "low", "ltp"))
+    if not (o and h and l and c) or day <= hist["t"][-1]:
+        return hist
+    out = {k: list(v) for k, v in hist.items()}
+    for k, v in zip("tohlcv", (day, o, h, l, c, _f(q.get("tradeVolume")) or 0.0)):
+        out[k].append(v)
+    return out
 
 
 def rsi_series(closes, n=14):
@@ -985,6 +1059,13 @@ class ShopDesk:
         self.ao_login = g("SHOP_AO_LOGIN", "1") != "0"
         self.ao_login_from = g("SHOP_AO_LOGIN_FROM", "09:15")
         self.ao_login_tried = 0.0
+        # AngelOne history (getCandleData, ~3/s for the whole account, shared with the bots): spacing + rest
+        self.candle_gap = float(g("SHOP_CANDLE_GAP", "1.2"))
+        self.candle_rest = float(g("SHOP_CANDLE_REST", "300"))
+        self.ao_hist_last, self.ao_hist_rest = 0.0, 0.0
+        global YAHOO_GAP, YAHOO_REST
+        YAHOO_GAP = float(g("SHOP_YAHOO_GAP", str(YAHOO_GAP)))
+        YAHOO_REST = float(g("SHOP_YAHOO_REST", str(YAHOO_REST)))
         self.client_factory, self.v2_sheet, self.sa_file, self.demo = client_factory, v2_sheet, sa_file, demo
         self.lock = threading.Lock()
         self.viewed = 0.0
@@ -1058,50 +1139,142 @@ class ShopDesk:
             self.scrip = sc
         self.at["scrip"] = time.time()
 
+    def _load_candle_cache(self):
+        try:
+            with open(CANDLE_CACHE_FILE) as f:
+                return json.load(f)
+        except Exception:
+            return {}
+
+    def _save_candle_cache(self, cache):
+        if self.demo:
+            return
+        try:
+            d = os.path.dirname(CANDLE_CACHE_FILE)
+            os.makedirs(d, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=d, prefix=".shopc_")
+            with os.fdopen(fd, "w") as f:
+                json.dump(cache, f)
+            os.replace(tmp, CANDLE_CACHE_FILE)
+        except Exception as e:
+            print(f"shopping: candle cache not saved: {e}", flush=True)
+
+    def _ao_history(self, smart, aos, sym, token, exch="NSE"):
+        """(candles or None, why). getCandleData is shared with the bots (ORB Retest every minute, Adaptive,
+        ETF, HM): calls are spaced SHOP_CANDLE_GAP s apart, a refused call ("exceeding access rate") waits and is
+        tried twice more, and after that AngelOne history is left alone for SHOP_CANDLE_REST s."""
+        if time.time() < self.ao_hist_rest:
+            return None, "AngelOne: resting after 'exceeding access rate' until " + \
+                dt.datetime.fromtimestamp(self.ao_hist_rest, IST).strftime("%H:%M")
+        why = "AngelOne sent no candles"
+        for attempt in range(3):
+            wait = self.candle_gap - (time.time() - self.ao_hist_last)
+            if wait > 0:
+                time.sleep(wait)
+            self.ao_hist_last = time.time()
+            try:
+                aos.quote_meter("getCandleData", add=1)
+                c = ao_daily(smart, token, exch)
+                return c, ("" if c else why)
+            except Exception as e:
+                rate = (aos.is_rate_error(e) if hasattr(aos, "is_rate_error") else False) \
+                    or "exceeding access rate" in str(e).lower()
+                why = "AngelOne: " + ("exceeding access rate (request limit)" if rate else str(e)[:90])
+                print(f"shopping: AngelOne candles {sym} (try {attempt + 1}): {str(e)[:160]}", flush=True)
+                if not rate:
+                    return None, why
+                time.sleep((3, 10, 0)[attempt])
+        self.ao_hist_rest = time.time() + self.candle_rest
+        return None, why
+
     def refresh_candles(self):
-        """Daily candles: AngelOne's historical API while the shared session is saved (08:10-16:25), else Yahoo.
-        One call per stock (+1 for NIFTY), counted in the shared meter as getCandleData."""
+        """Daily candles for NIFTY + the bottom 15. The finished candles (before today) are fetched once a day per
+        stock and kept in state/shop_candles.json: AngelOne's historical API first (shared session, paced),
+        Yahoo as the backup (paced, rests after a 429). Today's candle for all of them comes from ONE batched
+        AngelOne FULL quote (open/high/low/last/volume) each pass, so a 15-minute refresh costs 1 price call,
+        not 16 history calls. If both sources fail, the last saved history is used (with a note)."""
         self.at["candles"] = time.time()
         smart, aos, why = self._ao(login=True)
         eq = (self.scrip or {}).get("eq") or {}
-        src, fails, errs = set(), [], {}
-
-        def fetch(sym, token, exch="NSE"):
+        today = now_ist().date()
+        cache = self._load_candle_cache()
+        src, fails, errs, stale = set(), [], {}, {}
+        want = [("NIFTY", NIFTY_TOKEN)] + [(s["symbol"], eq.get(s["symbol"])) for s in self.bottom() if s["symbol"]]
+        hist, dirty = {}, False
+        for sym, token in want:
+            ent = cache.get(sym) or {}
+            if ent.get("fetched") == today.isoformat():
+                h = candles_from_json(ent.get("candles") or {})
+                if h:
+                    hist[sym] = h
+                    src.add(ent.get("src") or "saved")
+                    continue
             ao_err = why or ("no AngelOne token for " + sym)
+            h = None
             if smart and token:
-                try:
-                    aos.quote_meter("getCandleData", add=1)
-                    c = ao_daily(smart, token, exch)
-                    time.sleep(0.4)          # AngelOne: 3 historical calls a second
-                    if c:
-                        src.add("AngelOne")
-                        return c
-                    ao_err = "AngelOne sent no candles"
-                except Exception as e:
-                    ao_err = "AngelOne: " + str(e)[:90]
-                    print(f"shopping: AngelOne candles {sym}: {e}", flush=True)
-            c = yahoo_daily("^NSEI" if sym == "NIFTY" else sym + ".NS")
-            if c:
-                src.add("Yahoo")
-            else:
-                errs[sym] = f"{ao_err}; {YAHOO_ERR['last'] or 'Yahoo did not answer'}"
-            return c
+                c, e = self._ao_history(smart, aos, sym, token)
+                h = history_only(c, today)
+                if h:
+                    src.add("AngelOne")
+                    ent = {"fetched": today.isoformat(), "src": "AngelOne"}
+                else:
+                    ao_err = e or "AngelOne sent too few candles"
+            if not h:
+                h = history_only(yahoo_daily("^NSEI" if sym == "NIFTY" else sym + ".NS"), today)
+                if h:
+                    src.add("Yahoo")
+                    ent = {"fetched": today.isoformat(), "src": "Yahoo"}
+                else:
+                    errs[sym] = f"{ao_err}; {YAHOO_ERR['last'] or 'Yahoo did not answer'}"
+            if h:
+                cache[sym] = {**ent, "candles": candles_to_json(h)}
+                dirty = True
+            elif (cache.get(sym) or {}).get("candles"):
+                h = candles_from_json(cache[sym]["candles"])
+                if h:
+                    stale[sym] = h["t"][-1].isoformat()
+            if h:
+                hist[sym] = h
+        if dirty:
+            keep = {sym for sym, _ in want}
+            cache = {k: v for k, v in cache.items() if k in keep or v.get("fetched") == today.isoformat()}
+            self._save_candle_cache(cache)
 
-        nifty = fetch("NIFTY", NIFTY_TOKEN)
+        # today's candle: one FULL quote for every token (counted in the shared meter like the bots' calls)
+        quotes = {}
+        toks = {str(t): sym for sym, t in want if t and sym in hist}
+        if smart and toks and today.weekday() < 5:
+            try:
+                for i in range(0, len(toks), 50):
+                    part = list(toks)[i:i + 50]
+                    aos.quote_meter("getMarketData", add=1)
+                    res = smart.getMarketData("FULL", {"NSE": part}) or {}
+                    for q in (res.get("data") or {}).get("fetched") or []:
+                        sym = toks.get(str(q.get("symbolToken")))
+                        if sym:
+                            quotes[sym] = q
+            except Exception as e:
+                print(f"shopping: today's candle quote: {str(e)[:160]}", flush=True)
+        if quotes:
+            src.add("AngelOne quote")
+
+        nifty = with_today(hist.get("NIFTY"), quotes.get("NIFTY"))
+        if not nifty:
+            fails_n = errs.get("NIFTY")
+            if fails_n:
+                print(f"shopping: no NIFTY candles: {fails_n}", flush=True)
         res = {}
-        for s in self.bottom():
-            if not s["symbol"]:
-                continue
-            c = fetch(s["symbol"], eq.get(s["symbol"]))
+        for sym, _ in want[1:]:
+            c = with_today(hist.get(sym), quotes.get(sym))
             if not c:
-                fails.append(s["symbol"])
+                fails.append(sym)
                 continue
             try:
-                res[s["symbol"]] = analyse(c, nifty)
+                res[sym] = analyse(c, nifty)
             except Exception as e:
-                fails.append(s["symbol"])
-                errs[s["symbol"]] = f"chart check failed: {str(e)[:90]}"
-                print(f"shopping: analyse {s['symbol']}: {e}", flush=True)
+                fails.append(sym)
+                errs[sym] = f"chart check failed: {str(e)[:90]}"
+                print(f"shopping: analyse {sym}: {e}", flush=True)
         now = now_ist()
         with self.lock:
             if res:
@@ -1111,13 +1284,17 @@ class ShopDesk:
             self.st["candle_fail"] = {k: errs.get(k, "no candles") for k in fails}
             if res:
                 self.st["candles_src"] = " + ".join(sorted(src))
+            notes = []
             if fails:
                 first = errs.get(fails[0], "no candles")
-                self.st["candles_note"] = (f"no chart data for {len(fails)} of {len(fails) + len(res)} stocks "
-                                           f"({first}); trying again in a few minutes")
-            else:
-                self.st["candles_note"] = ""
-        if fails and in_window(self.active_from, self.active_until):
+                notes.append(f"no chart data for {len(fails)} of {len(fails) + len(res)} stocks "
+                             f"({first}); trying again in a few minutes")
+            st_stocks = [k for k in stale if k != "NIFTY"]
+            if st_stocks:
+                notes.append(f"{len(st_stocks)} stock(s) on saved candles to {min(stale[k] for k in st_stocks)} "
+                             "(AngelOne and Yahoo busy); refreshing again in a few minutes")
+            self.st["candles_note"] = "; ".join(notes)
+        if (fails or stale) and in_window(self.active_from, self.active_until):
             self.at["candles"] = time.time() - 900 + 180    # active window: try again in 3 minutes, not 15
 
     def refresh_news(self):

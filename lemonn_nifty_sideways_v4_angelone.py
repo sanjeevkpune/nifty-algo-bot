@@ -9,7 +9,7 @@ The AngelOne copy of lemonn_nifty_sideways_v4_dhan.py (deleted 8 Dec 2026; git h
   * NIFTY weekly options (nearest expiry), AO_V4_NUM_LOTS lots (default 5), intraday, one trade a day.
   * Entry 10:20-10:25 (moved from 10:00 on 8 Dec 2026, user), only if ALL of these hold:
       - opening gap vs previous close <= 0.5%
-      - 09:15-09:59 NIFTY range <= 140 points (kept at 09:59 when the entry moved to 10:20; backtest 8 Dec 2026)
+      - 09:15-09:59 NIFTY range <= 140 points +ORB_TOL_PCT % (default 5% = 147, 17 Dec 2026; range kept at 09:59 when the entry moved to 10:20)
       - 0 to 3 NSE trading days to the weekly expiry
       - at least 2 of these 4 "sideways" signs:
           1. India VIX <= previous close + 3%
@@ -66,6 +66,7 @@ if os.path.exists(CONFIG_ENV_PATH):
 
 import requests
 import angelone_broker as ab
+import sheet_sync    # sheet rows written as they happen, resent when Google is busy (17 Dec 2026)
 import hand_close    # legs the user closed by hand in the AngelOne app (10 Dec 2026)
 from hedge_pick import choose_hedge
 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
@@ -101,6 +102,9 @@ SPOT_EXCH, SPOT_TOKEN = ab.SPOT[INDEX]
 STRIKE_STEP = 50
 MAX_GAP_PCT = 0.50
 MAX_ORB_PTS = 140.0
+# 17 Dec 2026 (user): a range up to ORB_TOL_PCT % over the limit still enters (Bot settings workflow, default 5).
+ORB_TOL_PCT = float(os.environ.get("ORB_TOL_PCT", "5") or 5)
+MAX_ORB_ALLOWED = round(MAX_ORB_PTS * (1 + ORB_TOL_PCT / 100.0), 2)
 MAX_DTE = 3
 MIN_SCORE = 2
 VIX_MAX_RISE = 1.03
@@ -444,12 +448,12 @@ class LemonnV4AngelBot:
 
         I["score"] = int(s1) + int(s2) + int(s3) + int(s4)
         checks = {"gap": I.get("gap_pct") is None or I["gap_pct"] <= MAX_GAP_PCT,
-                  "orb": I["orb_pts"] <= MAX_ORB_PTS, "dte": I["dte"] <= MAX_DTE, "score": I["score"] >= MIN_SCORE}
+                  "orb": I["orb_pts"] <= MAX_ORB_ALLOWED, "dte": I["dte"] <= MAX_DTE, "score": I["score"] >= MIN_SCORE}
         ok = all(checks.values())
         mk = lambda b: "✅" if b else "❌"
         tg(f"🧭 NIFTY v4 {ENTRY_HHMM} check\n"
            f"{mk(checks['gap'])} Gap {I.get('gap_pct')}% (max {MAX_GAP_PCT}%)\n"
-           f"{mk(checks['orb'])} 09:15-{ORB_LAST_HHMM} range {I['orb_pts']} pts (max {MAX_ORB_PTS:.0f})\n"
+           f"{mk(checks['orb'])} 09:15-{ORB_LAST_HHMM} range {I['orb_pts']} pts (max {MAX_ORB_PTS:.0f} +{ORB_TOL_PCT:g}% = {MAX_ORB_ALLOWED:g})\n"
            f"{mk(checks['dte'])} {I['dte']} trading day(s) to expiry {self.expiry} (max {MAX_DTE})\n"
            f"{mk(checks['score'])} Sideways score {I['score']}/4 (need {MIN_SCORE}):\n"
            f"   {mk(s1)} VIX {I.get('vix')} vs prev {I.get('vix_prev')}\n"
@@ -619,6 +623,7 @@ class LemonnV4AngelBot:
         last_ok, alerted = time.time(), False
         last_hc = time.time()
         while now_ist() < exit_at and not self.halted:
+            self.sync_sheet()              # an exit (stop, hand close) reaches the sheet within the minute
             active = [l for l in self.legs if l.active]
             if not active:
                 break
@@ -912,31 +917,64 @@ class LemonnV4AngelBot:
         vals = dict(zip(header, row))
         ws.append_row([vals.get(h, "") for h in have], value_input_option="USER_ENTERED")
 
-    def log_sheet(self):
-        if self.logged or not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
-            return
+    def _sheet_rows(self):
         I = self.info
+        trades = [[str(self.today), INDEX, l.session, l.opt_type + (" hedge" if l.is_hedge else ""), l.side, l.symbol,
+                   l.qty, l.entry_px, "" if l.active else l.exit_px, l.exit_reason or ("OPEN" if l.active else ""),
+                   round(l.pnl(l.exit_px), 2) if not l.active else "", PAPER_MODE] for l in self.legs]
+        row = [str(self.today), I.get("gap_pct"), I.get("orb_pts"), I.get("dte"), I.get("vix"), I.get("vix_prev"),
+               I.get("fut_vwap_pct"), I.get("straddle_920"), I.get("straddle_1000"), I.get("adx"), I.get("score"),
+               I.get("decision", ""), I.get("strike"), I.get("combined_entry"), I.get("stop_level"),
+               I.get("entry_time"), I.get("exit_time"),
+               ", ".join(sorted({l.exit_reason for l in self.legs if l.exit_reason})),
+               round(self.realized_pnl, 2) if self.legs else 0, NUM_LOTS, PAPER_MODE,
+               I.get("margin_needed"), I.get("funds_free"), I.get("margin_no_hedge"), I.get("hedge_ce"),
+               I.get("hedge_pe"), I.get("hedge_cost")]
+        return trades, ["" if v is None else v for v in row]
+
+    def sync_sheet(self, force: bool = False) -> bool:
+        """Write today's rows as they happen (17 Dec 2026): the AO_v4_Daily row and one AO_v4_Trades row per leg at
+        entry (legs marked OPEN), updated in place at every exit and at day end. Before, both were written only at
+        day end, so a live trade showed in the sheet and on the dashboard only at EOD. Rows are found by Date
+        (Daily) and Date + Session + Leg + Side + Symbol (Trades); only changed rows cause a write. A refused write
+        (Google busy) is tried again after 60 s; it never waits. True when the sheet has the latest rows."""
+        if not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
+            return True
+        trades, row = self._sheet_rows()
+        sig = json.dumps([trades, row], default=str)
+        if sig == getattr(self, "_sheet_sig", None):
+            return True
+        if not force and time.time() < getattr(self, "_sheet_retry_at", 0.0):
+            return False
         try:
             sh = gspread.service_account(filename=SERVICE_ACCOUNT_FILE).open_by_key(GSHEET_ID_V2)
-            if self.legs:
-                self._tab(sh, TRADES_TAB, self.TRADES_HEADER).append_rows(
-                    [[str(self.today), INDEX, l.session, l.opt_type + (" hedge" if l.is_hedge else ""), l.side, l.symbol, l.qty, l.entry_px, l.exit_px,
-                      l.exit_reason, round(l.pnl(l.exit_px), 2) if not l.active else "", PAPER_MODE]
-                     for l in self.legs], value_input_option="USER_ENTERED")
-            row = [str(self.today), I.get("gap_pct"), I.get("orb_pts"), I.get("dte"), I.get("vix"), I.get("vix_prev"),
-                   I.get("fut_vwap_pct"), I.get("straddle_920"), I.get("straddle_1000"), I.get("adx"), I.get("score"),
-                   I.get("decision", ""), I.get("strike"), I.get("combined_entry"), I.get("stop_level"),
-                   I.get("entry_time"), I.get("exit_time"),
-                   ", ".join(sorted({l.exit_reason for l in self.legs if l.exit_reason})),
-                   round(self.realized_pnl, 2) if self.legs else 0, NUM_LOTS, PAPER_MODE,
-                   I.get("margin_needed"), I.get("funds_free"), I.get("margin_no_hedge"), I.get("hedge_ce"),
-                   I.get("hedge_pe"), I.get("hedge_cost")]
-            self._append_by_header(self._tab(sh, SHEET_TAB, self.HEADER), self.HEADER,
-                                   ["" if v is None else v for v in row])
-            self.logged = True
-            self.save_state()
+            if trades:
+                sheet_sync.upsert_keyed(self._tab(sh, TRADES_TAB, self.TRADES_HEADER), self.TRADES_HEADER,
+                                        ["Date", "Session", "Leg", "Side", "Symbol"], trades)
+            sheet_sync.upsert_keyed(self._tab(sh, SHEET_TAB, self.HEADER), self.HEADER, ["Date"], [row])
+            self._sheet_sig = sig
+            return True
         except Exception as e:
-            print(f"⚠️ Sheet logging failed: {e}")
+            self._sheet_retry_at = time.time() + 60
+            print(f"⚠️ Sheet logging failed (tried again in 60s): {e}")
+            return False
+
+    def log_sheet(self):
+        """Day-end write (also on skip days). A busy sheet gets up to 3 tries over a minute: the positions are
+        closed by now, so a short wait harms nothing."""
+        if self.logged or not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
+            pass
+        else:
+            for wait in (20, 40, 0):
+                if self.sync_sheet(force=True):
+                    self.logged = True
+                    self.save_state()
+                    break
+                if wait:
+                    time.sleep(wait)
+            else:
+                tg("⚠️ NIFTY v4: Google Sheet busy, today's AO_v4 rows not written. They are written on the next run "
+                   "(the Live P&L row has its own resend).")
         if not PAPER_MODE and self.legs and not getattr(self, "ledger_logged", False):
             closed = [l for l in self.legs if not l.active]
             ch = sum(live_ledger.option_charges(l.side, l.qty, l.entry_px, l.exit_px, EXCH) for l in self.legs)
@@ -960,6 +998,8 @@ class LemonnV4AngelBot:
             return print("Weekend - nothing to trade.")
         self.load_state()
         if self.phase == "done":
+            if not self.logged:
+                self.log_sheet()           # the day-end write had failed (Google busy): try again now
             return print("Today's NIFTY v4 session is already complete.")
         if is_holiday(self.today):
             self.phase, self.info["decision"] = "done", "SKIP: NSE holiday"
@@ -969,6 +1009,7 @@ class LemonnV4AngelBot:
         if event:
             self.phase, self.info["decision"] = "done", f"SKIP: event day ({event})"
             self.save_state()
+            self.log_sheet()               # the day's row (was missing on event days, e.g. 10 Dec 2026)
             return tg(f"📅 NIFTY v4: no trade today. Key market event: {event}.")
         self.broker.login()
         self.load_master()
@@ -1000,6 +1041,7 @@ class LemonnV4AngelBot:
                 return self.finish("entry failed")
             self.phase = "open"
             self.save_state()
+            self.sync_sheet(force=True)    # entry rows now, not at day end
 
         if self.phase == "open":
             self.monitor()

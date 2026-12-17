@@ -17,7 +17,7 @@ The AngelOne copy of dhan_improved_with_filters.py (Lemonn dual-session v3 on Dh
     next +Rs109k (expiry days +Rs27k), drawdown -Rs73k; skip +Rs82k, drawdown -Rs51k. The next-expiry edge
     is fill-sensitive: next-week premiums are ~6x bigger, so slippage costs more (SENSEX next-week chain is thinner).
   * Day skipped if the index opens more than 0.50% away from the previous close.
-  * MORNING 09:50-10:00: only if the 09:15-09:50 range is within the ORB limit.
+  * MORNING 09:50-10:00: only if the 09:15-09:50 range is within the ORB limit +ORB_TOL_PCT % (default 5%, 17 Dec 2026).
     Premium-matched OTM1-OTM4 short strangle (default OTM2).
     50% stop per leg; once one leg is stopped, the survivor's stop moves to entry + 10%.
     Time exit 14:15 (NIFTY) / 13:30 (SENSEX).
@@ -77,6 +77,7 @@ if os.path.exists(CONFIG_ENV_PATH):
 
 import requests
 import angelone_broker as ab
+import sheet_sync    # sheet rows written as they happen, resent when Google is busy (17 Dec 2026)
 import hand_close    # legs the user closed by hand in the AngelOne app (10 Dec 2026)
 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
 from hedge_pick import choose_hedge
@@ -126,6 +127,9 @@ EXCH = P["exch"]
 SPOT_EXCH, SPOT_TOKEN = ab.SPOT[INDEX]
 STRIKE_STEP = P["step"]
 MAX_ORB_PTS = P["orb"]
+# 17 Dec 2026 (user): a range up to ORB_TOL_PCT % over the limit still enters (Bot settings workflow, default 5).
+ORB_TOL_PCT = float(os.environ.get("ORB_TOL_PCT", "5") or 5)
+MAX_ORB_ALLOWED = round(MAX_ORB_PTS * (1 + ORB_TOL_PCT / 100.0), 2)
 M_ENTRY, M_ENTRY_LAST, M_EXIT = (9, 50), (10, 0), P["m_exit"]
 A_ENTRY, A_ENTRY_LAST, A_EXIT = P["a_entry"], P["a_last"], (15, 10)  # 7 Dec 2026 (user)
 
@@ -361,27 +365,33 @@ class LemonnDualAngelBot:
         return False
 
     def orb_too_wide(self) -> bool:
+        """True when the 09:15-09:50 range is wider than the limit + ORB_TOL_PCT % (17 Dec 2026, user)."""
         orb_end = at_ist(self.today, *M_ENTRY)
         o = self.spot_ohlc()
         hi = float(o.get("high") or 0)
         lo = float(o.get("low") or 0) or float("inf")
+        lim = f"{MAX_ORB_PTS:.0f} +{ORB_TOL_PCT:g}% = {MAX_ORB_ALLOWED:g}"
         if now_ist() < orb_end:
-            log(f"🔍 Watching {INDEX} 09:15-09:50 range (limit {MAX_ORB_PTS:.0f} pts)...")
+            log(f"🔍 Watching {INDEX} 09:15-09:50 range (limit {lim} pts)...")
         while now_ist() < orb_end:
             s = self.get_spot()
             if s > 0:
                 hi, lo = max(hi, s), min(lo, s)
-                if hi - lo > MAX_ORB_PTS:
+                if hi - lo > MAX_ORB_ALLOWED:
                     self.info["orb_pts"] = round(hi - lo, 1)
-                    tg(f"🛑 ORB filter: range {hi - lo:.1f} pts > {MAX_ORB_PTS:.0f}. Skipping morning session.")
+                    tg(f"🛑 ORB filter: range {hi - lo:.1f} pts > {lim}. Skipping morning session.")
                     return True
             time.sleep(10)
         if hi > 0 and lo < float("inf"):
             self.info["orb_pts"] = round(hi - lo, 1)
-            if hi - lo > MAX_ORB_PTS:
-                tg(f"🛑 ORB filter: range {hi - lo:.1f} pts > {MAX_ORB_PTS:.0f}. Skipping morning session.")
+            if hi - lo > MAX_ORB_ALLOWED:
+                tg(f"🛑 ORB filter: range {hi - lo:.1f} pts > {lim}. Skipping morning session.")
                 return True
-            log(f"✅ Opening range OK: {hi - lo:.1f} pts")
+            if hi - lo > MAX_ORB_PTS:
+                tg(f"ℹ️ ORB {hi - lo:.1f} pts is over {MAX_ORB_PTS:.0f} but within +{ORB_TOL_PCT:g}% "
+                   f"({MAX_ORB_ALLOWED:g}): morning session goes ahead.")
+            else:
+                log(f"✅ Opening range OK: {hi - lo:.1f} pts")
         return False
 
     # ---------------- strikes (same logic as the Dhan bot)
@@ -962,18 +972,38 @@ class LemonnDualAngelBot:
                                ", ".join(sorted({l.exit_reason for l in shorts if l.exit_reason})), ref=ref)
             done.add(ref)
 
-    def flush_sheet(self, force: bool = False, include_open: bool = False):
+    def flush_sheet(self, force: bool = False, include_open: bool = True):
+        """Each leg's AO_Dual_v3 row is written when the leg opens (Reason OPEN) and updated in place when it closes
+        (17 Dec 2026; before, an open leg reached the sheet only at day end, so the dashboard showed a live session
+        late). Rows are matched by Date + Index + Session + Side + Symbol; only legs whose row changed are sent.
+        A refused write (Google busy) is tried again 60 s later from the monitor loop."""
         self.ledger_live_legs()        # Live P&L has its own sheet settings and outbox (live_ledger.py)
         if not gspread or not GSHEET_ID_V2 or not os.path.exists(SERVICE_ACCOUNT_FILE):
             return
-        todo = [l for l in self.legs if not l.sheet_logged and (include_open or not l.active)]
-        if not todo or (not force and time.time() < self._sheet_retry_at):
+        sigs = self.__dict__.setdefault("_sheet_sigs", {})
+        rows = {}
+        for l in self.legs:
+            if l.active and not include_open:
+                continue
+            row = self._row(l)
+            if l.active:
+                row[8], row[9] = "", "OPEN"
+            k = (l.session, l.side, l.symbol)
+            if l.sheet_logged and not l.active and k not in sigs:
+                continue                          # written before a restart, already final
+            if sigs.get(k) != json.dumps(row, default=str):
+                rows[k] = row
+        if not rows or (not force and time.time() < self._sheet_retry_at):
             return
         try:
             ws = self._sheet()
-            ws.append_rows([self._by_header(self._row(l)) for l in todo])
-            for l in todo:
-                l.sheet_logged = True
+            sheet_sync.upsert_keyed(ws, LEG_HEADER, ["Date", "Index", "Session", "Side", "Symbol"], list(rows.values()))
+            for l in self.legs:
+                k = (l.session, l.side, l.symbol)
+                if k in rows:
+                    sigs[k] = json.dumps(rows[k], default=str)
+                    if not l.active:
+                        l.sheet_logged = True
             self.save_state()
         except Exception as e:
             self._ws = None
@@ -981,7 +1011,7 @@ class LemonnDualAngelBot:
             print(f"⚠️ Sheet logging failed (will retry): {e}")
 
     def log_sheet(self):
-        self.flush_sheet(force=True, include_open=True)
+        self.flush_sheet(force=True)
 
     def pm_gate(self) -> Tuple[bool, str]:
         """Skip the afternoon when the intraday bots' combined day P&L is already >= 0 (pm_gate.py, 9 Dec 2026)."""
@@ -1045,6 +1075,7 @@ class LemonnDualAngelBot:
                     if spot > 0:
                         ce_k, pe_k = self.select_strikes(spot, "MORNING_OTM2")
                         if self.deploy_session("MORNING_OTM2", ce_k, pe_k):
+                            self.flush_sheet(force=True)      # the open legs reach the sheet / dashboard now
                             self.phase = "morning_open"; self.save_state()
                     else:
                         tg("⚠️ No spot price for the morning session.")
@@ -1079,6 +1110,7 @@ class LemonnDualAngelBot:
                     if spot > 0:
                         k, _ = self.select_strikes(spot, "AFTERNOON_ATM")
                         if self.deploy_session("AFTERNOON_ATM", k, k):
+                            self.flush_sheet(force=True)      # the open legs reach the sheet / dashboard now
                             self.phase = "afternoon_open"; self.save_state()
                     else:
                         tg("⚠️ No spot price for the afternoon session.")

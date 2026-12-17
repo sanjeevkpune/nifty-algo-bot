@@ -161,10 +161,17 @@ Limits it respects. From 08:12 to 16:24 on weekdays (while the shared AngelOne s
   5,000, all counted in the shared `state/ao_quota.json` meter. If the whole account has already used 85% of its
   hourly limit (`SHOP_AO_MAX_PCT`), the tab waits and retries a minute later (the bots slow themselves from 80%),
   showing the last prices with their time meanwhile.
-- Daily candles every 15 min from 08:12 to 16:24 (3 h otherwise): AngelOne historical API, one call per stock 0.4 s
-  apart (its own limit is 3 a second), counted in the meter; Yahoo when there is no session or no answer. If neither
-  answers, each card shows "No chart data" with the reason (AngelOne's and Yahoo's answer) and the tab tries
-  again every 3 minutes in that window. If no shared session is saved by 09:15 (the 08:10 login failed), the chart
+- Daily candles (changed 17 Dec 2026 after "exceeding access rate" / Yahoo 429 left 10 of 15 cards empty): the
+  finished candles (before today) are fetched **once a day** per stock and kept in `state/shop_candles.json`, so
+  about 16 AngelOne history calls a day instead of 16 every 15 minutes. AngelOne's historical API first
+  (getCandleData, shared with the bots: ORB Retest every minute, Adaptive, ETF, HM), calls `SHOP_CANDLE_GAP` 1.2 s
+  apart; a refused call waits 3 s, then 10 s, and after a third refusal AngelOne history rests `SHOP_CANDLE_REST`
+  (300 s). Yahoo is the backup, calls `SHOP_YAHOO_GAP` 3 s apart, a 429 is not retried and Yahoo then rests
+  `SHOP_YAHOO_REST` (900 s). **Today's candle** for NIFTY and all 15 comes from ONE batched AngelOne FULL quote
+  (open/high/low/last/volume) every 15 min from 08:12 to 16:24 (3 h otherwise), counted in the meter. If both
+  sources fail, the last saved candles are used and the tab says from which day; with nothing saved at all, each
+  card shows "No chart data" with the reason (AngelOne's and Yahoo's answer). Either way it tries again every
+  3 minutes in that window. If no shared session is saved by 09:15 (the 08:10 login failed), the chart
   check logs in once (at most every 10 min, never after 16:24) and saves the session for everyone, the same
   fallback the bots use after 09:14 (`SHOP_AO_LOGIN=0` turns it off, `SHOP_AO_LOGIN_FROM=09:15`). News every 30 min. The scrip master (40 MB) is fetched
   once a day in a child process and slimmed to `state/shop_scrip.json` (options, futures, lot sizes). The last
