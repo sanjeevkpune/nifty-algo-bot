@@ -244,6 +244,23 @@ flat = [{"exchange": "NFO", "tradingsymbol": "ADANIPOWER29DEC26170PE", "symbolto
 ws, plan, sent = run(H, cl, positions=flat)
 check("close of an unrecorded position: nothing booked, asks", len(ws.values) == 1 and sent and "button" in sent[0], (ws.values, sent))
 
+# 10d. the real 17 Dec trade book: no symboltoken in the rows, several stocks traded -> each contract on its own
+SCRIP["opt"]["SHRIRAMFIN"] = [["2027-01-25", 840.0, "PE", "SHRIRAMFIN25JAN27840PE", "139103", 825]]
+with open(sp.SCRIP_FILE, "w") as f:
+    json.dump(SCRIP, f)
+TOK = ar._scrip_tokens(SCRIP)
+nt = [fill(cg_sym, "", "BUY", 850, 5.0, "09:25:10", "C1"),
+      fill("SHRIRAMFIN25JAN27840PE", "", "SELL", 1650, 25.5, "10:30:00", "S1")]
+pos2 = [dict(cg_pos[0]), {"exchange": "NFO", "tradingsymbol": "SHRIRAMFIN25JAN27840PE", "symboltoken": "139103",
+                          "netqty": "-1650", "sellqty": "1650", "buyqty": "0"}]
+real = cg_closed + [["ST-20261217-103030-SHRIRAMFIN-0e9a-1", "ST-20261217-103030-SHRIRAMFIN-0e9a", "2026-12-17 10:30",
+                     "SHRIRAMFIN", "PE", "SELL", "SHRIRAMFIN25JAN27840PE", "139103", "NFO", "2027-01-25", "840", "2",
+                     "825", "1650", "21.25", "OPEN", "", "", "", "", "", "", "2026-12-17 10:30"]]
+ws, plan, sent = run(real, nt, positions=pos2)
+check("17 Dec real case: nothing new, nothing changed (both legs already recorded)",
+      not plan.appends and not plan.updates and not sent, (plan.appends, plan.log))
+check("contract found by symbol when the token is missing", ar.contract(nt[1], TOK)["token"] == "139103")
+
 # 11. the seen list keeps stocks that left the list
 seen = ar.list_symbols(TODAY)
 with open(sp.ANALYSIS_FILE, "w") as f:

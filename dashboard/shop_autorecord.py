@@ -131,8 +131,10 @@ def _scrip_tokens(scrip):
     for stock, rows in ((scrip or {}).get("opt") or {}).items():
         for r in rows:   # [expiry, strike, CE/PE, symbol, token, lot]
             out[("NFO", str(r[4]))] = {"stock": stock, "expiry": r[0], "strike": r[1], "instrument": r[2], "symbol": r[3], "lot": r[5]}
+            out[("SYM", "NFO", str(r[3]).upper())] = str(r[4])
     for stock, tok in ((scrip or {}).get("eq") or {}).items():
         out.setdefault(("NSE", str(tok)), {"stock": stock, "instrument": "EQ", "symbol": stock + "-EQ", "lot": 1, "expiry": "", "strike": ""})
+        out[("SYM", "NSE", f"{stock}-EQ")] = str(tok)
     return out
 
 
@@ -142,7 +144,9 @@ def contract(row, tokmap):
     tok = str(row.get("symboltoken") or "")
     exch = str(row.get("exchange") or "").upper()
     sym = str(row.get("tradingsymbol") or "").upper()
-    hit = tokmap.get((exch, tok))     # token numbers repeat across exchanges: always with the exchange
+    if not tok:     # AngelOne's trade book can leave symboltoken empty (17 Dec 2026): find it by the symbol
+        tok = str(tokmap.get(("SYM", exch, sym)) or "")
+    hit = tokmap.get((exch, tok)) if tok else None     # token numbers repeat across exchanges: always with the exchange
     if hit:
         return dict(hit, token=tok, exch=exch)
     if exch == "NFO":
@@ -294,11 +298,15 @@ def build(fills, sheet_values, today, now=None, positions=None, tokmap=None, sto
     tday = today.isoformat()
     by_tok = {}
     for fl in fills:
-        by_tok.setdefault((fl["exch"], str(fl["token"])), []).append(fl)
+        by_tok.setdefault((fl["exch"], str(fl["symbol"]).upper()), []).append(fl)
 
-    for (exch, tok), fl in by_tok.items():
+    for (exch, sym), fl in by_tok.items():
         c = fl[0]
-        prow = [p for p in positions or [] if str(p.get("symboltoken")) == tok and str(p.get("exchange") or "").upper() == exch]
+        tok = str(c.get("token") or "")
+
+        def same(tk, sy, ex):
+            return str(ex or "NFO").upper() == exch and (str(sy or "").upper() == sym or (tok and str(tk or "") == tok))
+        prow = [p for p in positions or [] if same(p.get("symboltoken"), p.get("tradingsymbol"), p.get("exchange"))]
         # AngelOne's position book is the check: today's bought / sold quantity must be what the fills add up to
         if prow:
             bq = sum(int(_f(p.get("buyqty")) or 0) for p in prow)
@@ -309,8 +317,7 @@ def build(fills, sheet_values, today, now=None, positions=None, tokmap=None, sto
                 plan.log.append(("warn", f"{_label(c)}: the trade book ({fb} bought, {fs} sold) does not match the position "
                                          f"book ({bq} bought, {sq} sold) today; nothing booked, record it with the button"))
                 continue
-        mine = [r for r in rows if str(r["token"]) == tok and str(r["exchange"] or "NFO").upper() == exch
-                and r["status"] in ("OPEN", "CLOSED")]
+        mine = [r for r in rows if same(r["token"], r["symbol"], r["exchange"]) and r["status"] in ("OPEN", "CLOSED")]
         # Positions carried in from earlier days (position book cfbuyqty / cfsellqty). A row the user recorded with the
         # button TODAY for a trade made days ago (17 Dec 2026: CGPOWER sold at 8.16 days back, recorded today, bought
         # back today at 5) is part of that carried position, not a new trade of today: its entry stays the row's own.
@@ -412,18 +419,18 @@ def build(fills, sheet_values, today, now=None, positions=None, tokmap=None, sto
         open_net = {}
         for r in rows:
             if r["status"] == "OPEN" and r.get("qty"):
-                k = (str(r["exchange"] or "NFO").upper(), str(r["token"]))
+                k = (str(r["exchange"] or "NFO").upper(), str(r["symbol"]).upper())
                 open_net[k] = open_net.get(k, 0) + int(r["qty"]) * (1 if r["side"] == "BUY" else -1)
         for a in plan.appends:
             if a[15] == "OPEN":
-                k = (str(a[8]).upper(), str(a[7]))
+                k = (str(a[8]).upper(), str(a[6]).upper())
                 open_net[k] = open_net.get(k, 0) + int(a[13]) * (1 if a[5] == "BUY" else -1)
         for p in positions:
             c = contract(p, tokmap)
             if not in_scope(c, stocks or set(), any_stock, eq) or c["instrument"] == "EQ":
                 continue
             net = int(_f(p.get("netqty")) or 0)
-            have = open_net.get((c["exch"], str(c["token"])), 0)
+            have = open_net.get((c["exch"], str(c["symbol"]).upper()), 0)
             if net == 0 or net == have:
                 continue
             if have == 0:
