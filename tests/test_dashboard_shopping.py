@@ -28,6 +28,7 @@ _tmp = tempfile.mkdtemp()
 sp.STATE_DIR = _tmp
 sp.ANALYSIS_FILE = os.path.join(_tmp, "shop_analysis.json")
 sp.SCRIP_FILE = os.path.join(_tmp, "shop_scrip.json")
+sp.CANDLE_CACHE_FILE = os.path.join(_tmp, "shop_candles.json")
 
 results = []
 
@@ -522,6 +523,7 @@ check("refresh_candles: AngelOne first (NIFTY + stock), Yahoo backup when AngelO
 sp.yahoo_daily = lambda *a, **k: None
 d10.st["analysis"].clear()
 d10.scrip["eq"]["ADANIGREEN"] = "NOPE"
+os.remove(sp.CANDLE_CACHE_FILE)     # nothing saved yet either
 d10.refresh_candles()
 check("refresh_candles: nothing from either -> a note on the page, not a silent 'checking'",
       "no chart data for 2 of 2 stocks" in d10.st["candles_note"], d10.st["candles_note"])
@@ -535,6 +537,121 @@ sp.in_window = lambda a, b, t=None: True
 d10.refresh_candles()
 check("refresh_candles: failure in the active window -> due again after 3 minutes",
       abs((d10.at["candles"] + 900) - (time.time() + 180)) < 5)
+
+# 11a. 17 Dec 2026: "Access denied because of exceeding access rate" / Yahoo 429 for 10 of 15 stocks.
+class RateSmart(CandleSmart):
+    """getCandleData refused for the request limit unless allowed; FULL quote gives today's candle."""
+    def __init__(self, refuse=0):
+        super().__init__()
+        self.refuse, self.full = refuse, []
+
+    def getCandleData(self, p):
+        if self.refuse:
+            self.refuse -= 1
+            raise Exception("Couldn't parse the JSON response received from the server: b'Access denied because of exceeding access rate'")
+        return super().getCandleData(p)
+
+    def getMarketData(self, mode, toks):
+        self.full.append((mode, list(toks["NSE"])))
+        return {"status": True, "data": {"fetched": [
+            {"symbolToken": t, "open": 1300, "high": 1330, "low": 1290, "ltp": 1325, "tradeVolume": 5000,
+             "exchTradeTime": dt.datetime.now(sp.IST).strftime("%d-%b-%Y %H:%M:%S")} for t in toks["NSE"]]}}
+
+
+class Meter2(Meter):
+    def __init__(self):
+        super().__init__(100)
+        self.counts = {}
+
+    def quote_meter(self, ep, add=0):
+        self.counts[ep] = self.counts.get(ep, 0) + add
+        return self.hour, 0
+
+
+naps = []
+sp.time.sleep = lambda x: naps.append(x)
+if os.path.exists(sp.CANDLE_CACHE_FILE):
+    os.remove(sp.CANDLE_CACHE_FILE)
+rs, m2 = RateSmart(), Meter2()
+d13 = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+d13.scrip = {**SCRIP, "eq": {"ADANIGREEN": "3563", "TATASTEEL": "3499"}}
+d13.st["list"] = d10.st["list"]
+d13.st["master"] = d10.st["master"]
+d13._ao = lambda login=False: (rs, m2, "")
+sp.yahoo_daily = lambda *a, **k: None
+d13.refresh_candles()
+check("cache: first pass fetches history once per symbol (NIFTY + 2) and today's candle in ONE FULL quote",
+      len(rs.asked) == 3 and len(rs.full) == 1 and rs.full[0][0] == "FULL" and len(rs.full[0][1]) == 3
+      and m2.counts == {"getCandleData": 3, "getMarketData": 1}, (rs.asked, rs.full, m2.counts))
+an = d13.st["analysis"].get("ADANIGREEN") or {}
+check("today's candle from the quote is the last candle analysed",
+      an.get("close") == 1325 and an.get("day") == dt.datetime.now(sp.IST).date().isoformat(), an)
+check("AngelOne history calls are spaced (>= 1 s between them)", naps and min(naps) >= 1.0, naps)
+for _ in range(3):
+    d13.refresh_candles()
+check("cache: later passes the same day make NO history calls, only one quote each",
+      len(rs.asked) == 3 and len(rs.full) == 4 and m2.counts["getCandleData"] == 3, (rs.asked, len(rs.full)))
+check("cache file written (survives a restart)", "ADANIGREEN" in json.load(open(sp.CANDLE_CACHE_FILE)))
+
+# access-rate refusal: waits and retries, then the stock is fine
+os.remove(sp.CANDLE_CACHE_FILE)
+naps.clear()
+rs2 = RateSmart(refuse=1)
+d14 = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+d14.scrip, d14.st["list"], d14.st["master"] = d13.scrip, d13.st["list"], d13.st["master"]
+d14._ao = lambda login=False: (rs2, Meter2(), "")
+d14.refresh_candles()
+check("access-rate refusal: waits 3 s and retries the same call, nothing missing",
+      3 in naps and not d14.st["candle_fail"] and {"ADANIGREEN", "TATASTEEL"} <= set(d14.st["analysis"]), (naps, d14.st["candle_fail"]))
+
+# refused every time: AngelOne history rests (no hammering), Yahoo backup used, stocks still analysed
+os.remove(sp.CANDLE_CACHE_FILE)
+rs3 = RateSmart(refuse=99)
+d15 = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+d15.scrip, d15.st["list"], d15.st["master"] = d13.scrip, d13.st["list"], d13.st["master"]
+d15._ao = lambda login=False: (rs3, Meter2(), "")
+ycalls = []
+sp.yahoo_daily = lambda sym, *a, **k: ycalls.append(sym) or candles(down)
+d15.refresh_candles()
+check("refused 3 times -> AngelOne history rests for the pass (3 tries, not 3 per stock), Yahoo fills all",
+      rs3.refuse == 96 and len(ycalls) == 3 and not d15.st["candle_fail"] and d15.ao_hist_rest > time.time(),
+      (rs3.refuse, ycalls, d15.st["candle_fail"]))
+
+# both down on a later day: yesterday's saved history is used, with a note, instead of "no chart data"
+cache = json.load(open(sp.CANDLE_CACHE_FILE))
+for v in cache.values():
+    v["fetched"] = "2026-01-01"
+json.dump(cache, open(sp.CANDLE_CACHE_FILE, "w"))
+sp.yahoo_daily = lambda *a, **k: None
+d15.st["analysis"].clear()
+d15.refresh_candles()
+check("both sources down -> saved candles used, note says so, nothing missing",
+      not d15.st["candle_fail"] and {"ADANIGREEN", "TATASTEEL"} <= set(d15.st["analysis"])
+      and "saved candles" in d15.st["candles_note"], d15.st["candles_note"])
+
+# Yahoo: a 429 is not retried and Yahoo then rests
+sp.yahoo_daily = _yd
+class R429:
+    status_code = 429
+_rq = sys.modules.get("requests")
+class FakeReq:
+    n = 0
+    @staticmethod
+    def get(*a, **k):
+        FakeReq.n += 1
+        return R429()
+sys.modules["requests"] = FakeReq
+sp._YAHOO["rest_until"] = 0
+r1 = sp.yahoo_daily("X.NS")
+r2 = sp.yahoo_daily("Y.NS")
+check("Yahoo 429: one call, no retry, then resting (no call for the next stock)",
+      r1 is None and r2 is None and FakeReq.n == 1 and "resting" in sp.YAHOO_ERR["last"], (FakeReq.n, sp.YAHOO_ERR))
+if _rq is not None:
+    sys.modules["requests"] = _rq
+else:
+    del sys.modules["requests"]
+sp._YAHOO["rest_until"] = 0
+sp.time.sleep = lambda x: None
 
 # 11b. no shared session in the window: the tab logs in once (like the bots after 09:14), never outside it
 class NoSess(Meter):
@@ -586,8 +703,12 @@ dm.st.update(list=d6.st["list"], master=d6.st["master"])
 dm.st["analysis"]["ADANIGREEN"] = {**strong_an, "day": "2026-12-09"}
 dm.st["candles_at"] = "2026-12-10 08:12"
 check("morning view: not before 09:00", not dm.morning_digest(dt.datetime(2026, 12, 10, 8, 40, tzinfo=sp.IST)) and not mv)
+_now9 = sp.now_ist
+sp.now_ist = lambda: dt.datetime(2026, 12, 10, 9, 0, tzinfo=sp.IST)     # the idea's expiry depends on "today"
+_mv_ok = dm.morning_digest(dt.datetime(2026, 12, 10, 9, 0, tzinfo=sp.IST))
+sp.now_ist = _now9
 check("morning view: once at 09:00 with each stock's verdict and idea",
-      dm.morning_digest(dt.datetime(2026, 12, 10, 9, 0, tzinfo=sp.IST)) and len(mv) == 1 and "Adani Green Energy" in mv[0]
+      _mv_ok and len(mv) == 1 and "Adani Green Energy" in mv[0]
       and "ADANIGREEN 1080" in mv[0] and "5/10" in mv[0], mv)
 check("morning view: not twice a day", not dm.morning_digest(dt.datetime(2026, 12, 10, 11, 0, tzinfo=sp.IST)) and len(mv) == 1)
 check("morning view: not on Saturday", not dm.morning_digest(dt.datetime(2026, 12, 12, 9, 5, tzinfo=sp.IST)))
