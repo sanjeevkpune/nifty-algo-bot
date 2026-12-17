@@ -9,6 +9,10 @@ name: Bot settings (paper/live, lots)
 #   sahi indices  SAHI BTST only: which indices it buys (any of NIFTY / BANKNIFTY / SENSEX, all three, or none).
 #                 Works whatever "strategy" says. Open positions are always exited the next morning.
 #   confirm       type LIVE when a bot goes live, or a live bot's size goes up. Otherwise nothing is changed.
+#   plan          "₹30L plan: Start lots" / "Full lots" sets EVERY bot as the plan says (plan30l/plan30l.py); leave
+#                 the other inputs on keep / empty. The plan controller starts in PAPER: it only reports what it
+#                 would change. It applies only when the repo variable PLAN30L_MODE is "live" (Settings > Secrets
+#                 and variables > Actions > Variables) AND confirm is LIVE.
 #   Run with everything on "keep" / empty to just see the current settings.
 #
 # Where it is stored: the VM metadata key "bot-settings" (numbers only, no secrets; nothing is committed).
@@ -77,6 +81,15 @@ on:
         required: false
         default: ''
         type: string
+      plan:
+        description: '₹30L plan: set every bot at once (paper controller = report only)'
+        required: true
+        default: 'none'
+        type: choice
+        options:
+          - none
+          - '₹30L plan: Start lots'
+          - '₹30L plan: Full lots'
 
 concurrency:
   group: bot-settings
@@ -120,6 +133,8 @@ jobs:
           ETF_AMOUNT: ${{ github.event.inputs.etf_buy_amount }}
           SB_INDICES: ${{ github.event.inputs.sahi_indices }}
           CONFIRM: ${{ github.event.inputs.confirm }}
+          PLAN: ${{ github.event.inputs.plan }}
+          PLAN30L_MODE: ${{ vars.PLAN30L_MODE }}
         run: |
           export CURRENT="$(cat current.txt)" EKD_META="$(cat ekd_meta.txt)"
           python3 .github/scripts/bot_settings.py --out new.txt --summary summary.txt
