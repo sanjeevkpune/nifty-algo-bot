@@ -27,9 +27,19 @@
       "v4"
     ],
     [
+      "09:09",
+      "62.5 BTST wakes: yesterday's buys sold at 9:25",
+      "b62"
+    ],
+    [
       "09:10",
       "ORB Retest wakes: reads NIFTY 1-minute candles from 9:15",
       "orb"
+    ],
+    [
+      "09:11",
+      "Option buyers wake (CE 3-min, PE 3-min, CE 5-min): load 7 days of NIFTY 1-minute candles",
+      "ce3"
     ],
     [
       "09:12",
@@ -45,6 +55,11 @@
       "09:16",
       "MACD HA spread: first check of the day (enters if a signal is confirmed and it is flat)",
       "mha"
+    ],
+    [
+      "09:20",
+      "62.5 BTST notes NIFTY CE/PE nearest ₹62.5; buys at 1.5x until 15:25",
+      "b62"
     ],
     [
       "09:21",
@@ -160,6 +175,11 @@
       "15:24",
       "ORB Retest: spread closed if still open (stop = close beyond the other end of the range)",
       "orb"
+    ],
+    [
+      "15:24",
+      "Option buyers: every open buy sold (INTRADAY)",
+      "ce3"
     ],
     [
       "15:25",
@@ -1261,6 +1281,34 @@
       "entry": "Retest of the 9:15-9:44 range within 30 min of the first break (hedge first)",
       "exit": "NIFTY close beyond the other end of the range, else 3:24 pm",
       "holding": "Intraday"
+    },
+    {
+      "id": "ce3",
+      "days": "Mon-Fri, every trading day",
+      "entry": "9:30 am-3:24 pm on a 3-min signal, 1 a day",
+      "exit": "SL / trail, else 3:24 pm",
+      "holding": "Intraday"
+    },
+    {
+      "id": "pe3",
+      "days": "Mon-Fri, every trading day",
+      "entry": "9:24 am-2:00 pm on a 3-min signal, re-entry",
+      "exit": "SL / target / Supertrend, else 3:24 pm",
+      "holding": "Intraday"
+    },
+    {
+      "id": "ce5",
+      "days": "Mon-Fri, not expiry day or the day before",
+      "entry": "9:20 am-3:24 pm on a 5-min signal, re-entry",
+      "exit": "SL / profit lock, else 3:24 pm",
+      "holding": "Intraday"
+    },
+    {
+      "id": "b62",
+      "days": "Mon-Fri, every trading day",
+      "entry": "9:20 am-3:25 pm at 1.5x the 9:20 price",
+      "exit": "Next day 9:25 am, or SL 50%",
+      "holding": "Overnight (BTST)"
     }
   ],
   "mha": {
@@ -1747,6 +1795,183 @@
         "items": [
           "Jan 2020 - Oct 2026: 763 trades, 54% winners, ₹7.03L net after all charges and 0.5% slippage; worst drawdown −₹1.56L, worst trade −₹21k; every year positive.",
           "Chosen on 2020-23 (₹5.17L), then ₹1.86L on 2024-Oct 2026. The edge has faded: 2025 +₹16k, 2026 to October +₹13k. File: D:\\AI trading algo bot\\YouTube strategies\\ORB Groww\\."
+        ]
+      }
+    ]
+  },
+  "ob": {
+    "tagline": "Three intraday NIFTY option-buying strategies in one bot: CE buy 3-min (version E), PE buy 3-min (V3) and CE buy 5-min (best). Part of the strategy mix; paper until switched live.",
+    "style": "Intraday · option buying",
+    "facts": [
+      [
+        "Prices",
+        "AngelOne: paper unless set live in Bot settings"
+      ],
+      [
+        "Size",
+        "2 lots each (Bot settings workflow)"
+      ],
+      [
+        "Orders",
+        "INTRADAY (MIS), closed by 3:24 pm"
+      ],
+      [
+        "Indicators",
+        "TradingView-style Supertrend, RSI, Bollinger, Williams %R, ADX, classic pivots"
+      ],
+      [
+        "Bot",
+        "option_buy/option_buy_bot.py"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Trading day",
+        "steps": [
+          [
+            "09:11",
+            "Bot starts (watchdog every 5 min), loads 7 days of 1-min candles"
+          ],
+          [
+            "09:20",
+            "CE 5-min window opens"
+          ],
+          [
+            "09:24",
+            "PE 3-min window opens"
+          ],
+          [
+            "09:30",
+            "CE 3-min window opens"
+          ],
+          [
+            "14:00",
+            "PE 3-min: last entry"
+          ],
+          [
+            "15:24",
+            "Every open buy sold"
+          ],
+          [
+            "15:30",
+            "Bot stops, day row to the sheet"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "entry",
+        "title": "CE buy 3-min (version E)",
+        "items": [
+          "3-min candle: close > Supertrend(10,3), RSI(14) ≥ 75, close > pivot R1, close ≥ BB(20) middle + 2 SD, Williams %R > −10.",
+          "Buy the current weekly CE nearest ₹250. 9:30-15:24, one trade a day.",
+          "SL 15%; from +30% trail 30% below the high."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "PE buy 3-min (V3)",
+        "items": [
+          "3-min close < Supertrend(7,3), RSI(14) ≤ 25, close < pivot, close ≤ BB(20) middle − 2.5 SD, ADX ≥ 20.",
+          "Buy the current weekly PE nearest ₹200. 9:24-14:00, re-entry allowed.",
+          "SL 30% stepping up 15%; target +50%; exit when NIFTY closes above Supertrend."
+        ]
+      },
+      {
+        "kind": "entry",
+        "title": "CE buy 5-min (best)",
+        "items": [
+          "5-min close > Supertrend(10,3), RSI(14) > 70, close > pivot R1, close ≥ BB(20) upper.",
+          "Buy the current weekly CE nearest ₹250. 9:20-15:24, re-entry allowed, no trades on expiry day or the day before.",
+          "SL 15%; at +50% the stop moves to +25%."
+        ]
+      },
+      {
+        "kind": "exit",
+        "title": "Exit",
+        "items": [
+          "All open buys sold at 3:24 pm (the backtests used 3:28; AngelOne squares off intraday at 3:25).",
+          "The strategy mix switch OFF stops new buys; open buys keep their exits."
+        ]
+      }
+    ]
+  },
+  "b62": {
+    "tagline": "The 62.5 BTST base rules: NIFTY CE and PE noted at 9:20 near ₹62.5, bought at 1.5x, sold the next morning at 9:25. Runs on the SAHI BTST engine; part of the strategy mix, paper until switched live.",
+    "style": "Overnight · option buying",
+    "facts": [
+      [
+        "Prices",
+        "AngelOne: paper unless set live in Bot settings"
+      ],
+      [
+        "Size",
+        "1 lot (Bot settings workflow)"
+      ],
+      [
+        "Index",
+        "NIFTY weekly only"
+      ],
+      [
+        "Orders",
+        "NRML (CARRYFORWARD), held overnight"
+      ],
+      [
+        "Bot",
+        "btst625/btst625_bot.py (sahi_btst engine)"
+      ]
+    ],
+    "timelines": [
+      {
+        "label": "Day 1",
+        "steps": [
+          [
+            "09:09",
+            "Bot starts (watchdog every 5 min)"
+          ],
+          [
+            "09:20",
+            "Note CE and PE nearest ₹62.5 (₹50-75)"
+          ],
+          [
+            "09:20-15:25",
+            "Buy each at 1.5x its 9:20 price"
+          ],
+          [
+            "15:38",
+            "Bot stops; buys held overnight with SL"
+          ]
+        ]
+      },
+      {
+        "label": "Day 2",
+        "steps": [
+          [
+            "09:15",
+            "SL 50% still on"
+          ],
+          [
+            "09:25",
+            "Sell everything"
+          ]
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "kind": "entry",
+        "title": "Pick and buy",
+        "items": [
+          "Expiry: the nearest one after today (on expiry day the next weekly).",
+          "No trail, no gap SL, no premium cap: the base rules."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "50% below the buy price, also overnight."
         ]
       }
     ]

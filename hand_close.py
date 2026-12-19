@@ -80,9 +80,11 @@ CF = {"CARRYFORWARD", "NRML"}
 
 BOT_NAMES = {"adaptive": "Adaptive Strangle", "lemonn_ao_v3": "Lemonn v3", "lemonn_ao_v4": "Lemonn v4",
              "sns": "Sunshine & Sunset", "macd_ha": "MACD HA", "sahi_btst": "SAHI BTST",
-             "strangle_45_21": "45-21 DTE strangle", "orb_retest": "ORB Retest"}
+             "strangle_45_21": "45-21 DTE strangle", "orb_retest": "ORB Retest",
+             "ob_ce3": "CE buy 3-min", "ob_pe3": "PE buy 3-min", "ob_ce5": "CE buy 5-min", "btst625": "62.5 BTST"}
 DASH_ID = {"adaptive": "adaptive", "lemonn_ao_v3": "v3", "lemonn_ao_v4": "v4", "sns": "sns", "macd_ha": "mha",
-           "sahi_btst": "sb", "strangle_45_21": "s45", "orb_retest": "orb"}
+           "sahi_btst": "sb", "strangle_45_21": "s45", "orb_retest": "orb",
+           "ob_ce3": "ce3", "ob_pe3": "pe3", "ob_ce5": "ce5", "btst625": "b62"}
 REASON = "CLOSED BY HAND at AngelOne"
 
 
@@ -196,7 +198,7 @@ def live_holdings(today, exclude=None, root=None):
             for d in st.get("legs") or []:
                 if d.get("active"):
                     _add(out, "NFO", "I", d.get("token"), d.get("side"), d.get("qty"))
-    for name in ("lemonn_ao_v3", "lemonn_ao_v4"):
+    for name in ("lemonn_ao_v3", "lemonn_ao_v4", "ob_ce3", "ob_pe3", "ob_ce5"):   # ob_*: option_buy/ (INTRADAY buys)
         if name == exclude:
             continue
         st = _read(os.path.join(sd, f"{name}_{ymd}.json"))
@@ -221,6 +223,12 @@ def live_holdings(today, exclude=None, root=None):
                     _add(out, "NFO", "CF", leg.get("token"), side, pos.get("qty"))
     if exclude != "sahi_btst":
         st = _live_state(os.path.join(root, "sahi_btst", "state"), "sahi_btst_state")
+        if st:
+            for p in st.get("positions") or []:
+                _add(out, p.get("exch", "NFO"), "CF", p.get("token"), "BUY",
+                     int(p.get("qty") or 0) - int(p.get("qty_sold") or 0))
+    if exclude != "btst625":      # 62.5 BTST (btst625/, SAHI engine): CARRYFORWARD buys
+        st = _live_state(os.path.join(root, "btst625", "state"), "btst625_state")
         if st:
             for p in st.get("positions") or []:
                 _add(out, p.get("exch", "NFO"), "CF", p.get("token"), "BUY",

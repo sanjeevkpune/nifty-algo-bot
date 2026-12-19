@@ -91,3 +91,10 @@ python3 sahi_btst/sahi_btst_bot.py           # run the day (what cron runs)
 python3 sahi_btst/sahi_btst_bot.py status    # print the state file
 python3 sahi_btst/test_sahi_btst.py          # offline tests (no login, no orders, no sheet, no Telegram)
 ```
+
+## One engine, two bots (18 Dec 2026)
+
+`btst625/btst625_bot.py` runs this same engine for the 62.5 BTST strategy by setting `SB_BOT_ID`, `SB_BOT_NAME`,
+`SB_ID_PREFIX`, `SB_TAB_PREFIX`, `SB_EMOJI`, `SB_STATE_DIR`, `SB_INDEX_SET_KEY` and the rule settings before importing
+it (defaults unchanged, so this bot behaves exactly as before). Each bot nets the other's NIFTY positions
+(`SB_SIBLING_STATES`). The strategy mix switch (`MIX12_ON=0`, `mix12/`) stops new buys of both; open buys keep their exits.

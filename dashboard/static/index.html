@@ -223,6 +223,11 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
 /* live desk */
 .ld-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .ld-top .card .big{font-size:26px;font-weight:720}
+.mixp .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0}
+.mixp .members{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.ob-one h3{margin-top:14px}
+.mixt td,.mixt th{padding:6px 10px}.mixt input[type=number],.mixt select{padding:4px 6px}
+.mixinfo p{margin:8px 0}
 .ph-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 .ph-seg button{padding:5px 11px;font-size:12.5px}
 .rz-sel{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:5px 8px}
@@ -365,6 +370,8 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <button class="tab" data-t="sb">SAHI BTST</button>
       <button class="tab" data-t="s45">45-21 Strangle</button>
       <button class="tab" data-t="orb">ORB Retest</button>
+      <button class="tab" data-t="ob">Option buyers</button>
+      <button class="tab" data-t="b62">62.5 BTST</button>
       <button class="tab" data-t="backtests">Backtests</button>
       <button class="tab" data-t="compare">Backtest comparison</button>
     </nav>
@@ -392,6 +399,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <div class="ph-stats" id="ph-stats"></div>
       <div class="ph-chart" id="ph-chart"><canvas id="ph-canvas"></canvas><div class="tip" id="ph-tip" hidden></div></div>
       <p class="muted" id="ph-note">Each candle is one bar of the day's running P&amp;L: open, high, low and close over that 1, 5, 15 or 60 minutes (bars start at 9:15 like NSE charts). 1D = one candle per day; its close is that day's P&amp;L at 3:45 pm (before charges). With Both, the account is drawn as candles and Live bots as a dashed line. Scroll or pinch to zoom, drag to move, double-click or Fit to see the whole range. Nights, weekends and holidays are skipped, like a trading chart. Finished days are gzipped on the VM (about 10-25 KB a day).</p></div>
+    <div class="panel mixp" id="ld-mix-p"><h3>Strategy mix <span id="ld-mix-pill"></span></h3><div id="ld-mix"></div></div>
     <div class="panel"><h3>Bots today</h3><div class="tw"><table class="bots" id="ld-bots"></table></div>
       <p class="muted" id="ld-sw-note">"Now" is what each bot runs with today. "Next start" is what is saved for the next VM start. Change sends the same request as the GitHub "Bot settings" workflow: it is saved at once and applied after market hours (while bots are trading it waits for the next start), and Telegram gets the result. Going live, or more lots while live, asks you to type LIVE.</p></div>
     <div class="panel"><h3>Hilega-Milega daily buys <span class="muted" id="hmh-asof"></span></h3><div id="ld-hmh"></div></div>
@@ -573,6 +581,44 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="panel"><h3>Days</h3><div class="tw"><table id="sb-daily"></table></div></div>
   </section>
 
+  <section id="ob" hidden>
+    <div class="banner" id="bn-ob"></div>
+    <details class="pb" id="pb-ob" open></details>
+    <div class="panel ob-one" id="ob-ce3"><h3>CE buy 3-min (version E) <span id="ob-ce3-mode"></span></h3>
+      <div class="grid" id="ce3-cards"></div>
+      <div class="chart" id="ce3-chart"></div>
+      <h3>Daily P&amp;L as % of capital (about ₹20k per lot)</h3><p class="muted pctnote" id="ce3-pct-note"></p><div class="chart" id="ce3-pct"></div>
+      <h3>Trades, newest first</h3><div class="tw"><table id="ce3-trades"></table></div>
+      <p class="muted">3-minute NIFTY candles (from 1-minute OHLC): close above Supertrend(10,3), RSI(14) 75 or more, close above the day's pivot R1, close at or above the Bollinger(20) middle + 2 SD, Williams %R above −10 → buy the current weekly CE nearest ₹250. 9:30 to 3:24 pm, one trade a day. Stop loss 15% below the buy; from +30% the stop trails 30% below the high. Closed by 3:24 pm (AngelOne square-off 3:25).</p>
+      <details><summary class="muted">Days</summary><div class="tw"><table id="ce3-daily"></table></div></details></div>
+    <div class="panel ob-one" id="ob-pe3"><h3>PE buy 3-min (V3) <span id="ob-pe3-mode"></span></h3>
+      <div class="grid" id="pe3-cards"></div>
+      <div class="chart" id="pe3-chart"></div>
+      <h3>Daily P&amp;L as % of capital (about ₹20k per lot)</h3><p class="muted pctnote" id="pe3-pct-note"></p><div class="chart" id="pe3-pct"></div>
+      <h3>Trades, newest first</h3><div class="tw"><table id="pe3-trades"></table></div>
+      <p class="muted">3-minute NIFTY closes: close below Supertrend(7,3), RSI(14) 25 or less, close below the day's pivot, close at or below the Bollinger(20) middle − 2.5 SD, ADX 20 or more → buy the current weekly PE nearest ₹200. 9:24 to 2:00 pm, re-entry allowed. Stop loss 30%, stepping up 15% at a time; target +50%; exit when NIFTY closes back above Supertrend. Closed by 3:24 pm.</p>
+      <details><summary class="muted">Days</summary><div class="tw"><table id="pe3-daily"></table></div></details></div>
+    <div class="panel ob-one" id="ob-ce5"><h3>CE buy 5-min (best) <span id="ob-ce5-mode"></span></h3>
+      <div class="grid" id="ce5-cards"></div>
+      <div class="chart" id="ce5-chart"></div>
+      <h3>Daily P&amp;L as % of capital (about ₹20k per lot)</h3><p class="muted pctnote" id="ce5-pct-note"></p><div class="chart" id="ce5-pct"></div>
+      <h3>Trades, newest first</h3><div class="tw"><table id="ce5-trades"></table></div>
+      <p class="muted">5-minute NIFTY closes: close above Supertrend(10,3), RSI(14) above 70, close above pivot R1, close at or above the Bollinger(20) upper band → buy the current weekly CE nearest ₹250. 9:20 to 3:24 pm, re-entry allowed; no trades on expiry day and the day before. Stop loss 15%; at +50% the stop moves to +25%. Closed by 3:24 pm.</p>
+      <details><summary class="muted">Days</summary><div class="tw"><table id="ce5-daily"></table></div></details></div>
+  </section>
+
+  <section id="b62" hidden>
+    <div class="banner" id="bn-b62"></div>
+    <div class="grid" id="b62-cards"></div>
+    <details class="pb" id="pb-b62" open></details>
+    <div class="panel"><h3>Realised P&amp;L by day (bars) and total P&amp;L incl. open buys (line)</h3><div class="chart" id="b62-chart"></div></div>
+    <div class="panel"><h3>Daily P&amp;L as % of capital (about ₹15k per lot)</h3><p class="muted pctnote" id="b62-pct-note"></p><div class="chart" id="b62-pct"></div></div>
+    <div class="panel"><h3>Trades, newest first</h3><div class="tw"><table id="b62-trades"></table></div>
+      <p class="muted">At 9:20 the NIFTY CE and PE with a premium nearest ₹62.5 (₹50-75, nearest expiry after today) are noted. Each is bought when it reaches 1.5x its 9:20 price, until 3:25 pm. Sold the next trading day at 9:25 am; stop loss 50% below the buy, also overnight. NRML (overnight), 1 lot.</p></div>
+    <div class="panel"><h3>9:20 picks, newest first</h3><div class="tw"><table id="b62-picks"></table></div></div>
+    <div class="panel"><h3>Days</h3><div class="tw"><table id="b62-daily"></table></div></div>
+  </section>
+
   <section id="orb" hidden>
     <div class="banner" id="bn-orb"></div>
     <div class="grid" id="orb-cards"></div>
@@ -693,6 +739,12 @@ const STRAT = {
   sb: {name: 'SAHI BTST option buying', c: '#84cc16', icon: 'bolt'},
   s45: {name: '45-21 DTE NIFTY Strangle', c: '#0d9488', icon: 'wave'},
   orb: {name: 'ORB Retest credit spread', c: '#a855f7', icon: 'spread'},
+  ob: {name: 'Option buyers: CE 3-min, PE 3-min, CE 5-min', c: '#2563eb', icon: 'bolt'},
+  ce3: {name: 'CE buy 3-min (version E)', c: '#2563eb', icon: 'bolt'},
+  pe3: {name: 'PE buy 3-min (V3)', c: '#dc2626', icon: 'bolt'},
+  ce5: {name: 'CE buy 5-min (best)', c: '#0891b2', icon: 'bolt'},
+  b62: {name: '62.5 BTST option buying', c: '#ca8a04', icon: 'bolt'},
+  mix: {name: 'Strategy mix', c: '#7c3aed', icon: 'split'},
   backtests: {name: 'Backtests', c: '#64748b', icon: 'lab'},
   compare: {name: 'Backtest comparison', c: '#0ea5e9', icon: 'lab'},
   sys: {name: 'Desk', c: '#94a3b8'},
@@ -926,7 +978,9 @@ const SERIES = {
   etf: (d) => (d.etf.nav || []).map((r) => r.net_worth), v4: (d) => d.v4.days.map((r) => r.cum), v3: (d) => d.v3.days.map((r) => r.cum),
   adaptive: (d) => d.adaptive.days.map((r) => r.cum), hmp: (d) => ((d.hmp || {}).curve || []).map((r) => r.total), sns: (d) => ((d.sns || {}).days || []).map((r) => r.cum),
   mha: (d) => ((d.mha || {}).days || []).map((r) => r.cum), sb: (d) => ((d.sb || {}).days || []).map((r) => r.cum),
-  s45: (d) => ((d.s45 || {}).days || []).map((r) => r.cum), orb: (d) => ((d.orb || {}).days || []).map((r) => r.cum)};
+  s45: (d) => ((d.s45 || {}).days || []).map((r) => r.cum), orb: (d) => ((d.orb || {}).days || []).map((r) => r.cum),
+  b62: (d) => ((d.b62 || {}).days || []).map((r) => r.cum), ce3: (d) => (((d.ob || {}).ce3 || {}).days || []).map((r) => r.cum),
+  pe3: (d) => (((d.ob || {}).pe3 || {}).days || []).map((r) => r.cum), ce5: (d) => (((d.ob || {}).ce5 || {}).days || []).map((r) => r.cum)};
 function overview(d) {
   const S0 = Object.fromEntries(d.strategies.map((s) => [s.id, s]));
   $('ov-cards').replaceChildren(...d.strategies.map((s) => {
@@ -1286,6 +1340,40 @@ function render() {
       ['realised_today', 'Realised today ₹', 'r'], ['open_p_l', 'Open P&L ₹', 'r'], ['realised_total', 'Realised total ₹', 'r'], ['total_p_l', 'Total ₹', 'r'],
       ['capital_in_open_buys', 'Premium held ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
   }
+  if (vis('ob')) {
+    banner('ob', null, ['AngelOne', 'NIFTY weekly options', 'INTRADAY, closed by 3:24 pm', 'mode and lots: Bot settings workflow']); playbook('ob');
+    const OBD = d.ob || {};
+    [['ce3', 'CE 3-min'], ['pe3', 'PE 3-min'], ['ce5', 'CE 5-min']].forEach(([k, short]) => {
+      const m = OBD[k] || {summary: {}, days: [], trades: [], daily: []}, ms = m.summary || {};
+      $('ob-' + k + '-mode').replaceChildren(modePill(S[k] ? S[k].mode : 'Paper'));
+      cards(k + '-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Today', S[k] ? S[k].today : null, 'rs', 1], ['Open buy', ms.open_now],
+        ['Trades closed / winning', (ms.trades ?? 0) + ' / ' + (ms.wins ?? 0)], ['Average net per trade', ms.avg_net, 'rs', 1], ['Exits by reason', ms.exits], ['Lots', ms.lots, 'n']]);
+      chart(k + '-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: short + ' P&L', empty: 'No trade days yet. The bot starts at 9:11 am and checks every few seconds.'});
+      pctChart(d, k);
+      table(k + '-trades', m.trades, [['date', 'Date'], ['signal_candle', 'Signal'], ['entry_time', 'Bought'], ['symbol', 'Symbol'], ['spot', 'Spot', 'p'], ['qty', 'Qty', 'n'],
+        ['buy_price', 'Buy', 'p'], ['sl_now', 'SL', 'p'], ['peak', 'Peak', 'p'], ['status', 'Status'], ['exit_time', 'Sold'], ['exit_price', 'Sell', 'p'], ['exit_reason', 'Exit reason'],
+        ['charges', 'Charges ₹', 'r'], ['net_p_l', 'Net P&L ₹', 'r'], ['last_price', 'Last', 'p'], ['mode', 'Mode'], ['signal_detail', 'Signal detail']], 'No trades yet.');
+      table(k + '-daily', m.daily, [['date', 'Date'], ['signals', 'Signals', 'n'], ['trades', 'Trades', 'n'], ['realised_today', 'Realised today ₹', 'r'], ['open_p_l', 'Open ₹', 'r'],
+        ['total_p_l', 'Total ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
+    });
+  }
+  if (vis('b62')) {
+    const m = d.b62 || {summary: {}, days: [], trades: [], daily: [], picks: []}, ms = m.summary || {};
+    banner('b62', S.b62 ? S.b62.mode : 'Paper', ['AngelOne', 'NIFTY', 'NRML (overnight)', 'mode and lots: Bot settings workflow']); playbook('b62');
+    cards('b62-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Realised', ms.realised, 'rs', 1], ['Open buys P&L', ms.open_pnl, 'rs', 1],
+      ['Open buys now', ms.open_now, 'n'], ['Trades closed / winning', (ms.trades ?? 0) + ' / ' + (ms.wins ?? 0)], ['Average net per trade', ms.avg_net, 'rs', 1],
+      ['Exits by reason', ms.exits], ['Picks today', ms.picks_today, 'n'], ['Premium in open buys', ms.capital, 'rs']]);
+    chart('b62-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: '62.5 BTST P&L', empty: 'No days logged yet. The bot notes its strikes at 9:20.'});
+    pctChart(d, 'b62');
+    table('b62-trades', m.trades, [['bought_ist', 'Bought'], ['side', 'Side'], ['symbol', 'Symbol'], ['expiry', 'Expiry'], ['9_20_price', '9:20', 'p'], ['trigger', 'Trigger', 'p'],
+      ['buy_price', 'Buy', 'p'], ['sl', 'SL', 'p'], ['qty', 'Qty', 'n'], ['status', 'Status'], ['exit_ist', 'Sold'], ['exit_price', 'Sell', 'p'], ['exit_reason', 'Exit reason'],
+      ['last_price', 'Last', 'p'], ['charges', 'Charges ₹', 'r'], ['net_p_l', 'Net P&L ₹', 'r'], ['mode', 'Mode'], ['note', 'Note']], 'No trades yet.');
+    table('b62-picks', m.picks, [['date', 'Date'], ['side', 'Side'], ['expiry', 'Expiry'], ['strike', 'Strike', 'n'], ['9_20_price', '9:20 price', 'p'],
+      ['trigger', 'Trigger', 'p'], ['status', 'Status'], ['detail', 'Detail'], ['mode', 'Mode']], 'No picks yet.');
+    table('b62-daily', m.daily, [['date', 'Date'], ['picks', 'Picks', 'n'], ['triggered_today', 'Bought', 'n'], ['exited_today', 'Sold', 'n'], ['open_now', 'Open', 'n'],
+      ['realised_today', 'Realised today ₹', 'r'], ['open_p_l', 'Open P&L ₹', 'r'], ['realised_total', 'Realised total ₹', 'r'], ['total_p_l', 'Total ₹', 'r'],
+      ['capital_in_open_buys', 'Premium held ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
+  }
   if (vis('backtests')) {
     const bt = d.backtests; banner('backtests', null, ['5 lots · ₹12 lakh']);
     $('bn-backtests').append(el('p', '', 'Every option-selling idea on one basis, with its rules, so they can be compared side by side.'));
@@ -1330,6 +1418,7 @@ function liveDesk() {
   $('ld-legend').replaceChildren(...LD_SERIES.map((s) => { const x = el('span'); const i = el('i', s.dash ? 'dash' : ''); i.style.setProperty('--k', s.c); x.append(i, document.createTextNode(s.name)); return x; }));
   liveChart(pts);
   phShow();
+  mixPanel(L);
   botsTable(L);
   hmhPanel(L.hm_daily);
   table('ld-runs', (L.runs || []).map((r) => ({...r, at: r.at ? new Date(r.at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}) : '', result: r.result || r.status})),
@@ -1551,6 +1640,72 @@ function phClamp() { const n = PH.v1 - PH.v0, L = PH.bars.length;
 const SB_NAMES = {1: 'NIFTY', 2: 'BANKNIFTY', 4: 'SENSEX'};
 const sbText = (m) => [1, 2, 4].filter((b) => m & b).map((b) => SB_NAMES[b]).join(' + ') || 'none';
 function sizeText(b, v) { return b.unit === 'rupees' ? fmt(v, 'rs') + '/buy' : v + ' lot' + (v === 1 ? '' : 's'); }
+let MIXED = null;   // the lots editor's values {s45: 3, ..., sbix: 1}, kept while the page refreshes
+function mixPanel(L) {
+  const M = L.mix || {}, box = $('ld-mix');
+  if (box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;   // don't redraw under the cursor
+  box.replaceChildren();
+  const pill = el('span', 'pill ' + (M.on ? 'Live' : ''), M.on === null || M.on === undefined ? 'unknown' : M.on ? 'ON' : 'OFF');
+  $('ld-mix-pill').replaceChildren(pill);
+  const B = Object.fromEntries((L.bots || []).map((b) => [b.id, b])), bits = M.bits || {}, ids = M.ids || [];
+  const nowPlan = () => { const p = {}; ids.forEach((id) => { p[id] = (M.paused & bits[id]) ? 0 : ((B[id] || {}).size || 0); });
+    const ix = ((B.sb || {}).indices || 1) & 3; p.sbix = ix || 1; return p; };
+  if (!MIXED) MIXED = nowPlan();
+  box.append(el('p', 'muted', 'One switch for the whole combination. OFF: none of these bots opens a new trade (open positions keep their exits); it reaches the VM at once, any time of day. '
+    + 'ON: new trades allowed, with the lots below. 45-21, ORB, MACD and SAHI go live; the four option buyers keep their own paper/live (paper until you switch them live); '
+    + 'a strategy unticked (0 lots) is left out and opens no new trades. Adaptive, Lemonn v3, v4 and Sunshine & Sunset stay paper at 3 lots. Lots and live/paper apply at the next VM start; leaving a strategy out applies at once.'));
+  // ready-made plans
+  const pr = el('div', 'row'); pr.append(el('span', 'muted', 'Ready-made lots:'));
+  (M.plans || []).forEach((p) => { const b = el('button', 'btn', p.name); b.type = 'button';
+    b.addEventListener('click', () => { MIXED = {...p.lots, sbix: p.sbix}; mixPanel(L); }); pr.append(b); });
+  const rb = el('button', 'btn', 'Back to what runs now'); rb.type = 'button'; rb.addEventListener('click', () => { MIXED = nowPlan(); mixPanel(L); }); pr.append(rb);
+  box.append(pr);
+  // the editor
+  const t = el('table', 'mixt'), hr = el('tr');
+  ['Strategy', 'Now', 'In the mix', 'Lots when ON', ''].forEach((h) => hr.append(el('th', '', h)));
+  const th = el('thead'); th.append(hr); t.append(th); const tb = el('tbody');
+  ids.forEach((id) => {
+    const b = B[id] || {}, r = el('tr'), nm = el('td'); const dot = el('span'); dot.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:8px;background:' + ((STRAT[id] || {}).c || 'var(--muted)');
+    nm.append(dot, document.createTextNode((STRAT[id] || {}).name || id)); r.append(nm);
+    const nw = el('td'); nw.append(modePill(b.live ? 'Live' : 'Paper'), document.createTextNode(' ' + (b.size ?? '—') + ' lot' + (b.size === 1 ? '' : 's') + ((M.paused & bits[id]) ? ' · left out' : ''))); r.append(nw);
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = (MIXED[id] || 0) > 0; const c1 = el('td'); c1.append(cb); r.append(c1);
+    const li = el('input'); li.type = 'number'; li.min = 1; li.max = M.max_lots || 10; li.step = 1; li.value = MIXED[id] || ''; li.disabled = !cb.checked; li.style.width = '70px';
+    const c2 = el('td'); c2.append(li);
+    if (id === 'sb') { const sel = el('select'); [[1, 'NIFTY'], [2, 'BANKNIFTY'], [3, 'NIFTY + BANKNIFTY']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; sel.append(o); });
+      sel.value = MIXED.sbix || 1; sel.addEventListener('change', () => { MIXED.sbix = Number(sel.value); est(); }); c2.append(document.createTextNode(' '), sel); }
+    r.append(c2);
+    r.append(el('td', 'muted', (M.live_when_on || []).includes(id) ? 'goes live' : 'keeps its paper/live'));
+    cb.addEventListener('change', () => { li.disabled = !cb.checked; if (cb.checked && !Number(li.value)) li.value = 1; MIXED[id] = cb.checked ? Number(li.value) : 0; est(); });
+    li.addEventListener('input', () => { const v = Math.max(0, Math.min(M.max_lots || 10, Math.round(Number(li.value) || 0))); MIXED[id] = v; if (!v) { cb.checked = false; li.disabled = true; } est(); });
+    tb.append(r);
+  });
+  t.append(tb); const tw = el('div', 'tw'); tw.append(t); box.append(tw);
+  const info = el('div', 'mixinfo'); box.append(info);
+  function est() {
+    const pm = M.per_lot_month || {}, pk = M.per_lot_peak || {}; let avg = 0, peak = 0;
+    ids.forEach((id) => { const n = MIXED[id] || 0; if (id === 'sb') { const ix = MIXED.sbix || 1;
+        if (ix & 1) { avg += n * (pm.sb_nifty || 0); peak += n * (pk.sb_nifty || 0); } if (ix & 2) { avg += n * (pm.sb_banknifty || 0); peak += n * (pk.sb_banknifty || 0); } }
+      else { avg += n * (pm[id] || 0); peak += n * (pk[id] || 0); } });
+    const same = (M.plans || []).find((p) => ids.every((id) => (p.lots[id] || 0) === (MIXED[id] || 0)) && p.sbix === (MIXED.sbix || 1));
+    info.replaceChildren();
+    if (same) { const k = same.backtest;
+      info.append(el('p', '', same.name + ', backtest Jan 2020 to Oct 2026 after charges and 0.5% slippage: about ' + fmt(k.avg_month, 'rs') + ' a month on average ('
+        + fmt(k.recent_avg_month, 'rs') + ' over the last 3 years), worst drawdown about ' + fmt(k.max_dd_daily, 'rs') + ' (day by day; ' + fmt(k.max_dd_month_end, 'rs') + ' month-end), worst month '
+        + fmt(k.worst_month, 'rs') + ', ' + k.losing_months + ' losing months of ' + k.months + ', peak margin + premium about ' + fmt(k.peak_margin, 'rs') + '.'));
+      if (same.note) info.append(el('p', 'muted', same.note)); }
+    else info.append(el('p', 'muted', 'Your own lots: about ' + fmt(Math.round(avg / 100) * 100, 'rs') + ' a month on average by the backtest (each strategy scaled from its per-lot result), peak margin + premium up to about '
+      + fmt(Math.round(peak / 1000) * 1000, 'rs') + ' (every strategy at its worst day together, so on the safe side). The drawdown of a custom mix is not worked out here; the two ready-made plans show theirs.'));
+  }
+  est();
+  const row = el('div', 'row');
+  if (M.next !== null && M.next !== undefined && M.next !== M.on) row.append(el('span', 'muted', 'Saved for the next start: ' + (M.next ? 'ON' : 'OFF')));
+  const on = el('button', 'btn primary', M.on ? 'Apply these lots (mix stays ON)' : 'Switch the mix ON with these lots'); on.type = 'button';
+  on.addEventListener('click', () => openSwitch({id: 'mix', name: 'the strategy mix', on: true, plan: {...MIXED}})); row.append(on);
+  if (M.on) { const off = el('button', 'btn danger', 'Switch the mix OFF'); off.type = 'button';
+    off.addEventListener('click', () => openSwitch({id: 'mix', name: 'the strategy mix', on: false})); row.append(off); }
+  if (L.switches_off) row.querySelectorAll('button').forEach((x) => { x.disabled = true; x.title = L.switches_off; });
+  box.append(row);
+}
 function botsTable(L) {
   const t = $('ld-bots'), head = el('tr');
   ['Bot', 'Now', 'Size', 'Today (₹)', 'Open legs', 'Live all-time (₹)', 'Next start', ''].forEach((h, i) => head.append(el('th', [3, 4, 5].includes(i) ? 'n' : '', h)));
@@ -1603,6 +1758,7 @@ async function post(path, body) {
   let j = {}; try { j = await r.json(); } catch (e) { j = {ok: false, error: 'HTTP ' + r.status}; } return j;
 }
 function swReq() {
+  if (SW.bot.id === 'mix') return {bot: 'mix', on: SW.bot.on, plan: SW.bot.on ? SW.bot.plan : undefined, pin: $('sw-pin').value, confirm: $('sw-live').value.trim()};
   const b = SW.bot, req = {bot: b.id, mode: SW.mode === (b.live ? 'live' : 'paper') ? '' : SW.mode, pin: $('sw-pin').value, confirm: $('sw-live').value.trim()};
   const v = $('sw-size').value.trim(); if (v && Number(v) !== b.size) req.size = v;
   if (b.id === 'sb') { const m = [...$('sw-ind').querySelectorAll('input:checked')].reduce((a, c) => a + Number(c.value), 0); if (m !== b.indices) req.indices = m; }
@@ -1625,7 +1781,10 @@ async function swCheck() {
 }
 function openSwitch(b) {
   SW = {bot: b, mode: b.live ? 'live' : 'paper', needsLive: false};
-  $('sw-title').textContent = 'Change ' + b.name;
+  const isMix = b.id === 'mix';
+  $('sw-mode').parentElement.hidden = isMix; $('sw-size-l').hidden = isMix;
+  $('sw-title').textContent = isMix ? 'Switch the strategy mix ' + (b.on ? 'ON' : 'OFF') : 'Change ' + b.name;
+  if (isMix) { $('sw-ind').hidden = true; $('sw-pin').value = ''; $('sw-live').value = ''; $('sw-msg').textContent = ''; $('sw').showModal(); swCheck(); return; }
   $('sw-size-t').textContent = b.unit === 'rupees' ? 'Rupees per buy (new and averaging)' : 'Lots (1-20)';
   $('sw-size').value = b.size; $('sw-size').min = b.unit === 'rupees' ? 5000 : 1; $('sw-size').max = b.unit === 'rupees' ? 200000 : 20; $('sw-size').step = b.unit === 'rupees' ? 1000 : 1;
   $('sw-ind').hidden = b.id !== 'sb';

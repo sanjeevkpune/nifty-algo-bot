@@ -112,6 +112,7 @@ STATE_FILE = os.path.join(STATE_DIR, "orb_state.json")
 SHARED_STATE = env("ORB_SHARED_STATE_DIR", os.path.join(REPO, "state"))
 MACD_STATE = env("ORB_MACD_STATE", os.path.join(REPO, "macd_ha", "state", "macd_ha_state.json"))
 SAHI_STATE = env("ORB_SAHI_STATE", os.path.join(REPO, "sahi_btst", "state", "sahi_btst_state.json"))
+B62_STATE = env("ORB_B62_STATE", os.path.join(REPO, "btst625", "state", "btst625_state.json"))
 S45_STATE = env("ORB_S45_STATE", os.path.join(REPO, "strangle_45_21", "state", "s45_state.json"))
 SHEET_ID = env("ORB_GSHEET_ID", env("GSHEET_ID_V2"))
 SA_FILE = env("SERVICE_ACCOUNT_FILE", os.path.join(REPO, "service_account.json"))
@@ -164,6 +165,17 @@ def tg(text, loud=None):
         notify.send("", text, loud=loud, retry=False)
     except Exception as e:
         log(f"Telegram error: {e}")
+
+
+def mix_paused(bot):
+    """Reason string when the strategy mix switch (mix12/, 18 Dec 2026) is OFF: no NEW position; open ones keep
+    their normal exits."""
+    try:
+        from mix12 import mix12
+        return mix12.paused(bot)
+    except Exception as e:
+        log(f"mix switch not readable ({e}): trading as usual")
+        return None
 
 
 # ------------------------------------------------------------------ calendar
@@ -338,9 +350,10 @@ def nrml_tokens():
         for leg in (pos.get("short") or {}, pos.get("hedge") or {}):
             if leg.get("token") is not None:
                 out.add(str(leg["token"]))
-    st = _read_json(SAHI_STATE) or {}
-    if str(st.get("mode", "PAPER")).upper() == "LIVE":
-        out |= {str(p.get("token")) for p in st.get("positions") or [] if p.get("token")}
+    for path in (SAHI_STATE, B62_STATE):
+        st = _read_json(path) or {}
+        if str(st.get("mode", "PAPER")).upper() == "LIVE":
+            out |= {str(p.get("token")) for p in st.get("positions") or [] if p.get("token")}
     st = _read_json(S45_STATE) or {}
     pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
     if pos:
@@ -638,6 +651,13 @@ class Bot:
         return MARGIN_PER_LOT_EST * LOTS, "estimate"
 
     def open_spread(self, now, sig, expiry, dte):
+        _why = mix_paused("orb_retest")
+        if _why:
+            _k = f"mix {now.date()}"
+            if not self.st["notes"].get(_k):
+                self.st["notes"][_k] = True
+                self.say(f"⏸️ {TAG}: no new position: {_why}.")
+            return False
         today = now.date()
         direction = sig["entry"][1]
         spot = self.spot() or self.closes.get(sig["entry"][0])

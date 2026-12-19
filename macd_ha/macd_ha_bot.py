@@ -149,6 +149,17 @@ def tg(text, loud=None):
         log(f"Telegram error: {e}")
 
 
+def mix_paused(bot):
+    """Reason string when the strategy mix switch (mix12/, 18 Dec 2026) is OFF: no NEW position; open ones keep
+    their normal exits."""
+    try:
+        from mix12 import mix12
+        return mix12.paused(bot)
+    except Exception as e:
+        log(f"mix switch not readable ({e}): trading as usual")
+        return None
+
+
 # ------------------------------------------------------------------ calendar
 def _holidays():
     try:
@@ -437,14 +448,17 @@ def make_broker():
 
 
 def sahi_live_holdings():
-    """{token: qty} of the SAHI BTST bot's open LIVE option buys (CARRYFORWARD, same account)."""
-    st = _read_json(os.path.join(REPO, "sahi_btst", "state", "sahi_btst_state.json")) or {}
-    if str(st.get("mode", "PAPER")).upper() != "LIVE":
-        return {}
+    """{token: qty} of the SAHI BTST bot's and the 62.5 BTST bot's (btst625/, same engine, from 18 Dec 2026) open
+    LIVE option buys (CARRYFORWARD, same account)."""
     out = {}
-    for p in st.get("positions") or []:
-        if p.get("exch") == FNO:
-            out[str(p["token"])] = out.get(str(p["token"]), 0) + int(p.get("qty") or 0) - int(p.get("qty_sold") or 0)
+    for path in (os.path.join(REPO, "sahi_btst", "state", "sahi_btst_state.json"),
+                 os.path.join(REPO, "btst625", "state", "btst625_state.json")):
+        st = _read_json(path) or {}
+        if str(st.get("mode", "PAPER")).upper() != "LIVE":
+            continue
+        for p in st.get("positions") or []:
+            if p.get("exch") == FNO:
+                out[str(p["token"])] = out.get(str(p["token"]), 0) + int(p.get("qty") or 0) - int(p.get("qty_sold") or 0)
     return out
 
 
@@ -735,6 +749,13 @@ class Bot:
 
     # ---- open / close
     def open_spread(self, side, why):
+        _why = mix_paused("macd_ha")
+        if _why:
+            _k = f"mix {self.today}"
+            if not self.st["notes"].get(_k):
+                self.st["notes"][_k] = True
+                self.say(f"⏸️ {TAG}: no new position: {_why}.")
+            return False
         today = self.today
         tries = self.st["entry_tries"].get(today.isoformat(), 0)
         if tries >= MAX_ENTRY_TRIES:

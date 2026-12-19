@@ -112,6 +112,7 @@ STATE_FILE = os.path.join(STATE_DIR, "s45_state.json")
 SHARED_STATE = env("S45_SHARED_STATE_DIR", os.path.join(REPO, "state"))   # scrip master cache + hourly P&L export
 MACD_STATE = env("S45_MACD_STATE", os.path.join(REPO, "macd_ha", "state", "macd_ha_state.json"))
 SAHI_STATE = env("S45_SAHI_STATE", os.path.join(REPO, "sahi_btst", "state", "sahi_btst_state.json"))
+B62_STATE = env("S45_B62_STATE", os.path.join(REPO, "btst625", "state", "btst625_state.json"))
 SHEET_ID = env("S45_GSHEET_ID", env("GSHEET_ID_V2"))
 SA_FILE = env("SERVICE_ACCOUNT_FILE", os.path.join(REPO, "service_account.json"))
 if not os.path.isabs(SA_FILE):
@@ -154,6 +155,17 @@ def tg(text, loud=None):
         notify.send("", text, loud=loud, retry=False)
     except Exception as e:
         log(f"Telegram error: {e}")
+
+
+def mix_paused(bot):
+    """Reason string when the strategy mix switch (mix12/, 18 Dec 2026) is OFF: no NEW position; open ones keep
+    their normal exits."""
+    try:
+        from mix12 import mix12
+        return mix12.paused(bot)
+    except Exception as e:
+        log(f"mix switch not readable ({e}): trading as usual")
+        return None
 
 
 # ------------------------------------------------------------------ calendar
@@ -292,12 +304,13 @@ def others_cf():
         for leg, sign in ((pos.get("short") or {}, -1), (pos.get("hedge") or {}, 1)):
             if leg.get("token") is not None and leg.get("exit") is None:    # a leg closed by hand is gone
                 out[str(leg["token"])] = out.get(str(leg["token"]), 0) + sign * int(pos.get("qty") or 0)
-    st = _read_json(SAHI_STATE) or {}
-    if str(st.get("mode", "PAPER")).upper() == "LIVE":
-        for p in st.get("positions") or []:
-            if p.get("exch", FNO) == FNO:
-                q = int(p.get("qty") or 0) - int(p.get("qty_sold") or 0)
-                out[str(p["token"])] = out.get(str(p["token"]), 0) + q
+    for path in (SAHI_STATE, B62_STATE):      # SAHI BTST and 62.5 BTST (same engine) CARRYFORWARD buys
+        st = _read_json(path) or {}
+        if str(st.get("mode", "PAPER")).upper() == "LIVE":
+            for p in st.get("positions") or []:
+                if p.get("exch", FNO) == FNO:
+                    q = int(p.get("qty") or 0) - int(p.get("qty_sold") or 0)
+                    out[str(p["token"])] = out.get(str(p["token"]), 0) + q
     return out
 
 
@@ -600,6 +613,13 @@ class Bot:
 
     # ---- open
     def open_strangle(self, expiry):
+        _why = mix_paused("strangle_45_21")
+        if _why:
+            _k = f"mix {self.today}"
+            if not self.st["notes"].get(_k):
+                self.st["notes"][_k] = True
+                self.say(f"⏸️ {TAG}: no new position: {_why}.")
+            return False
         today, exp = self.today, expiry.isoformat()
         tries = self.st["entry_tries"].get(today.isoformat(), 0)
         if tries >= MAX_ENTRY_TRIES:
