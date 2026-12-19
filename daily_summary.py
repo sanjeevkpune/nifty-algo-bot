@@ -89,6 +89,16 @@ def read_csv_rows(path, date_str):
         return []
 
 
+def c_net(c):
+    """Net P&L of a closed option_buy trade (same charges as the bot)."""
+    try:
+        sys.path.insert(0, os.path.join(HERE, "option_buy"))
+        import option_buy_bot as ob
+        return ob.money(c)[2]
+    except Exception:
+        return (float(c.get("exit") or 0) - float(c.get("entry") or 0)) * int(c.get("qty") or 0)
+
+
 class Summary:
     def __init__(self, day: dt.date):
         self.day = day
@@ -310,19 +320,19 @@ class Summary:
         self.add(txt, real, mode)
 
     # ---------------- SAHI BTST option buying (sahi_btst/sahi_btst_bot.py), positional overnight ----------------
-    def sahi_btst(self):
-        head = "🚀 SAHI BTST"
-        if os.environ.get("SB_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+    def sahi_btst(self, head="🚀 SAHI BTST", key="SB", folder="sahi_btst", name="SAHI BTST", cron="09:07"):
+        """SAHI BTST, and (same engine, same files) the 62.5 BTST bot: key B62, folder btst625."""
+        if os.environ.get(f"{key}_ENABLED", "1").strip().lower() in ("0", "false", "no"):
             return
-        st = read_json(os.path.join(HERE, "sahi_btst", "state", "sahi_btst_state.json"))
-        mode = "LIVE" if os.environ.get("SB_PAPER_MODE", "1").strip() == "0" else "PAPER"
+        st = read_json(os.path.join(HERE, folder, "state", f"{folder}_state.json"))
+        mode = "LIVE" if os.environ.get(f"{key}_PAPER_MODE", "1").strip() == "0" else "PAPER"
         if not st:
-            self.add(f"{head} [{mode}]: no state yet (runs 09:07-15:38)")
+            self.add(f"{head} [{mode}]: no state yet (runs {cron}-15:38)")
             return
         mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
         day = (st.get("days") or {}).get(self.day.isoformat())
         if day is None:
-            self.issues.append("SAHI BTST bot did not run today (cron 09:07 + watchdog, see sahi_btst/logs/bot.log).")
+            self.issues.append(f"{name} bot did not run today (cron {cron} + watchdog, see {folder}/logs/bot.log).")
             day = {}
         real = float(day.get("realised") or 0)
         exited = [p for p in st.get("closed") or [] if str(p.get("exit_time") or "").startswith(self.day.isoformat())]
@@ -343,6 +353,35 @@ class Summary:
             self.ran += 1
         self.add(txt, real, mode)
 
+    # ---------------- option buyers (option_buy/option_buy_bot.py): CE 3-min, PE 3-min, CE 5-min, intraday ----------------
+    def option_buy(self):
+        if os.environ.get("OB_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+            return
+        for sid, head in (("ce3", "📈 CE buy 3-min"), ("pe3", "📉 PE buy 3-min"), ("ce5", "⚡ CE buy 5-min")):
+            if os.environ.get(f"OB_{sid.upper()}_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+                continue
+            st = read_json(os.path.join(HERE, "option_buy", "state", f"ob_{sid}_state.json"))
+            mode = "LIVE" if os.environ.get(f"OB_{sid.upper()}_PAPER_MODE", "1").strip() == "0" else "PAPER"
+            if not st:
+                self.add(f"{head} [{mode}]: no state yet (cron 09:11 + watchdog)")
+                continue
+            mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
+            d = (st.get("days") or {}).get(self.day.isoformat())
+            if d is None:
+                self.issues.append(f"Option buyers ({head}) did not run today (see option_buy/logs/bot.log).")
+                self.add(f"{head} [{mode}]: did not run")
+                continue
+            real = float(d.get("realised") or 0)
+            closed = [t for t in st.get("closed") or [] if t.get("date") == self.day.isoformat()]
+            if st.get("trade"):
+                self.issues.append(f"{head}: a buy is still open in the state file after the day (check AngelOne).")
+            if closed:
+                txt = ", ".join(f"{c['symbol'][-7:]} {str(c.get('reason', '')).split(' ')[0]} {inr(c_net(c))}" for c in closed)
+                self.ran += 1
+            else:
+                txt = f"no trade ({d.get('signals', 0)} signals{'; ' + d['note'] if d.get('note') else ''})"
+            self.add(f"{head} [{mode}]: {txt}", real, mode)
+
     # ---------------- ORB Retest credit spread (orb_retest/orb_retest_bot.py), intraday NIFTY weekly ----------------
     def orb_retest(self):
         head = "🎯 ORB Retest"
@@ -351,7 +390,7 @@ class Summary:
         st = read_json(os.path.join(HERE, "orb_retest", "state", "orb_state.json"))
         mode = "LIVE" if os.environ.get("ORB_PAPER_MODE", "1").strip() == "0" else "PAPER"
         if not st:
-            self.add(f"{head} [{mode}]: no state yet (cron 09:10 + watchdog; trades 09:45-15:24)")
+            self.add(f"{head} [{mode}]: no state yet (cron 09:10 + watchdog; trades 09:45-15:15)")
             return
         mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
         d = (st.get("days") or {}).get(self.day.isoformat())
@@ -503,6 +542,8 @@ def main():
     s.sahi_btst()
     s.strangle_45_21()
     s.orb_retest()
+    s.option_buy()
+    s.sahi_btst("🌙 62.5 BTST", "B62", "btst625", "62.5 BTST", "09:09")
     s.vm()
 
     if is_holiday(day):

@@ -188,6 +188,11 @@ RANGES = {  # name: (sheet, range)
     "s45_daily": ("v2", "S45_Daily!A1:R3000"),
     "orb_trades": ("v2", "ORB_Trades!A1:AI3000"),
     "orb_daily": ("v2", "ORB_Daily!A1:R3000"),
+    "ob_trades": ("v2", "OB_Trades!A1:Y5000"),          # option buyers: CE 3-min E / PE 3-min V3 / CE 5-min (option_buy/)
+    "ob_daily": ("v2", "OB_Daily!A1:M5000"),
+    "b62_trades": ("v2", "B62_BTST_Trades!A1:X3000"),   # 62.5 BTST (btst625/, SAHI engine, same columns)
+    "b62_daily": ("v2", "B62_BTST_Daily!A1:N3000"),
+    "b62_picks": ("v2", "B62_BTST_Picks!A1:M5000"),
     "strat_rules": ("v2", "'Strategy Rules'!A1:N60"),
     "strat_bt": ("v2", "'Strategy Backtests 5L'!A1:AA60"),
     "strat_monthly": ("v2", "'Strategy Monthly 5L'!A1:Z240"),
@@ -198,6 +203,10 @@ STRAT_KEYS = ("strat_rules", "strat_bt", "strat_monthly")
 PLAYBOOK_FILE = os.path.join(HERE, "strategy_playbook.json")
 OWNER = CFG.get("DASH_OWNER", "Sanjeev")
 SB_CAPITAL_PER_LOT = float(CFG.get("SB_CAPITAL_PER_LOT", "150000"))   # SAHI BTST: ~₹50k per lot x 3 indices
+OB_CAPITAL_PER_LOT = float(CFG.get("OB_CAPITAL_PER_LOT", "20000"))    # option buyers: ~₹250 premium x 65 + room
+B62_CAPITAL_PER_LOT = float(CFG.get("B62_CAPITAL_PER_LOT", "15000"))  # 62.5 BTST: CE + PE at ~₹94 x 65
+# The option buyers of option_buy/option_buy_bot.py: dashboard id -> the "Strategy" name the bot writes on its rows
+OB_STRATS = (("ce3", "CE buy 3-min (version E)"), ("pe3", "PE buy 3-min (V3)"), ("ce5", "CE buy 5-min (best)"))
 
 
 def playbook():
@@ -384,7 +393,9 @@ def intraday_books(day, fresh=False):
                "v3": hp.lemonn_book(day, f"lemonn_ao_v3_{day:%Y%m%d}.json", "v3"),
                "v4": hp.lemonn_book(day, f"lemonn_ao_v4_{day:%Y%m%d}.json", "v4"),
                "sns": hp.sns_book(day), "mha": hp.macd_book(day), "sb": hp.sahi_book(day),
-               "s45": hp.s45_book(day), "orb": hp.orb_book(day)}
+               "s45": hp.s45_book(day), "orb": hp.orb_book(day), "b62": hp.b62_book(day)}
+        for sid, name in hp.OB_BOOKS:
+            raw[sid] = hp.ob_book(day, sid, name)
         raw = {k: b for k, b in raw.items() if b}
         prices = _ltp_readonly([l for b in raw.values() if "open_pnl" not in b for l in b["legs"]])
         for k, b in raw.items():
@@ -467,6 +478,22 @@ def strategy_library(raw, errors):
     rules = to_rows(raw.get("strat_rules"))
     perf = {str(r.get("id")): r for r in to_rows(raw.get("strat_bt")) if r.get("id")}
     monthly = to_rows(raw.get("strat_monthly"))
+    if source == "sheet":
+        # strategies in the snapshot that the sheet tabs do not have yet (e.g. the strategy mix rows, 18 Dec 2026)
+        snap = strategy_snapshot()
+        have = {str(r.get("id")) for r in rules}
+        extra = [r for r in to_rows(snap.get("strat_rules")) if r.get("id") and str(r.get("id")) not in have]
+        if extra:
+            ids = {str(r["id"]) for r in extra}
+            rules += extra
+            perf.update({str(r["id"]): r for r in to_rows(snap.get("strat_bt")) if str(r.get("id")) in ids})
+            by_month = {str(m.get("month")): m for m in monthly}
+            for m in to_rows(snap.get("strat_monthly")):
+                row = by_month.setdefault(str(m.get("month")), {"month": m.get("month")})
+                for k in ids:
+                    if slug(k) in m and slug(k) not in row:
+                        row[slug(k)] = m[slug(k)]
+            monthly = sorted(by_month.values(), key=lambda m: str(m.get("month")))
     out = []
     for r in rules:
         sid = str(r.get("id") or "")
@@ -536,6 +563,10 @@ REALISED_BOTS = [  # id, name, basis (what the number is), group: Live/Paper fro
     ("sb", "SAHI BTST option buying", "net of charges"),
     ("s45", "45-21 DTE NIFTY Strangle", "net of charges"),
     ("orb", "ORB Retest credit spread", "net of charges"),
+    ("ce3", "CE buy 3-min (version E)", "net of charges"),
+    ("pe3", "PE buy 3-min (V3)", "net of charges"),
+    ("ce5", "CE buy 5-min (best)", "net of charges"),
+    ("b62", "62.5 BTST option buying", "net of charges"),
     ("hmp", "Hilega-Milega swing", "after charges (closed trades)"),
     ("shop", "RSI shopping list (own trades)", "net of charges (Shopping Trades, CLOSED rows)"),
 ]
@@ -583,7 +614,8 @@ def realised_book(R):
             add(r.get("date"), "sns", lv(str(r.get("mode") or "").upper() == "LIVE"), r["day_net"])
     # positional bots: the Daily row's "Realised today" (one row a day and mode; the last one wins if repeated)
     for bot, daily, trades, closed_key in (("mha", "mha_daily", "mha_trades", "closed"), ("sb", "sb_daily", "sb_trades", "exit_ist"),
-                                           ("s45", "s45_daily", "s45_trades", "closed"), ("orb", "orb_daily", "orb_trades", "date")):
+                                           ("s45", "s45_daily", "s45_trades", "closed"), ("orb", "orb_daily", "orb_trades", "date"),
+                                           ("b62", "b62_daily", "b62_trades", "exit_ist")):
         last = {}
         for r in R.get(daily, []):
             last[(iso_date(r.get("date")), lv(str(r.get("mode") or "").upper() == "LIVE"))] = r.get("realised_today")
@@ -596,6 +628,19 @@ def realised_book(R):
         for (d, mode), p in last.items():
             if isinstance(p, float) and p:
                 add(d, bot, mode, p, count.get((d, mode), 1))
+    # option buyers (one OB_Daily row a day and strategy; intraday, so "Realised today" is the day's booked P&L)
+    for sid, name in OB_STRATS:
+        last, count = {}, {}
+        for r in R.get("ob_daily", []):
+            if str(r.get("strategy") or "") == name:
+                last[(iso_date(r.get("date")), lv(str(r.get("mode") or "").upper() == "LIVE"))] = r.get("realised_today")
+        for t in R.get("ob_trades", []):
+            if str(t.get("strategy") or "") == name and t.get("status") == "CLOSED":
+                k = (iso_date(t.get("date")), lv(str(t.get("mode") or "").upper() == "LIVE"))
+                count[k] = count.get(k, 0) + 1
+        for (d, mode), p in last.items():
+            if isinstance(p, float) and p:
+                add(d, sid, mode, p, count.get((d, mode), 1))
     for r in R.get("hmp_trades", []):
         if r.get("status") == "CLOSED":
             add(r.get("sell_date"), "hmp", "Paper", r.get("p_l_after_charges"))
@@ -605,6 +650,117 @@ def realised_book(R):
     rows = [{"date": d, "bot": b, "mode": m, "pnl": round(e["pnl"], 2), "n": e["n"]}
             for (d, b, m), e in sorted(g.items())]
     return {"rows": rows, "bots": [{"id": i, "name": n, "basis": b} for i, n, b in REALISED_BOTS]}
+
+
+def btst_section(R, key, name, tday, intraday, cap_per_lot):
+    """A BTST option-buying bot on the SAHI engine (tabs <KEY>_Trades / _Daily / _Picks, same columns as SAHI BTST).
+    -> (section for its tab, its strategies entry, its % rows, intraday with today's figure fixed)."""
+    bt_, bd = R.get(f"{key}_trades", []), sorted(R.get(f"{key}_daily", []), key=lambda r: str(r.get("date")))
+    last = bd[-1] if bd else {}
+    mode = str(last.get("mode") or "PAPER").upper()
+    by_mode = {mm: [r for r in bd if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
+    prev = [r for r in by_mode.get(mode, []) if str(r.get("date")) < tday]
+    prev_total = num(prev[-1].get("total_p_l")) if prev else 0.0
+    real_before = num(prev[-1].get("realised_total")) if prev else 0.0
+    closed = [r for r in bt_ if r.get("status") == "CLOSED" and str(r.get("mode") or "PAPER").upper() == mode]
+    opn = [r for r in bt_ if r.get("status") == "OPEN"]
+    days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))}
+            for r in by_mode.get(mode, [])]
+    reasons = {}
+    for r in closed:
+        k = str(r.get("exit_reason") or "").split(" ")[0] or "?"
+        reasons[k] = reasons.get(k, 0) + 1
+    picks = sorted(R.get(f"{key}_picks", []), key=lambda r: (str(r.get("date")), str(r.get("side"))), reverse=True)
+    sec = {"days": days, "daily": list(reversed(bd)),
+           "trades": sorted(bt_, key=lambda r: str(r.get("bought_ist") or ""), reverse=True), "picks": picks[:300],
+           "summary": {"total": last.get("total_p_l"), "realised": last.get("realised_total"),
+                       "open_pnl": last.get("open_p_l"), "open_now": len(opn),
+                       "open_list": ", ".join(str(r.get("symbol")) for r in opn) or "Flat",
+                       "trades": len(closed), "wins": sum(1 for r in closed if num(r.get("net_p_l")) > 0),
+                       "avg_net": (round(sum(num(r.get("net_p_l")) for r in closed) / len(closed), 0) if closed else None),
+                       "exits": ", ".join(f"{k} {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1])) or "—",
+                       "picks_today": sum(1 for r in picks if str(r.get("date")) == tday),
+                       "capital": last.get("capital_in_open_buys"), "lots": last.get("lots")}}
+    strat = {"id": key, "name": name, "broker": "AngelOne prices", "basis": "realised + open, net of charges",
+             "mode": "Live" if mode == "LIVE" else "Paper",
+             "pnl": round(num(last.get("total_p_l")), 2), "trade_days": len(days),
+             "wins": sum(1 for d_ in days if d_["pnl"] > 0), "last": str(last.get("date") or ""),
+             "live_pnl": round(num((by_mode["LIVE"] or [{}])[-1].get("total_p_l")), 2),
+             "paper_pnl": round(num((by_mode["PAPER"] or [{}])[-1].get("total_p_l")), 2),
+             "_hist": round(prev_total, 2), "_sheet_today": (round(num(last.get("total_p_l")) - prev_total, 2)
+                                                             if str(last.get("date")) == tday else None)}
+    b = intraday.get(key)
+    if b:
+        b = dict(b)
+        b["today"] = round(real_before + b["realised"] + b["open"] - prev_total, 2)
+        intraday = {**intraday, key: b}
+    rows, prev_v = [], {"LIVE": 0.0, "PAPER": 0.0}
+    for mm in ("LIVE", "PAPER"):
+        for r in by_mode[mm]:
+            v = r.get("total_p_l")
+            if not isinstance(v, (int, float)):
+                continue
+            ch, prev_v[mm] = v - prev_v[mm], v
+            if ch or num(r.get("triggered_today")) or num(r.get("open_now")):
+                rows.append((str(r.get("date")), ch, (num(r.get("lots")) or 1) * cap_per_lot, mm == "LIVE"))
+    return sec, strat, rows, intraday
+
+
+def ob_section(R, sid, name, tday):
+    """One option buyer of option_buy/option_buy_bot.py (rows of OB_Trades / OB_Daily with Strategy == name).
+    Intraday: every trade is closed by 15:15, so the Daily row's total = realised total (+ the open buy in the day).
+    -> (section for the Option buyers tab, its strategies entry, its % rows)."""
+    tr = [r for r in R.get("ob_trades", []) if str(r.get("strategy") or "") == name]
+    dl = sorted((r for r in R.get("ob_daily", []) if str(r.get("strategy") or "") == name), key=lambda r: str(r.get("date")))
+    last = dl[-1] if dl else {}
+    mode = str(last.get("mode") or "PAPER").upper()
+    by_mode = {mm: [r for r in dl if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
+    prev = [r for r in by_mode.get(mode, []) if str(r.get("date")) < tday]
+    prev_total = num(prev[-1].get("total_p_l")) if prev else 0.0
+    closed = [r for r in tr if r.get("status") == "CLOSED" and str(r.get("mode") or "PAPER").upper() == mode]
+    opn = [r for r in tr if r.get("status") == "OPEN"]
+    days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))}
+            for r in by_mode.get(mode, []) if num(r.get("trades")) or num(r.get("realised_today"))]
+    reasons = {}
+    for r in closed:
+        k = str(r.get("exit_reason") or "").split(" ")[0] or "?"
+        reasons[k] = reasons.get(k, 0) + 1
+    wins = sum(1 for r in closed if num(r.get("net_p_l")) > 0)
+    sec = {"name": name, "days": days, "daily": list(reversed(dl))[:400],
+           "trades": sorted(tr, key=lambda r: (str(r.get("date") or ""), str(r.get("entry_time") or "")), reverse=True)[:500],
+           "summary": {"total": last.get("total_p_l"), "realised": last.get("realised_total"),
+                       "open_pnl": last.get("open_p_l"), "open_now": (opn[0].get("symbol") if opn else "Flat"),
+                       "trades": len(closed), "wins": wins,
+                       "avg_net": (round(sum(num(r.get("net_p_l")) for r in closed) / len(closed), 0) if closed else None),
+                       "exits": ", ".join(f"{k} {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1])) or "—",
+                       "lots": last.get("lots"), "mode": "Live" if mode == "LIVE" else "Paper"}}
+    strat = {"id": sid, "name": name, "broker": "AngelOne prices", "basis": "realised (+ open buy in the day), net of charges",
+             "mode": "Live" if mode == "LIVE" else "Paper",
+             "pnl": round(num(last.get("total_p_l")), 2), "trade_days": len(days), "wins": wins,
+             "last": str(last.get("date") or ""),
+             "live_pnl": round(num((by_mode["LIVE"] or [{}])[-1].get("total_p_l")), 2),
+             "paper_pnl": round(num((by_mode["PAPER"] or [{}])[-1].get("total_p_l")), 2),
+             "_hist": round(prev_total, 2), "_sheet_today": (round(num(last.get("total_p_l")) - prev_total, 2)
+                                                             if str(last.get("date")) == tday else None)}
+    rows = [(str(r.get("date")), num(r.get("net_p_l")), (num(r.get("lots")) or 1) * OB_CAPITAL_PER_LOT,
+             str(r.get("mode") or "").upper() == "LIVE") for r in closed]
+    return sec, strat, rows
+
+
+def mix_info():
+    """The strategy mix (mix12/mix12.py): members, the switch as the VM has it now, and the backtest behind it."""
+    try:
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        from mix12 import mix12
+        on = True if DEMO else mix12.is_on()
+        return {"on": on, "members": sorted(mix12.MEMBERS), "backtest": mix12.BACKTEST,
+                "new_buyers_paper": mix12.NEW_BUYERS_MODE == "1", "max_lots": mix12.MAX_LOTS,
+                "bits": {x[0]: x[5] for x in mix12.STRATS}, "live_when_on": list(mix12.LIVE_WHEN_ON),
+                "plans": [{"id": k, **v} for k, v in mix12.PLANS.items()],
+                "per_lot_month": mix12.PER_LOT_MONTH, "per_lot_peak": mix12.PER_LOT_PEAK}
+    except Exception as e:
+        return {"on": None, "error": str(e)[:200]}
 
 
 def build(raw, errors):
@@ -925,6 +1081,18 @@ def build(raw, errors):
         ob["today"] = round(o_real_before + ob["realised"] + ob["open"] - o_prev_total, 2)
         intraday = {**intraday, "orb": ob}
 
+    # 62.5 BTST (btst625/btst625_bot.py, the SAHI engine with the 62.5 rules): NIFTY CE + PE, bought 09:20-15:25 at
+    # 1.5x the 9:20 price, sold next day 09:25. Same tabs layout and book-keeping as SAHI BTST.
+    b62, b62_strat, b62_rows, intraday = btst_section(R, "b62", "62.5 BTST option buying", tday, intraday,
+                                                      B62_CAPITAL_PER_LOT)
+    strategies.append(b62_strat)
+
+    # Option buyers (option_buy/option_buy_bot.py): three intraday NIFTY option-buying strategies, one book each.
+    obs, ob_pct = {}, {}
+    for sid, name in OB_STRATS:
+        obs[sid], st_, ob_pct[sid] = ob_section(R, sid, name, tday)
+        strategies.append(st_)
+
     split_today(strategies, intraday, today)
     head = headline(strategies)
 
@@ -971,6 +1139,8 @@ def build(raw, errors):
         "sb": sb_rows,
         "s45": s45_rows,
         "orb": orb_rows,
+        "b62": b62_rows,
+        **ob_pct,
         "etf": [(r["date"], ch, etf_cap, etf_mode == "live") for r, ch in diffs(etf_nav, "net_worth", etf_cap)],
         "hmp": [(r["date"], ch, hmp_cap, False) for r, ch in diffs(hmp["curve"], "total", 0.0)],
     }
@@ -978,7 +1148,7 @@ def build(raw, errors):
     for k, rows in pct_src.items():
         days = pct_days(rows)
         pct[k] = {"days": days, "summary": pct_summary(days),
-                  "basis": "capital" if k in ("etf", "hmp", "sb") else "margin"}
+                  "basis": "capital" if k in ("etf", "hmp", "sb", "b62", "ce3", "pe3", "ce5") else "margin"}
     return {
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         "owner": OWNER,
@@ -1003,6 +1173,9 @@ def build(raw, errors):
         "sb": sb,
         "s45": s45,
         "orb": orb,
+        "b62": b62,
+        "ob": obs,
+        "mix": mix_info(),
         "backtests": {"library": strategy_library(raw, errors), "tradetron": R.get("tt_backtests", []), "v4_monthly": R.get("tt_v4_monthly", []),
                       "etf_summary": etf_bt_summary, "etf_yearly": etf_bt_yearly},
     }
@@ -1122,7 +1295,7 @@ def demo_raw():
                        ["ORB-2026-12-10", "PAPER", "2026-12-10", "UP (sell PE spread)", "3", "2026-12-15", "3", "195",
                         "26050", "26000", "0.192", "09:50", "10:00", "10:01:05", "26060", "SAMPLE26050PE", "143.6",
                         "SAMPLE25600PE", "0.106", "19.3", "124.3", "135000", "AngelOne API", "500000", "CLOSED",
-                        "15:24:00", "TIME 15:24", "68.5", "5.4", "11957", "158", "11799", "68.5", "5.4", ""]],
+                        "15:15:00", "TIME 15:15", "68.5", "5.4", "11957", "158", "11799", "68.5", "5.4", ""]],
         "orb_daily": [["Date", "Mode", "DTE", "Expiry", "OR high", "OR low", "OR range %", "First break", "Signal",
                        "Trade", "Realised today ₹", "Realised total ₹", "Open P&L ₹", "Total P&L ₹", "Margin ₹", "Lots",
                        "Note", "Updated (IST)"],
@@ -1132,6 +1305,41 @@ def demo_raw():
                       ["2026-12-10", "PAPER", "3", "2026-12-15", "26050", "26000", "0.192", "UP 09:50", "retest UP 10:00",
                        "UP: sell SAMPLE26050PE / buy SAMPLE25600PE", "11799", "11799", "0", "11799", "135000", "3", "",
                        "2026-12-10 15:30"]],
+        "ob_trades": [["Trade id", "Strategy", "Mode", "Date", "Signal candle", "Entry time", "Spot", "Symbol", "Strike",
+                       "Expiry", "Lots", "Qty", "Buy price", "SL now", "Peak", "Status", "Exit time", "Exit price",
+                       "Exit reason", "Gross P&L ₹", "Charges ₹", "Net P&L ₹", "Last price", "Signal detail", "Note"],
+                      ["OB-ce3-20261217-1", "CE buy 3-min (version E)", "PAPER", "2026-12-17", "10:42", "10:45:03", "26180",
+                       "SAMPLE26300CE", "26300", "2026-12-22", "2", "130", "251.2", "213.5", "331.0", "CLOSED", "13:51:07",
+                       "301.5", "TRAIL SL 301.5", "6539", "92", "6447", "301.5", "RSI 78.1, close 26180 > R1 26120", ""],
+                      ["OB-pe3-20261218-1", "PE buy 3-min (V3)", "PAPER", "2026-12-18", "11:06", "11:09:02", "26010",
+                       "SAMPLE25900PE", "25900", "2026-12-22", "2", "130", "198.4", "138.9", "214.0", "CLOSED", "11:57:05",
+                       "171.9", "ST EXIT", "-3445", "88", "-3533", "171.9", "RSI 22.4, ADX 27", ""],
+                      ["OB-ce5-20261218-1", "CE buy 5-min (best)", "PAPER", "2026-12-18", "14:10", "14:15:04", "26090",
+                       "SAMPLE26200CE", "26200", "2026-12-22", "2", "130", "246.0", "209.1", "262.0", "OPEN", "", "", "",
+                       "1040", "45", "995", "254.0", "RSI 72.3, close > R1 and BB upper", ""]],
+        "ob_daily": [["Day id", "Date", "Strategy", "Mode", "Signals", "Trades", "Realised today ₹", "Open P&L ₹",
+                      "Realised total ₹", "Total P&L ₹", "Lots", "Note", "Updated (IST)"],
+                     ["2026-12-17 ce3", "2026-12-17", "CE buy 3-min (version E)", "PAPER", "1", "1", "6447", "0", "6447",
+                      "6447", "2", "SAMPLE26300CE TRAIL SL +6,447", "2026-12-17 15:30"],
+                     ["2026-12-18 pe3", "2026-12-18", "PE buy 3-min (V3)", "PAPER", "1", "1", "-3533", "0", "-3533",
+                      "-3533", "2", "SAMPLE25900PE ST EXIT -3,533", "2026-12-18 15:30"],
+                     ["2026-12-18 ce5", "2026-12-18", "CE buy 5-min (best)", "PAPER", "1", "1", "0", "995", "0", "995",
+                      "2", "", "2026-12-18 14:30"]],
+        "b62_trades": [["Trade id", "Mode", "Index", "Side", "Symbol", "Expiry", "Lots", "Qty", "Pick date", "9:20 price",
+                        "Trigger", "Bought (IST)", "Buy price", "SL", "Status", "Exit (IST)", "Exit price", "Exit reason",
+                        "Next-day high", "Gross P&L ₹", "Charges ₹", "Net P&L ₹", "Last price", "Note"],
+                       ["B62-20261216-NIFTY-PE", "PAPER", "NIFTY", "PE", "SAMPLE25800PE", "2026-12-22", "1", "65",
+                        "2026-12-16", "61.8", "92.7", "2026-12-16 12:05", "93.0", "46.5", "CLOSED", "2026-12-17 09:25",
+                        "121.4", "TIME 09:25", "130.2", "1846", "58", "1788", "121.4", ""]],
+        "b62_daily": [["Date", "Mode", "Picks", "Triggered today", "Exited today", "Open now", "Realised today ₹",
+                       "Open P&L ₹", "Realised total ₹", "Total P&L ₹", "Capital in open buys ₹", "Lots", "Note", "Updated (IST)"],
+                      ["2026-12-16", "PAPER", "2", "1", "0", "1", "0", "420", "0", "420", "6045", "1", "", "2026-12-16 15:38"],
+                      ["2026-12-17", "PAPER", "2", "0", "1", "0", "1788", "0", "1788", "1788", "0", "1",
+                       "NIFTY PE TIME 09:25 +1,788", "2026-12-17 15:38"]],
+        "b62_picks": [["Pick id", "Date", "Mode", "Index", "Side", "Expiry", "Strike", "Symbol", "9:20 price", "Trigger",
+                       "Status", "Detail", "Updated (IST)"],
+                      ["2026-12-17 NIFTY CE", "2026-12-17", "PAPER", "NIFTY", "CE", "2026-12-22", "26350", "SAMPLE26350CE",
+                       "63.1", "94.65", "NO TRIGGER", "never reached 94.65 by 15:25", "2026-12-17 15:26"]],
         "hm_signals": [["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)"],
                        ["2026-11-27 16:45", "2026-11-27", "BUY", "SAMPLE2", "250", "61.2"]],
         "hm_weekly": [["Week ending", "Buy signals", "Sell signals", "Open signals (all)", "Open live signals",
@@ -1152,6 +1360,7 @@ def demo_realised(book):
         if d.weekday() < 5:
             for bot, mode, p, size in (("v4", "Paper", 0.35, 9000), ("adaptive", "Live", 0.45, 7000), ("sns", "Paper", 0.3, 6000),
                                        ("orb", "Paper", 0.2, 8000), ("sb", "Live", 0.25, 5000), ("etf", "Paper", 0.15, 4000),
+                                       ("ce3", "Paper", 0.12, 5000), ("pe3", "Paper", 0.12, 4000), ("b62", "Paper", 0.3, 2500),
                                        ("shop", "Own", 0.08, 6000)):
                 if rnd.random() < p:
                     rows.append({"date": d.isoformat(), "bot": bot, "mode": mode,
@@ -1306,7 +1515,10 @@ def live_data():
                      "next": nxt, "indices": r.get("indices"),
                      "hand": [e for e in hand if e.get("id") == bid]})
     pts = demo_points() if DEMO else live_desk.read_day(today)
-    return {"day": today.isoformat(), "points": pts, "bots": bots,
+    mix = {**mix_info(), "on": run["mix"]["on"], "next": (saved or {}).get("mix", {}).get("on"),
+           "paused": run["mix"].get("paused", 0), "next_paused": (saved or {}).get("mix", {}).get("paused"),
+           "ids": list(live_desk.MIX_IDS)}
+    return {"day": today.isoformat(), "points": pts, "bots": bots, "mix": mix,
             "saved_known": st["saved_known"], "switches_off": switches_off_reason(),
             "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(),
             "headline": data.get("headline"), "sample_secs": SAMPLE_SECS}
@@ -1343,7 +1555,7 @@ def settings_change(req, apply, ip):
             return {"ok": False, "error": f"Could not start the Bot settings workflow: {e}"}
     _runs["at"] = 0.0
     print(f"settings change sent from {ip}: {inputs['strategy']} {inputs['mode']} {inputs['lots'] or inputs['etf_buy_amount']}"
-          f" {inputs['sahi_indices']}", flush=True)
+          f" {inputs['sahi_indices']} {inputs.get('mix', '')} {inputs.get('mix_plan', '')}", flush=True)
     return {**res, "dispatched": True}
 
 

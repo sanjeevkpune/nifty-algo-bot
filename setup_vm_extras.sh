@@ -24,6 +24,13 @@
 #   1p. Crontab lines: ORB Retest credit spread (NIFTY weekly, INTRADAY, paper unless the Bot settings workflow says
 #       live): start 09:10 IST Mon-Fri plus a watchdog every 5 min 09:00-15:55 with flock (tag "# ORB-RETEST"); one
 #       process runs the day (09:15-15:30), a crashed or VM-restarted one rebuilds the range from candles
+#   1t. Crontab lines: option buyers (option_buy/option_buy_bot.py: CE 3-min, PE 3-min, CE 5-min on NIFTY, INTRADAY,
+#       each paper unless the Bot settings workflow says live): start 09:11 IST Mon-Fri plus a watchdog every 5 min
+#       09:00-15:55 with flock (tag "# OPTION-BUY"); one process runs the day (09:15-15:30), a restarted one rebuilds
+#       its candles from AngelOne and resumes each strategy from option_buy/state
+#   1u. Crontab lines: 62.5 BTST (btst625/btst625_bot.py, SAHI engine, NRML, paper unless the Bot settings workflow says
+#       live): start 09:09 IST Mon-Fri plus a watchdog every 5 min 09:00-15:55 with flock (tag "# BTST625"); overnight
+#       buys resume from btst625/state
 #   1o. Crontab line: live_ledger_check.py at 15:48 IST Mon-Fri: every LIVE trade in the bots' own tabs is also in
 #       the V2 tab "Live P&L"; lost rows are added from the own tabs + one Telegram note (tag "# LIVE-LEDGER-CHECK")
 #   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
@@ -110,6 +117,20 @@ ORB_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/orb_retest.lock /usr/bin/pyt
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# ORB-RETEST" ; \
   echo "10 9 * * 1-5 ${ORB_CMD} # ORB-RETEST" ; \
   echo "*/5 9-15 * * 1-5 ${ORB_CMD} # ORB-RETEST" ) | crontab -u "${USER_NAME}" -
+
+echo "1t. Option buyers cron lines (start 09:11 + watchdog every 5 min 9:00-15:55 IST, Mon-Fri, tag # OPTION-BUY)..."
+mkdir -p "${TARGET_DIR}/option_buy/logs" "${TARGET_DIR}/option_buy/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/option_buy" 2>/dev/null || true
+OB_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/option_buy.lock /usr/bin/python3 option_buy/option_buy_bot.py >> ${TARGET_DIR}/option_buy/logs/bot.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# OPTION-BUY" ; \
+  echo "11 9 * * 1-5 ${OB_CMD} # OPTION-BUY" ; \
+  echo "*/5 9-15 * * 1-5 ${OB_CMD} # OPTION-BUY" ) | crontab -u "${USER_NAME}" -
+
+echo "1u. 62.5 BTST cron lines (start 09:09 + watchdog every 5 min 9:00-15:55 IST, Mon-Fri, tag # BTST625)..."
+mkdir -p "${TARGET_DIR}/btst625/logs" "${TARGET_DIR}/btst625/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/btst625" 2>/dev/null || true
+B62_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/btst625.lock /usr/bin/python3 btst625/btst625_bot.py >> ${TARGET_DIR}/btst625/logs/bot.log 2>&1"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# BTST625" ; \
+  echo "9 9 * * 1-5 ${B62_CMD} # BTST625" ; \
+  echo "*/5 9-15 * * 1-5 ${B62_CMD} # BTST625" ) | crontab -u "${USER_NAME}" -
 
 echo "1i. Adaptive Strangle start 09:35 IST Mon-Fri (entry 09:45; tag # ADAPTIVE-START)..."
 # 2 Dec 2026 (user): entry moved from 09:50 to 09:45, so the bot now starts at 09:35 instead of 09:39.

@@ -15,6 +15,8 @@
 #                    the defaults startup.sh writes into config.env (PAPER_MODE, NUM_LOTS, DHAN_PAPER_MODE, ...,
 #                    SNS_PAPER_MODE, SNS_LOTS for the Sunshine & Sunset bot, AO_V3_* / AO_V4_* for the Lemonn
 #                    bots on AngelOne, MHA_PAPER_MODE / MHA_LOTS for the MACD Heikin-Ashi credit spread bot,
+#                    OB_CE3/OB_PE3/OB_CE5 _PAPER_MODE / _LOTS (option buyers, option_buy/), B62_PAPER_MODE / B62_LOTS
+#                    (62.5 BTST, btst625/), MIX12_ON (strategy mix switch, mix12/: 0 = no new trades by the mix bots),
 #                    SB_PAPER_MODE / SB_LOTS / SB_INDEX_SET (1 NIFTY + 2 BANKNIFTY + 4 SENSEX) for the SAHI BTST option-buying bot, S45_PAPER_MODE / S45_LOTS (and ORB_PAPER_MODE / ORB_LOTS, ORB Retest credit spread, default paper 3 lots) for the
 #                    45-21 DTE NIFTY strangle bot; missing = paper, 5 lots (SAHI and the strangle: 1 lot)).
 # AngelOne login, Telegram and the Google service account are the ones startup.sh already writes
@@ -40,7 +42,9 @@ if [ -z "${BOT_SETTINGS}" ]; then
 elif [ -f "${CONF}" ]; then
     for KEY in PAPER_MODE NUM_LOTS DHAN_PAPER_MODE DHAN_NUM_LOTS DHAN_V4_LIVE DHAN_V4_NUM_LOTS SNS_PAPER_MODE SNS_LOTS \
                AO_V3_PAPER_MODE AO_V3_NUM_LOTS AO_V4_PAPER_MODE AO_V4_NUM_LOTS MHA_PAPER_MODE MHA_LOTS \
-               SB_PAPER_MODE SB_LOTS SB_INDEX_SET S45_PAPER_MODE S45_LOTS ORB_PAPER_MODE ORB_LOTS ORB_TOL_PCT; do
+               SB_PAPER_MODE SB_LOTS SB_INDEX_SET S45_PAPER_MODE S45_LOTS ORB_PAPER_MODE ORB_LOTS ORB_TOL_PCT \
+               OB_CE3_PAPER_MODE OB_CE3_LOTS OB_PE3_PAPER_MODE OB_PE3_LOTS OB_CE5_PAPER_MODE OB_CE5_LOTS \
+               B62_PAPER_MODE B62_LOTS MIX12_ON MIX12_PAUSED; do
         VAL=$(setting "${KEY}")
         [ -n "${VAL}" ] || continue
         # Replace the line in place (some bots read config.env themselves and keep the FIRST value).

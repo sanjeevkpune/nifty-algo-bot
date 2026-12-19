@@ -42,10 +42,14 @@ TABS = {
     "sahi": "SAHI_BTST_Trades",
     "s45": "S45_Trades",
     "orb": "ORB_Trades",
+    "ob": "OB_Trades",
+    "b62": "B62_BTST_Trades",
 }
 BOT = {"adaptive": "Adaptive Strangle", "v4": "Lemonn v4 straddle", "v3": "Lemonn v3 dual session",
        "sns": "Sunshine & Sunset", "macd": "MACD HA credit spread", "sahi": "SAHI BTST", "s45": "45-21 DTE strangle",
-       "orb": "ORB Retest credit spread"}
+       "orb": "ORB Retest credit spread", "b62": "62.5 BTST",
+       # option_buy/ writes each strategy's own name in the Live P&L tab
+       "ob_ce3": "CE buy 3-min (version E)", "ob_pe3": "PE buy 3-min (V3)", "ob_ce5": "CE buy 5-min (best)"}
 
 
 def records(values):
@@ -163,6 +167,24 @@ def expected(raw, days):
             out.append(trade("orb", d, t, f"NIFTY {r.get('Sell symbol', '')} / {r.get('Hedge symbol', '')} spread",
                              r.get("Qty"), num(r.get("Gross P&L ₹")), num(r.get("Charges ₹")), r.get("Exit reason", ""),
                              f"orb-{r.get('Trade id', '')}", [r.get("Sell symbol", "")] if r.get("Sell symbol") else None))
+
+    ob_ref = {"CE buy 3-min (version E)": "ob_ce3", "PE buy 3-min (V3)": "ob_pe3", "CE buy 5-min (best)": "ob_ce5"}
+    for r in records(raw.get("ob")):      # option_buy/: three strategies in one tab (column Strategy)
+        d, t = date_time(f"{r.get('Date', '')} {r.get('Exit time', '')}".strip())
+        if d in days and r.get("Mode") == "LIVE" and r.get("Status") == "CLOSED":
+            key = ob_ref.get(r.get("Strategy", ""))
+            if not key:
+                continue
+            out.append(trade(key, d, t, f"NIFTY {'CE' if 'CE' in key else 'PE'} buy {r.get('Symbol', '')}",
+                             r.get("Qty"), num(r.get("Gross P&L ₹")), num(r.get("Charges ₹")), r.get("Exit reason", ""),
+                             f"{key}-{r.get('Trade id', '')}", [r.get("Symbol", "")]))
+
+    for r in records(raw.get("b62")):
+        d, t = date_time(r.get("Exit (IST)", ""))
+        if d in days and r.get("Mode") == "LIVE" and r.get("Status") == "CLOSED":
+            out.append(trade("b62", d, t, f"{r.get('Index', '')} {r.get('Side', '')} buy {r.get('Symbol', '')}",
+                             r.get("Qty"), num(r.get("Gross P&L ₹")), num(r.get("Charges ₹")), r.get("Exit reason", ""),
+                             f"btst625-{r.get('Trade id', '')}", [r.get("Symbol", "")]))
     return out
 
 

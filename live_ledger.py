@@ -168,6 +168,10 @@ REF_MODES = {   # ref prefix: (setting, file, live when the setting is one of ..
     "sahi_btst-": ("SB_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
     "s45-": ("S45_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
     "orb-": ("ORB_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
+    "ob_ce3-": ("OB_CE3_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
+    "ob_pe3-": ("OB_PE3_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
+    "ob_ce5-": ("OB_CE5_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
+    "btst625-": ("B62_PAPER_MODE", CONFIG_FILE, ("0", "false", "no")),
     "etf-": ("EKD_PAPER_MODE", "/etc/trade-config/etf_dukan.env", ("0",)),
 }
 
