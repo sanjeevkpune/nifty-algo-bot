@@ -17,7 +17,7 @@ Strategy: the best version found on 10 Dec 2026 from Groww's "Backtested by Grow
   * Trade (credit spread, nearest weekly expiry, expiry day included): up -> sell the ATM PE and buy the PE whose
     delta is nearest 0.10 (ORB_HEDGE_DELTA); down -> sell the ATM CE and buy the 0.10-delta CE. Hedge bought first.
   * Stop: a NIFTY 1-minute close beyond the OTHER end of the opening range (up trade: close below the OR low)
-    closes both legs at once. Else both legs are closed at 15:24 (ORB_EXIT_AT; AngelOne squares off at 15:25).
+    closes both legs at once. Else both legs are closed at 15:15 (ORB_EXIT_AT; user 19 Dec 2026: intraday out by 3:15 pm; was 15:24).
     No profit target (targets lost money in the backtest and in the video).
   * Days: not 2 trading days before the expiry (the video's and the backtest's worst day, ORB_SKIP_DTE=2); not on
     key event days (market_events, like the other intraday option bots); not on NSE holidays.
@@ -94,7 +94,7 @@ OR_START = env("ORB_OR_START", "09:15")
 OR_MINUTES = int(env("ORB_OR_MINUTES", "30"))             # 09:15-09:44 candles
 RETEST_WIN = int(env("ORB_RETEST_WIN", "30"))             # minutes from the first breakout to the retest entry
 LAST_ENTRY = env("ORB_LAST_ENTRY", "15:10")
-EXIT_AT = env("ORB_EXIT_AT", "15:24")
+EXIT_AT = env("ORB_EXIT_AT", "15:15")
 STOP_AT = env("ORB_STOP_AT", "15:30")
 MAX_LATE_MIN = int(env("ORB_MAX_LATE_MIN", "3"))
 HEDGE_DELTA = float(env("ORB_HEDGE_DELTA", "0.10"))

@@ -8,14 +8,14 @@ LIVE typed). The user chose to start all three in paper ("paper first, live late
 |---|---|---|---|
 | Candles | 3-min, from 1-min OHLC | 3-min, from 1-min closes | 5-min, from 1-min closes |
 | Entry (all true, on a candle close) | close > Supertrend(10,3), RSI(14) ≥ 75, close > pivot R1, close ≥ BB(20) mid + 2 SD, Williams %R(14) > −10 | close < Supertrend(7,3), RSI(14) ≤ 25, close < pivot PP, close ≤ BB(20) mid − 2.5 SD, ADX(14) ≥ 20 | close > Supertrend(10,3), RSI(14) > 70, close > pivot R1, close ≥ BB(20) upper |
-| Window | 09:30-15:24, one trade a day | 09:24-14:00, re-entry | 09:20-15:24, re-entry; not on expiry day or the day before |
+| Window | 09:30-15:12, one trade a day | 09:24-14:00, re-entry | 09:20-15:10, re-entry; not on expiry day or the day before |
 | Option | weekly CE nearest ₹250 | weekly PE nearest ₹200 | weekly CE nearest ₹250 |
 | Stop / exit | SL 15%; from +30% trail 30% below the high | SL 30% stepping up 15%; target +50%; close above Supertrend | SL 15%; at +50% the SL moves to +25% |
-| Time exit | 15:24 | 15:24 | 15:24 |
+| Time exit | 15:15 | 15:15 | 15:15 |
 | Backtest, 2 lots, Jan 2020 - Oct 2026, 0.5% slip | ₹4.50L, 256 trades, DD −₹66k | ₹3.70L, 262 trades, DD −₹37k | ₹4.68L, 410 trades, DD −₹42k |
 
-The backtests exited at 15:28. These are INTRADAY (MIS) orders and AngelOne squares MIS off at 15:25, so the bot sells
-at 15:24 (`OB_EXIT_AT`), like the ORB Retest bot.
+The backtests exited at 15:28. The user's rule (19 Dec 2026) is every intraday trade out by 3:15 pm, so the bot sells
+at 15:15 (`OB_EXIT_AT`), like the ORB Retest bot.
 
 ## Running
 

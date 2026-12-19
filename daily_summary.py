@@ -390,7 +390,7 @@ class Summary:
         st = read_json(os.path.join(HERE, "orb_retest", "state", "orb_state.json"))
         mode = "LIVE" if os.environ.get("ORB_PAPER_MODE", "1").strip() == "0" else "PAPER"
         if not st:
-            self.add(f"{head} [{mode}]: no state yet (cron 09:10 + watchdog; trades 09:45-15:24)")
+            self.add(f"{head} [{mode}]: no state yet (cron 09:10 + watchdog; trades 09:45-15:15)")
             return
         mode = "LIVE" if str(st.get("mode", "PAPER")).upper() == "LIVE" else "PAPER"
         d = (st.get("days") or {}).get(self.day.isoformat())

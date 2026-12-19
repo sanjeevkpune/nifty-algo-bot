@@ -708,7 +708,7 @@ def btst_section(R, key, name, tday, intraday, cap_per_lot):
 
 def ob_section(R, sid, name, tday):
     """One option buyer of option_buy/option_buy_bot.py (rows of OB_Trades / OB_Daily with Strategy == name).
-    Intraday: every trade is closed by 15:24, so the Daily row's total = realised total (+ the open buy in the day).
+    Intraday: every trade is closed by 15:15, so the Daily row's total = realised total (+ the open buy in the day).
     -> (section for the Option buyers tab, its strategies entry, its % rows)."""
     tr = [r for r in R.get("ob_trades", []) if str(r.get("strategy") or "") == name]
     dl = sorted((r for r in R.get("ob_daily", []) if str(r.get("strategy") or "") == name), key=lambda r: str(r.get("date")))
@@ -1295,7 +1295,7 @@ def demo_raw():
                        ["ORB-2026-12-10", "PAPER", "2026-12-10", "UP (sell PE spread)", "3", "2026-12-15", "3", "195",
                         "26050", "26000", "0.192", "09:50", "10:00", "10:01:05", "26060", "SAMPLE26050PE", "143.6",
                         "SAMPLE25600PE", "0.106", "19.3", "124.3", "135000", "AngelOne API", "500000", "CLOSED",
-                        "15:24:00", "TIME 15:24", "68.5", "5.4", "11957", "158", "11799", "68.5", "5.4", ""]],
+                        "15:15:00", "TIME 15:15", "68.5", "5.4", "11957", "158", "11799", "68.5", "5.4", ""]],
         "orb_daily": [["Date", "Mode", "DTE", "Expiry", "OR high", "OR low", "OR range %", "First break", "Signal",
                        "Trade", "Realised today ₹", "Realised total ₹", "Open P&L ₹", "Total P&L ₹", "Margin ₹", "Lots",
                        "Note", "Updated (IST)"],

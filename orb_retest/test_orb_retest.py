@@ -5,7 +5,7 @@
 
 Covers: the signal (opening range from 09:15-09:44 closes, first break, close back inside, retest on the same side
 within 30 min; a reversal or a late retest = no trade), the stop rule, the delta maths for the 0.10-delta hedge,
-a full PAPER day (range -> signal -> hedge bought first -> range-stop exit), the 15:24 time exit, the skip on the day
+a full PAPER day (range -> signal -> hedge bought first -> range-stop exit), the 15:15 time exit, the skip on the day
 2 trading days before expiry and on event days, a late start (signal rebuilt from candles, acted on only within
 3 minutes), and the LIVE order path (hedge bought before the sell, short bought back before the hedge is sold,
 INTRADAY orders, a strike held by another live bot not used, only the bot's own quantity closed).
@@ -229,8 +229,8 @@ class PaperDay(unittest.TestCase):
     def test_time_exit(self):
         b, sh, st = run_day(THU, UP_HOLD)
         tr = st["closed"][0]
-        self.assertEqual(tr["reason"], "TIME 15:24")
-        self.assertEqual(tr["closed_at"][11:16], "15:24")
+        self.assertEqual(tr["reason"], "TIME 15:15")
+        self.assertEqual(tr["closed_at"][11:16], "15:15")
         self.assertGreater(B.spread_money(tr)[2], 0)                # spot ran away from the sold PE
 
     def test_dte2_skipped(self):

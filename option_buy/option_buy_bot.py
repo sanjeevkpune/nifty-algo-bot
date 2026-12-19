@@ -9,7 +9,7 @@ The strategies (NIFTY spot candles, nearest weekly expiry, expiry day = the expi
 user's 1-minute NIFTY options data Jan 2020 - Oct 2026, ~65 units, Rs20/order + current charges, 0.5% slippage):
 
   ce3  "CE buy 3-min (version E)"  3-minute candles (1-minute OHLC from AngelOne).
-       Entry on a candle CLOSE between 09:30 and 15:24 when ALL of: close > Supertrend(10,3), RSI(14) >= 75,
+       Entry on a candle CLOSE between 09:30 and 15:12 when ALL of: close > Supertrend(10,3), RSI(14) >= 75,
        close > yesterday's classic pivot R1, close >= Bollinger(20) mid + 2.0 SD, Williams %R(14) > -10.
        Buy the CE whose premium is nearest Rs250. One trade a day.
        Exit: SL 15% below the buy price; once the option is up 30%, the SL trails 30% below its highest price;
@@ -21,14 +21,14 @@ user's 1-minute NIFTY options data Jan 2020 - Oct 2026, ~65 units, Rs20/order + 
        Exit: SL 30%; every +15% the SL moves up 15% (step trail); target +50%; a candle close above the
        Supertrend; time exit. Backtest 2 lots: 262 trades, Rs3.70L, DD -37k.
   ce5  "CE buy 5-min (best)"  5-minute candles built from 1-minute closes.
-       Entry on a candle close between 09:20 and 15:25 when ALL of: close > Supertrend(10,3), RSI(14) > 70,
+       Entry on a candle close between 09:20 and 15:10 when ALL of: close > Supertrend(10,3), RSI(14) > 70,
        close > yesterday's pivot R1, close >= Bollinger(20) mid + 2 SD; not on the expiry day or the calendar
        day before it. Buy the CE nearest Rs250. Re-entry allowed after an exit.
        Exit: SL 15%; once up 50% the SL moves to +25% (profit lock); no Supertrend exit; time exit.
        Backtest 2 lots: 410 trades, Rs4.68L, DD -42k (2026 slightly negative).
 
-  Time exit: OB_EXIT_AT, default 15:24. The backtests exited at 15:28, but these are INTRADAY (MIS) orders and
-  AngelOne squares MIS positions off at 15:25, so the bot sells just before (the same as the ORB Retest bot).
+  Time exit: OB_EXIT_AT, default 15:15 (user, 19 Dec 2026: every intraday trade out by 3:15 pm). The backtests
+  exited at 15:28 (AngelOne squares MIS off at 15:25). Last entries: CE 3-min candle closing 15:12, CE 5-min 15:10.
   Indicators run continuously over the last OB_HISTORY_DAYS calendar days of 1-minute candles (as the backtest
   did over the whole history). Pivots: yesterday's high / low / last close of the 1-minute candles.
   Days: every NSE trading day (the backtests did not skip event days). The strategy mix switch (mix12/) can stop
@@ -99,7 +99,7 @@ def flag(name, default):
 
 
 ENABLED = flag("OB_ENABLED", "1")
-EXIT_AT = env("OB_EXIT_AT", "15:24")
+EXIT_AT = env("OB_EXIT_AT", "15:15")
 STOP_AT = env("OB_STOP_AT", "15:30")
 DAY_START = "09:15"
 HISTORY_DAYS = int(env("OB_HISTORY_DAYS", "7"))
@@ -131,7 +131,7 @@ SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
 STRATS = {
     "ce3": dict(name="CE buy 3-min (version E)", short="CE 3-min", emoji="📈", opt="CE", tf=3, src="ohlc",
                 st=(10, 3.0), rsi=(">=", 75), pivot="R1", bb=(20, 2.0), wr=-10, adx=None,
-                first="09:30", last="15:24", max_trades=1, premium=250, skip_dte_cal=0,
+                first="09:30", last="15:12", max_trades=1, premium=250, skip_dte_cal=0,
                 sl=15, trail_high=(30, 30), trail_step=None, lock=None, target=None, st_exit=False),
     "pe3": dict(name="PE buy 3-min (V3)", short="PE 3-min", emoji="📉", opt="PE", tf=3, src="close",
                 st=(7, 3.0), rsi=("<=", 25), pivot="PP", bb=(20, 2.5), wr=None, adx=(">=", 20),
@@ -139,7 +139,7 @@ STRATS = {
                 sl=30, trail_high=None, trail_step=15, lock=None, target=50, st_exit=True),
     "ce5": dict(name="CE buy 5-min (best)", short="CE 5-min", emoji="⚡", opt="CE", tf=5, src="close",
                 st=(10, 3.0), rsi=(">", 70), pivot="R1", bb=(20, 2.0), wr=None, adx=None,
-                first="09:20", last="15:25", max_trades=99, premium=250, skip_dte_cal=2,
+                first="09:20", last="15:10", max_trades=99, premium=250, skip_dte_cal=2,
                 sl=15, trail_high=None, trail_step=None, lock=(50, 25), target=None, st_exit=False),
 }
 for _sid, _s in STRATS.items():

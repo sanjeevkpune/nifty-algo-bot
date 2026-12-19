@@ -172,12 +172,12 @@
       "sns"
     ],
     [
-      "15:24",
+      "15:15",
       "ORB Retest: spread closed if still open (stop = close beyond the other end of the range)",
       "orb"
     ],
     [
-      "15:24",
+      "15:15",
       "Option buyers: every open buy sold (INTRADAY)",
       "ce3"
     ],
@@ -1279,28 +1279,28 @@
       "id": "orb",
       "days": "Mon-Fri, not 2 trading days before expiry or event days",
       "entry": "Retest of the 9:15-9:44 range within 30 min of the first break (hedge first)",
-      "exit": "NIFTY close beyond the other end of the range, else 3:24 pm",
+      "exit": "NIFTY close beyond the other end of the range, else 3:15 pm",
       "holding": "Intraday"
     },
     {
       "id": "ce3",
       "days": "Mon-Fri, every trading day",
-      "entry": "9:30 am-3:24 pm on a 3-min signal, 1 a day",
-      "exit": "SL / trail, else 3:24 pm",
+      "entry": "9:30 am-3:12 pm on a 3-min signal, 1 a day",
+      "exit": "SL / trail, else 3:15 pm",
       "holding": "Intraday"
     },
     {
       "id": "pe3",
       "days": "Mon-Fri, every trading day",
       "entry": "9:24 am-2:00 pm on a 3-min signal, re-entry",
-      "exit": "SL / target / Supertrend, else 3:24 pm",
+      "exit": "SL / target / Supertrend, else 3:15 pm",
       "holding": "Intraday"
     },
     {
       "id": "ce5",
       "days": "Mon-Fri, not expiry day or the day before",
-      "entry": "9:20 am-3:24 pm on a 5-min signal, re-entry",
-      "exit": "SL / profit lock, else 3:24 pm",
+      "entry": "9:20 am-3:10 pm on a 5-min signal, re-entry",
+      "exit": "SL / profit lock, else 3:15 pm",
       "holding": "Intraday"
     },
     {
@@ -1700,7 +1700,7 @@
       ],
       [
         "Orders",
-        "INTRADAY (MIS), hedge first; out by 3:24 pm"
+        "INTRADAY (MIS), hedge first; out by 3:15 pm"
       ],
       [
         "Bot",
@@ -1728,7 +1728,7 @@
             "NIFTY closes beyond the other end of the range → close both legs"
           ],
           [
-            "15:24",
+            "15:15",
             "Close both legs (AngelOne squares off at 15:25)"
           ]
         ]
@@ -1763,7 +1763,7 @@
         "kind": "exit",
         "title": "Exit",
         "items": [
-          "3:24 pm if the stop has not hit. Live: only the bot's own quantity is closed (other intraday bots' legs are taken off AngelOne's net)."
+          "3:15 pm if the stop has not hit. Live: only the bot's own quantity is closed (other intraday bots' legs are taken off AngelOne's net)."
         ]
       },
       {
@@ -1813,7 +1813,7 @@
       ],
       [
         "Orders",
-        "INTRADAY (MIS), closed by 3:24 pm"
+        "INTRADAY (MIS), closed by 3:15 pm"
       ],
       [
         "Indicators",
@@ -1849,7 +1849,7 @@
             "PE 3-min: last entry"
           ],
           [
-            "15:24",
+            "15:15",
             "Every open buy sold"
           ],
           [
@@ -1865,7 +1865,7 @@
         "title": "CE buy 3-min (version E)",
         "items": [
           "3-min candle: close > Supertrend(10,3), RSI(14) ≥ 75, close > pivot R1, close ≥ BB(20) middle + 2 SD, Williams %R > −10.",
-          "Buy the current weekly CE nearest ₹250. 9:30-15:24, one trade a day.",
+          "Buy the current weekly CE nearest ₹250. 9:30-15:12, one trade a day.",
           "SL 15%; from +30% trail 30% below the high."
         ]
       },
@@ -1883,7 +1883,7 @@
         "title": "CE buy 5-min (best)",
         "items": [
           "5-min close > Supertrend(10,3), RSI(14) > 70, close > pivot R1, close ≥ BB(20) upper.",
-          "Buy the current weekly CE nearest ₹250. 9:20-15:24, re-entry allowed, no trades on expiry day or the day before.",
+          "Buy the current weekly CE nearest ₹250. 9:20-15:10, re-entry allowed, no trades on expiry day or the day before.",
           "SL 15%; at +50% the stop moves to +25%."
         ]
       },
@@ -1891,7 +1891,7 @@
         "kind": "exit",
         "title": "Exit",
         "items": [
-          "All open buys sold at 3:24 pm (the backtests used 3:28; AngelOne squares off intraday at 3:25).",
+          "All open buys sold at 3:15 pm (the backtests used 3:28; AngelOne squares off intraday at 3:25).",
           "The strategy mix switch OFF stops new buys; open buys keep their exits."
         ]
       }

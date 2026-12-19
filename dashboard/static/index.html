@@ -589,21 +589,21 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <div class="chart" id="ce3-chart"></div>
       <h3>Daily P&amp;L as % of capital (about ₹20k per lot)</h3><p class="muted pctnote" id="ce3-pct-note"></p><div class="chart" id="ce3-pct"></div>
       <h3>Trades, newest first</h3><div class="tw"><table id="ce3-trades"></table></div>
-      <p class="muted">3-minute NIFTY candles (from 1-minute OHLC): close above Supertrend(10,3), RSI(14) 75 or more, close above the day's pivot R1, close at or above the Bollinger(20) middle + 2 SD, Williams %R above −10 → buy the current weekly CE nearest ₹250. 9:30 to 3:24 pm, one trade a day. Stop loss 15% below the buy; from +30% the stop trails 30% below the high. Closed by 3:24 pm (AngelOne square-off 3:25).</p>
+      <p class="muted">3-minute NIFTY candles (from 1-minute OHLC): close above Supertrend(10,3), RSI(14) 75 or more, close above the day's pivot R1, close at or above the Bollinger(20) middle + 2 SD, Williams %R above −10 → buy the current weekly CE nearest ₹250. 9:30 to 3:15 pm, one trade a day. Stop loss 15% below the buy; from +30% the stop trails 30% below the high. Closed by 3:15 pm (AngelOne square-off 3:25).</p>
       <details><summary class="muted">Days</summary><div class="tw"><table id="ce3-daily"></table></div></details></div>
     <div class="panel ob-one" id="ob-pe3"><h3>PE buy 3-min (V3) <span id="ob-pe3-mode"></span></h3>
       <div class="grid" id="pe3-cards"></div>
       <div class="chart" id="pe3-chart"></div>
       <h3>Daily P&amp;L as % of capital (about ₹20k per lot)</h3><p class="muted pctnote" id="pe3-pct-note"></p><div class="chart" id="pe3-pct"></div>
       <h3>Trades, newest first</h3><div class="tw"><table id="pe3-trades"></table></div>
-      <p class="muted">3-minute NIFTY closes: close below Supertrend(7,3), RSI(14) 25 or less, close below the day's pivot, close at or below the Bollinger(20) middle − 2.5 SD, ADX 20 or more → buy the current weekly PE nearest ₹200. 9:24 to 2:00 pm, re-entry allowed. Stop loss 30%, stepping up 15% at a time; target +50%; exit when NIFTY closes back above Supertrend. Closed by 3:24 pm.</p>
+      <p class="muted">3-minute NIFTY closes: close below Supertrend(7,3), RSI(14) 25 or less, close below the day's pivot, close at or below the Bollinger(20) middle − 2.5 SD, ADX 20 or more → buy the current weekly PE nearest ₹200. 9:24 to 2:00 pm, re-entry allowed. Stop loss 30%, stepping up 15% at a time; target +50%; exit when NIFTY closes back above Supertrend. Closed by 3:15 pm.</p>
       <details><summary class="muted">Days</summary><div class="tw"><table id="pe3-daily"></table></div></details></div>
     <div class="panel ob-one" id="ob-ce5"><h3>CE buy 5-min (best) <span id="ob-ce5-mode"></span></h3>
       <div class="grid" id="ce5-cards"></div>
       <div class="chart" id="ce5-chart"></div>
       <h3>Daily P&amp;L as % of capital (about ₹20k per lot)</h3><p class="muted pctnote" id="ce5-pct-note"></p><div class="chart" id="ce5-pct"></div>
       <h3>Trades, newest first</h3><div class="tw"><table id="ce5-trades"></table></div>
-      <p class="muted">5-minute NIFTY closes: close above Supertrend(10,3), RSI(14) above 70, close above pivot R1, close at or above the Bollinger(20) upper band → buy the current weekly CE nearest ₹250. 9:20 to 3:24 pm, re-entry allowed; no trades on expiry day and the day before. Stop loss 15%; at +50% the stop moves to +25%. Closed by 3:24 pm.</p>
+      <p class="muted">5-minute NIFTY closes: close above Supertrend(10,3), RSI(14) above 70, close above pivot R1, close at or above the Bollinger(20) upper band → buy the current weekly CE nearest ₹250. 9:20 to 3:15 pm, re-entry allowed; no trades on expiry day and the day before. Stop loss 15%; at +50% the stop moves to +25%. Closed by 3:15 pm.</p>
       <details><summary class="muted">Days</summary><div class="tw"><table id="ce5-daily"></table></div></details></div>
   </section>
 
@@ -626,7 +626,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="panel"><h3>Realised P&amp;L by day (bars) and total P&amp;L (line)</h3><div class="chart" id="orb-chart"></div></div>
     <div class="panel"><h3>Daily P&amp;L as % of the margin used that day</h3><p class="muted pctnote" id="orb-pct-note"></p><div class="chart" id="orb-pct"></div></div>
     <div class="panel"><h3>Spreads, newest first</h3><div class="tw"><table id="orb-trades"></table></div>
-      <p class="muted">Opening range = NIFTY 1-minute closes 9:15-9:44. After the first close outside it, a close back inside, then a close outside on the same side within 30 minutes = entry: up → sell the ATM PE and buy the ~0.10-delta PE (hedge bought first), down → the same with calls. Exit when NIFTY closes beyond the other end of the range, else at 3:24 pm. No trade 2 trading days before expiry or on key event days. INTRADAY, one trade a day.</p></div>
+      <p class="muted">Opening range = NIFTY 1-minute closes 9:15-9:44. After the first close outside it, a close back inside, then a close outside on the same side within 30 minutes = entry: up → sell the ATM PE and buy the ~0.10-delta PE (hedge bought first), down → the same with calls. Exit when NIFTY closes beyond the other end of the range, else at 3:15 pm. No trade 2 trading days before expiry or on key event days. INTRADAY, one trade a day.</p></div>
     <div class="panel"><h3>Days</h3><div class="tw"><table id="orb-daily"></table></div></div>
   </section>
 
@@ -1290,7 +1290,7 @@ function render() {
   }
   if (vis('orb')) {
     const m = d.orb || {summary: {}, days: [], trades: [], daily: []}, ms = m.summary || {};
-    banner('orb', S.orb ? S.orb.mode : 'Paper', ['AngelOne', 'NIFTY weekly', 'INTRADAY (exit 3:24 pm)', 'mode and lots: Bot settings workflow']); playbook('orb');
+    banner('orb', S.orb ? S.orb.mode : 'Paper', ['AngelOne', 'NIFTY weekly', 'INTRADAY (exit 3:15 pm)', 'mode and lots: Bot settings workflow']); playbook('orb');
     cards('orb-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Realised', ms.realised, 'rs', 1], ['Open spread P&L', ms.open_pnl, 'rs', 1],
       ['Position now', ms.open_now], ['Today', ms.today], ['Opening range (closes)', ms.range], ['Days to expiry', ms.dte],
       ['Closed / winning / stopped', (ms.closed ?? 0) + ' / ' + (ms.wins ?? 0) + ' / ' + (ms.stops ?? 0)], ['Margin', ms.margin, 'rs']]);
@@ -1341,7 +1341,7 @@ function render() {
       ['capital_in_open_buys', 'Premium held ₹', 'r'], ['lots', 'Lots', 'n'], ['mode', 'Mode'], ['note', 'Note']], 'No days yet.');
   }
   if (vis('ob')) {
-    banner('ob', null, ['AngelOne', 'NIFTY weekly options', 'INTRADAY, closed by 3:24 pm', 'mode and lots: Bot settings workflow']); playbook('ob');
+    banner('ob', null, ['AngelOne', 'NIFTY weekly options', 'INTRADAY, closed by 3:15 pm', 'mode and lots: Bot settings workflow']); playbook('ob');
     const OBD = d.ob || {};
     [['ce3', 'CE 3-min'], ['pe3', 'PE 3-min'], ['ce5', 'CE 5-min']].forEach(([k, short]) => {
       const m = OBD[k] || {summary: {}, days: [], trades: [], daily: []}, ms = m.summary || {};

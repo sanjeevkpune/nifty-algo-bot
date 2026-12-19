@@ -231,7 +231,7 @@ so it will differ from the 15-slot backtest.
 * **Signal:** opening range = NIFTY 1-minute closes 9:15-9:44. First close beyond it, a close back inside, then a close
   beyond the **same** side within 30 minutes = entry (by 15:10). One trade a day.
 * **Trade:** up → sell the ATM PE + buy the 0.10-delta PE; down → sell the ATM CE + buy the 0.10-delta CE (hedge first).
-* **Exit:** a 1-minute close beyond the other end of the range, else 15:24. No target. Skips the day 2 trading days
+* **Exit:** a 1-minute close beyond the other end of the range, else 15:15. No target. Skips the day 2 trading days
   before expiry, key event days and holidays.
 * **Backtest (3 lots, Jan 2020 - Oct 2026):** ₹7.03L net, 763 trades, drawdown −₹1.56L; out of sample 2024-26 ₹1.86L,
   but only +₹16k in 2025 and +₹13k in 2026: the edge has faded.
@@ -259,12 +259,12 @@ so it will differ from the 15-slot backtest.
   **INTRADAY**, start 09:11 + watchdog every 5 min, `# OPTION-BUY`, see `option_buy/README.md`). Each has its own paper /
   live switch and lots in Bot settings (`OB_CE3_*`, `OB_PE3_*`, `OB_CE5_*`); all three start in **paper** (user, 18 Dec).
 * **CE buy 3-min (version E):** 3-min candle close > Supertrend(10,3), RSI(14) ≥ 75, close > pivot R1, close ≥ BB(20)
-  mid + 2 SD, Williams %R > −10 → buy the weekly CE nearest ₹250; 9:30-15:24, 1 a day; SL 15%, from +30% trail 30% off the high.
+  mid + 2 SD, Williams %R > −10 → buy the weekly CE nearest ₹250; 9:30-15:12, 1 a day; SL 15%, from +30% trail 30% off the high.
 * **PE buy 3-min (V3):** close < Supertrend(7,3), RSI ≤ 25, close < pivot, close ≤ BB mid − 2.5 SD, ADX ≥ 20 → weekly PE
   nearest ₹200; 9:24-14:00, re-entry; SL 30% stepping 15%, target +50%, exit on a close above Supertrend.
 * **CE buy 5-min (best):** close > Supertrend(10,3), RSI > 70, close > R1, close ≥ BB upper → weekly CE nearest ₹250;
-  9:20-15:24, re-entry, no trades on expiry day or the day before; SL 15%, at +50% the stop moves to +25%.
-* **Exit time 15:24** for all three (the backtests used 15:28; AngelOne squares intraday positions off at 15:25).
+  9:20-15:10, re-entry, no trades on expiry day or the day before; SL 15%, at +50% the stop moves to +25%.
+* **Exit time 15:15** for all three (user, 19 Dec 2026: intraday trades out by 3:15 pm; the backtests used 15:28).
 * Indicators match TradingView (Wilder RSI / ATR / ADX, population SD Bollinger, classic pivots from the previous day),
   checked against the backtest code. **Sheet:** `OB_Trades`, `OB_Daily`. **Tests:** `option_buy/test_option_buy.py`.
 
@@ -399,8 +399,8 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | every 5 min 09:15-15:40 (cron, flock); roll 15:15 | MACD Heikin-Ashi monthly NIFTY credit spread, positional (NRML) | `macd_ha/macd_ha_bot.py` | AngelOne | Paper unless `MHA_PAPER_MODE=0` (Bot settings workflow) | `macd_ha/logs/bot.log` |
 | every 5 min 09:15-15:40 (cron, flock); entry / stop / exit only at 15:15 | 45-21 DTE NIFTY monthly strangle, positional (NRML) | `strangle_45_21/strangle_45_21_bot.py` | AngelOne | Paper unless `S45_PAPER_MODE=0` (Bot settings workflow) | `strangle_45_21/logs/bot.log` |
 | 09:07 → 15:38 + watchdog every 5 min (flock); picks 09:25, buys 11:00-15:25, next-day exits 09:15-10:30 | SAHI BTST option buying: NIFTY, BANKNIFTY, SENSEX, held overnight (NRML) | `sahi_btst/sahi_btst_bot.py` | AngelOne | Paper unless `SB_PAPER_MODE=0` (Bot settings workflow) | `sahi_btst/logs/bot.log` |
-| 09:10 → 15:30 + watchdog every 5 min (flock); range 09:15-09:44, entries by 15:10, exit 15:24 | ORB Retest NIFTY weekly credit spread, intraday | `orb_retest/orb_retest_bot.py` | AngelOne | Paper unless `ORB_PAPER_MODE=0` (Bot settings workflow) | `orb_retest/logs/bot.log` |
-| 09:11 → 15:30 + watchdog every 5 min (flock); entries 09:20-15:24, all sold by 15:24 | Option buyers: CE 3-min E, PE 3-min V3, CE 5-min, NIFTY weekly, intraday | `option_buy/option_buy_bot.py` | AngelOne | Paper unless `OB_<CE3/PE3/CE5>_PAPER_MODE=0` (Bot settings workflow) | `option_buy/logs/bot.log` |
+| 09:10 → 15:30 + watchdog every 5 min (flock); range 09:15-09:44, entries by 15:10, exit 15:15 | ORB Retest NIFTY weekly credit spread, intraday | `orb_retest/orb_retest_bot.py` | AngelOne | Paper unless `ORB_PAPER_MODE=0` (Bot settings workflow) | `orb_retest/logs/bot.log` |
+| 09:11 → 15:30 + watchdog every 5 min (flock); entries 09:20-15:10, all sold by 15:15 | Option buyers: CE 3-min E, PE 3-min V3, CE 5-min, NIFTY weekly, intraday | `option_buy/option_buy_bot.py` | AngelOne | Paper unless `OB_<CE3/PE3/CE5>_PAPER_MODE=0` (Bot settings workflow) | `option_buy/logs/bot.log` |
 | 09:09 → 15:38 + watchdog every 5 min (flock); picks 09:20, buys 09:20-15:25, next-day exit 09:25 | 62.5 BTST NIFTY option buying, overnight (NRML) | `btst625/btst625_bot.py` | AngelOne | Paper unless `B62_PAPER_MODE=0` (Bot settings workflow) | `btst625/logs/bot.log` |
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
 | 14:45 (sells 15:00, buys 15:10) + watchdog every 5 min 14:50-15:15 | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
@@ -416,7 +416,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 
 **Option exits (7 Dec 2026, replaces the 2 Dec 15:00-15:08 rule):** from 7 Dec NSE F&O trades until 15:45 and
 brokers moved their intraday auto square-off later (AngelOne was 15:10). The option bots exit one after another:
-Adaptive Strangle 15:05, Lemonn v3 afternoon 15:10, Lemonn v4 15:15, Sunshine & Sunset 15:20, ORB Retest 15:24. AngelOne's square-off time
+Adaptive Strangle 15:05, Lemonn v3 afternoon 15:10, Lemonn v4 15:15, Sunshine & Sunset 15:20, ORB Retest and the option buyers 15:15 (user, 19 Dec 2026). AngelOne's square-off time
 is set once in `angelone_broker.py` (`AO_INTRADAY_SQUAREOFF`, default 15:25, AngelOne's time from 7 Dec 2026; change it in config.env if
 AngelOne moves it again). The Lemonn bots retry a failed exit until 1 minute before it (15:24), and from then on check AngelOne before
 buying back, so a leg AngelOne already squared off is booked, not bought again. The Adaptive watchdog now also runs at
@@ -503,8 +503,8 @@ Run locks carry the boot id, so a pid number reused after the reboot is never ta
 | MACD HA | Nothing lost: positional (NRML) and checks every 5 min. |
 | 45-21 strangle | Nothing lost: positional (NRML), checks every 5 min, state in `strangle_45_21/state`. A missed 15:15 exit is done at 9:20 the next morning; a missed entry is taken on a later day while 38+ days remain; a crash mid-entry finishes the second leg on the next run. Live: checked against AngelOne's position book every morning. |
 | SAHI BTST | Back within 5 min from `sahi_btst/state`. Overnight buys are picked up every morning (the VM is off at night). Missed 9:25: the 9:25 prices are rebuilt from 1-minute candles. Restarted during the next-day exit: the high since 9:15 is rebuilt from candles, and an exit (trail or SL) that should have happened while it was down is done at once. A trigger crossed and lost while down is missed. |
-| ORB Retest | Back within 5 min from `orb_retest/state`; the range and signal are rebuilt from 1-minute candles. A signal more than 3 minutes old is not traded (the day is missed rather than entered late); an open spread is still stopped or closed at 15:24. |
-| Option buyers | Back within 5 min from `option_buy/state`; candles rebuilt from AngelOne. A signal more than 2 minutes old is not traded; an open buy is still stopped or sold at 15:24. |
+| ORB Retest | Back within 5 min from `orb_retest/state`; the range and signal are rebuilt from 1-minute candles. A signal more than 3 minutes old is not traded (the day is missed rather than entered late); an open spread is still stopped or closed at 15:15. |
+| Option buyers | Back within 5 min from `option_buy/state`; candles rebuilt from AngelOne. A signal more than 2 minutes old is not traded; an open buy is still stopped or sold at 15:15. |
 | 62.5 BTST | As SAHI BTST (same engine), from `btst625/state`. |
 | ETF ki Dukan | Watchdog: starts the day if the VM was off at 14:45, or resumes a run that was cut short (at most twice); orders already sent are recovered; a finished day is never run again. |
 | Hilega-Milega, hourly P&L, daily summary | Only the slot inside the outage is missed. |

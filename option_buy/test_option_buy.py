@@ -222,7 +222,7 @@ class PaperDay(unittest.TestCase):
         run_day(bot, br, THU)
         ce3 = bot.st["ce3"]["closed"]
         self.assertEqual(len(ce3), 1)                              # one trade a day
-        self.assertTrue(ce3[0]["reason"].startswith("TIME 15:24"))
+        self.assertTrue(ce3[0]["reason"].startswith("TIME 15:15"))
         self.assertGreater(ce3[0]["exit"], ce3[0]["entry"])
         self.assertEqual(ce3[0]["qty"], 130)
         self.assertTrue(bot.st["ce5"]["closed"])
