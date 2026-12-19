@@ -41,6 +41,8 @@ if [ -d "$PROJECT_DIR/state" ]; then
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "ob_*_2*.json" -mtime +"$STATE_DAYS" -delete # option buyers P&L exports
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "btst625_2*.json" -mtime +"$STATE_DAYS" -delete # 62.5 BTST P&L export
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "ao_master_*.json*" -mtime +3 -delete   # Lemonn AngelOne scrip-master copies
+    find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "ms_master_*.json*" -mtime +3 -delete   # m.Stock scrip-master copies
+    find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "mstock_session_*.json" -mtime +1 -delete   # m.Stock day tokens
     find "$PROJECT_DIR/state" -maxdepth 1 -type f -name "*.tmp" -mtime +1 -delete
 fi
 
@@ -51,9 +53,15 @@ if [ -d "$PROJECT_DIR/sunshine_sunset/state" ]; then
     find "$PROJECT_DIR/sunshine_sunset/state" -maxdepth 1 -type f -name "*.tmp" -mtime +1 -delete
 fi
 
+# 3c. m.Stock paper test bot: per-day state (its days are also in the Google Sheet)
+if [ -d "$PROJECT_DIR/mstock_test/state" ]; then
+    find "$PROJECT_DIR/mstock_test/state" -maxdepth 1 -type f -name "mstock_paper_2*.json" -mtime +"$STATE_DAYS" -delete
+    find "$PROJECT_DIR/mstock_test/state" -maxdepth 1 -type f -name "*.tmp" -mtime +1 -delete
+fi
+
 # 4. Rotated logs that logrotate left behind (it keeps 8 / 60 days; this is a safety net)
 find "$PROJECT_DIR" "$PROJECT_DIR/etf_dukan/logs" "$PROJECT_DIR/dashboard" "$PROJECT_DIR/hilega_milega/logs" \
-     "$PROJECT_DIR/sunshine_sunset/logs" "$PROJECT_DIR/macd_ha/logs" "$PROJECT_DIR/sahi_btst/logs" "$PROJECT_DIR/strangle_45_21/logs" "$PROJECT_DIR/orb_retest/logs" "$PROJECT_DIR/option_buy/logs" "$PROJECT_DIR/btst625/logs" -maxdepth 1 -type f \
+     "$PROJECT_DIR/sunshine_sunset/logs" "$PROJECT_DIR/macd_ha/logs" "$PROJECT_DIR/sahi_btst/logs" "$PROJECT_DIR/strangle_45_21/logs" "$PROJECT_DIR/orb_retest/logs" "$PROJECT_DIR/mstock_test/logs" "$PROJECT_DIR/option_buy/logs" "$PROJECT_DIR/btst625/logs" -maxdepth 1 -type f \
      \( -name "*.log.[0-9]*" -o -name "*.log-*" \) -mtime +60 -delete 2>/dev/null
 
 # 5. ETF ki Dukan bot: old daily locks, price caches and state backups (the state file itself is never touched)
