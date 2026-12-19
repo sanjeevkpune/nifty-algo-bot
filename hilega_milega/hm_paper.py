@@ -35,6 +35,7 @@ import datetime as dt
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 import urllib.request
@@ -272,10 +273,29 @@ def save_state(st):
     os.replace(tmp, STATE_FILE)
 
 
+def _alert_state_from_git():
+    """state.json from the hilega-milega-state branch, read with git. Works when the repo is private: on the VM,
+    startup.sh saves the read-only deploy key as this repo's core.sshCommand."""
+    def git(*a):
+        return subprocess.run(["git", "-C", REPO, *a], capture_output=True, text=True, timeout=120)
+    r = git("fetch", "-q", "origin", "hilega-milega-state")
+    if r.returncode != 0:
+        raise RuntimeError(f"git fetch failed: {r.stderr.strip()[-200:]}")
+    r = git("show", "FETCH_HEAD:state.json")
+    if r.returncode != 0:
+        raise RuntimeError(f"git show failed: {r.stderr.strip()[-200:]}")
+    return json.loads(r.stdout)
+
+
 def fetch_alert_state():
     if ALERT_FILE:
         with open(ALERT_FILE) as f:
             return json.load(f)
+    if os.path.isdir(os.path.join(REPO, ".git")):
+        try:
+            return _alert_state_from_git()
+        except Exception as e:                      # e.g. no deploy key yet: the public URL below still works
+            log(f"alert state via git failed ({e}); trying {ALERT_URL}")
     last = None
     for attempt in range(3):
         try:
