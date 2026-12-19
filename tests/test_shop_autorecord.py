@@ -197,21 +197,77 @@ check("expiry: ITM put closed at 2 with a delivery note", upd.get(ar.C["exit"]) 
 plan = ar.build([], e, TODAY, NOW, positions=[], tokmap=TOK, stocks={"TATASTEEL"}, expiry_px={})
 check("expiry: no closing price -> asks, does not guess", not plan.updates and any(k == "warn" for k, _ in plan.log), plan.log)
 
-# 10. AngelOne shows an open position with no row -> OPEN row from the position book
+# 10. AngelOne shows an open position with no row -> asks, never guesses the entry from the position book
 pos = [{"exchange": "NFO", "tradingsymbol": "ADANIPOWER29DEC26170PE", "symboltoken": "60001", "netqty": "-4000",
-        "netprice": "6.25", "producttype": "CARRYFORWARD"},
+        "netprice": "6.25", "cfsellqty": "4000", "producttype": "CARRYFORWARD"},
        {"exchange": "NFO", "tradingsymbol": "NIFTY23DEC2625800PE", "symboltoken": "45001", "netqty": "-75", "netprice": "90"}]
 ws, plan, sent = run(H, [], positions=pos)
-check("position book: one OPEN row for ADANIPOWER, 2 lots SELL @ 6.25",
-      len(ws.values) == 2 and ws.values[1][5] == "SELL" and ws.values[1][13] == 4000 and ws.values[1][14] == 6.25, ws.values[1:])
-ws2, plan2, sent2 = run(ws.values, [], positions=pos)
-check("position book re-run: nothing new", not plan2.appends and not sent2, plan2.appends)
+check("position book, no row: nothing written, asks", len(ws.values) == 1 and sent and "record it" in sent[0], (ws.values, sent))
+
+# 10c. 17 Dec 2026 CGPOWER: sold 850 at 8.16 days ago, recorded with the button TODAY, bought back today at 5.
+cg_tok, cg_sym = "80001", "CGPOWER29DEC26780PE"
+SCRIP["opt"]["CGPOWER"] = [[EXP, 780.0, "PE", cg_sym, cg_tok, 850]]
+SCRIP["eq"]["CGPOWER"] = "760"
+SCRIP["eq"]["SOMEETF"] = cg_tok                   # an NSE share with the same token number as the option
+with open(sp.SCRIP_FILE, "w") as f:
+    json.dump(SCRIP, f)
+TOK = ar._scrip_tokens(SCRIP)
+with open(sp.ANALYSIS_FILE, "w") as f:
+    json.dump({"list": {"bottom": [{"name": "CG Power"}], "top": []}, "master": {"CG Power": {"symbol": "CGPOWER"}}}, f)
+cg_fill = [fill(cg_sym, cg_tok, "BUY", 850, 5.0, "09:25:10", "C1"),
+           fill("SOMEETF-EQ", cg_tok, "SELL", 825, 25.5, "10:00:00", "X1", exch="NSE")]
+cg_pos = [{"exchange": "NFO", "tradingsymbol": cg_sym, "symboltoken": cg_tok, "netqty": "0", "cfsellqty": "850",
+           "cfsellavgprice": "6.9", "buyqty": "850", "sellqty": "0", "buyavgprice": "5"}]
+cg_open = H + [sheet_row("ST-20261217-103300-CGPOWER-aa01-1", "2026-12-17 10:33", "SELL", cg_tok, cg_sym, 850, 8.16,
+                         stock="CGPOWER", strike=780.0)]
+ws, plan, sent = run(cg_open, cg_fill, positions=cg_pos)
+r = ws.values[1]
+check("CGPOWER: button row recorded today is closed at 5 with ITS entry 8.16", r[15] == "CLOSED" and r[17] == 5.0
+      and float(r[14]) == 8.16 and abs(r[19] - ((8.16 - 5.0) * 850 - r[18])) < 0.01, r)
+check("CGPOWER: no new row (no BUY 'trade', no share sale mixed in)", len(ws.values) == 2, ws.values[2:])
+ws2, plan2, sent2 = run(ws.values, cg_fill, positions=cg_pos)
+check("CGPOWER re-run: nothing changes", not plan2.updates and not plan2.appends and not sent2, (plan2.updates, plan2.appends))
+cg_closed = H + [sheet_row("ST-20261217-103300-CGPOWER-aa01-1", "2026-12-17 10:33", "SELL", cg_tok, cg_sym, 850, 8.16,
+                           status="CLOSED", exit_date="2026-12-17", exit_px=5, stock="CGPOWER", strike=780.0)]
+ws, plan, sent = run(cg_closed, cg_fill, positions=cg_pos)
+check("CGPOWER closed with the button: nothing written", len(ws.values) == 2 and not plan.updates and not sent, plan.log)
+bad_pos = [dict(cg_pos[0], buyqty="1700")]
+ws, plan, sent = run(cg_open, cg_fill, positions=bad_pos)
+check("trade book vs position book differ: nothing booked, asks", not plan.updates and not plan.appends
+      and sent and "does not match" in sent[0], (plan.log, sent))
+check("token numbers kept apart by exchange", ar.contract({"exchange": "NSE", "tradingsymbol": "SOMEETF-EQ",
+                                                          "symboltoken": cg_tok}, TOK)["instrument"] == "EQ")
 
 # 10b. a closing trade of a position with no row: AngelOne flat -> warn, nothing booked
 cl = [fill("ADANIPOWER29DEC26170PE", "60001", "BUY", 2000, 3.0, "13:00:00", "A9")]
 flat = [{"exchange": "NFO", "tradingsymbol": "ADANIPOWER29DEC26170PE", "symboltoken": "60001", "netqty": "0"}]
 ws, plan, sent = run(H, cl, positions=flat)
 check("close of an unrecorded position: nothing booked, asks", len(ws.values) == 1 and sent and "button" in sent[0], (ws.values, sent))
+
+# 10d. the real 17 Dec trade book: no symboltoken in the rows, several stocks traded -> each contract on its own
+SCRIP["opt"]["SHRIRAMFIN"] = [["2027-01-25", 840.0, "PE", "SHRIRAMFIN25JAN27840PE", "139103", 825]]
+with open(sp.SCRIP_FILE, "w") as f:
+    json.dump(SCRIP, f)
+TOK = ar._scrip_tokens(SCRIP)
+nt = [fill(cg_sym, "", "BUY", 850, 5.0, "09:25:10", "C1"),
+      fill("SHRIRAMFIN25JAN27840PE", "", "SELL", 1650, 25.5, "10:30:00", "S1")]
+pos2 = [dict(cg_pos[0]), {"exchange": "NFO", "tradingsymbol": "SHRIRAMFIN25JAN27840PE", "symboltoken": "139103",
+                          "netqty": "-1650", "sellqty": "1650", "buyqty": "0"}]
+real = cg_closed + [["ST-20261217-103030-SHRIRAMFIN-0e9a-1", "ST-20261217-103030-SHRIRAMFIN-0e9a", "2026-12-17 10:30",
+                     "SHRIRAMFIN", "PE", "SELL", "SHRIRAMFIN25JAN27840PE", "139103", "NFO", "2027-01-25", "840", "2",
+                     "825", "1650", "21.25", "OPEN", "", "", "", "", "", "", "2026-12-17 10:30"]]
+ws, plan, sent = run(real, nt, positions=pos2)
+check("17 Dec real case: nothing new, nothing changed (both legs already recorded)",
+      not plan.appends and not plan.updates and not sent, (plan.appends, plan.log))
+check("contract found by symbol when the token is missing", ar.contract(nt[1], TOK)["token"] == "139103")
+
+# 10e. one button row holds the older lot AND today's lot at their average (SHRIRAMFIN 17 Dec) -> nothing added
+sf = [fill("SHRIRAMFIN25JAN27840PE", "", "SELL", 825, 25.5, "10:00:00", "S2")]
+sf_pos = [{"exchange": "NFO", "tradingsymbol": "SHRIRAMFIN25JAN27840PE", "symboltoken": "139103", "netqty": "-1650",
+           "cfsellqty": "825", "sellqty": "825", "buyqty": "0"}]
+sf_row = H + [real[2]]
+ws, plan, sent = run(sf_row, sf, positions=sf_pos)
+check("averaged old + today row: no duplicate row", not plan.appends and not plan.updates and not sent, (plan.appends, plan.log))
 
 # 11. the seen list keeps stocks that left the list
 seen = ar.list_symbols(TODAY)

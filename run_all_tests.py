@@ -59,6 +59,7 @@ SUITES = [
     ("Dashboard: live and paper P&L kept apart", "tests/test_dashboard_pnl.py", 120),
     ("Dashboard: live desk (P&L line, bot switches)", "tests/test_dashboard_live.py", 120),
     ("Dashboard: RSI shopping list (check, ideas, trade record)", "tests/test_dashboard_shopping.py", 120),
+    ("Dashboard: realised P&L tab (day / month / year book)", "tests/test_dashboard_realised.py", 60),
     ("Live P&L ledger (live trades only)", "tests/test_live_ledger.py", 120),
     ("Live P&L day-end check (lost rows added)", "tests/test_live_ledger_check.py", 120),
     ("Google Sheets quota retry + dashboard reads", "tests/test_gsheet_client.py", 120),
@@ -75,6 +76,9 @@ SUITES = [
     ("SAHI BTST option buying", "sahi_btst/test_sahi_btst.py", 300),
     ("45-21 DTE NIFTY strangle", "strangle_45_21/test_strangle_45_21.py", 300),
     ("ORB Retest credit spread", "orb_retest/test_orb_retest.py", 300),
+    ("Option buyers: CE 3-min, PE 3-min, CE 5-min", "option_buy/test_option_buy.py", 300),
+    ("62.5 BTST option buying (SAHI engine)", "btst625/test_btst625.py", 120),
+    ("Strategy mix switch (preset + runtime ON/OFF)", "mix12/test_mix12.py", 60),
     ("₹30L plan: switch (paper report), margin cover, salary", "plan30l/test_plan30l.py", 120),
     ("Shopping list: day-end auto-record of your AngelOne trades", "tests/test_shop_autorecord.py", 120),
     ("m.Stock adapter + paper test bot", "mstock_test/test_mstock.py", 120),
@@ -136,6 +140,8 @@ OFFLINE_ENV = {
     "GCP_SA_FILE": os.path.join(SANDBOX_DIR, "no_service_account.json"),
     "LIVE_LEDGER_OFF": "1", "LIVE_LEDGER_STATE_DIR": os.path.join(SANDBOX_DIR, "live_ledger"),
     "HAND_CLOSE_STATE_DIR": os.path.join(SANDBOX_DIR, "hand_close"),       # never the bots' shared AngelOne book cache
+    "OB_GSHEET_ID": "",
+    "MIX12_CONFIG_ENV": os.path.join(SANDBOX_DIR, "no_mix_switch.env"),     # the real mix switch never blocks a test
 }
 
 
@@ -242,7 +248,9 @@ def sanity(r):
         tags = CRON_TAGS + (["# MACD-HA"] if os.path.exists(os.path.join(HERE, "macd_ha", "macd_ha_bot.py")) else []) \
             + (["# SAHI-BTST"] if os.path.exists(os.path.join(HERE, "sahi_btst", "sahi_btst_bot.py")) else []) \
             + (["# STRANGLE-45-21"] if os.path.exists(os.path.join(HERE, "strangle_45_21", "strangle_45_21_bot.py")) else []) \
-            + (["# ORB-RETEST"] if os.path.exists(os.path.join(HERE, "orb_retest", "orb_retest_bot.py")) else [])
+            + (["# ORB-RETEST"] if os.path.exists(os.path.join(HERE, "orb_retest", "orb_retest_bot.py")) else []) \
+            + (["# OPTION-BUY"] if os.path.exists(os.path.join(HERE, "option_buy", "option_buy_bot.py")) else []) \
+            + (["# BTST625"] if os.path.exists(os.path.join(HERE, "btst625", "btst625_bot.py")) else [])
         missing = [t for t in tags if t not in out]
         active = [l for l in out.splitlines() if l.strip() and not l.lstrip().startswith("#")]
         retired = [x for x in RETIRED if any(x in l for l in active)]
@@ -273,7 +281,8 @@ def sanity(r):
         daily = {"run_lock_*.json": "adaptive run locks", "lemonn_*_2*.json": "Lemonn state", "sns_2*.json": "Sunshine & Sunset state",
                  "sns_skip_*.flag": "Sunshine & Sunset skip flags", "macd_v2_2*.json": "MACD v2 P&L export",
                  "sahi_btst_2*.json": "SAHI BTST P&L export", "s45_2*.json": "45-21 strangle P&L export",
-                 "orb_retest_2*.json": "ORB Retest P&L export",
+                 "orb_retest_2*.json": "ORB Retest P&L export", "ob_*_2*.json": "option buyers P&L exports",
+                 "btst625_2*.json": "62.5 BTST P&L export",
                  "mstock_paper_2*.json": "m.Stock test bot state",
                  "ms_master_*.json": "m.Stock scrip master copies", "mstock_session_*.json": "m.Stock day tokens",
                  "ao_master_*.json": "scrip master copies", "test_report_*.txt": "test reports", "closes_*.json": "ETF price cache"}
@@ -302,6 +311,8 @@ def sanity(r):
                    "state/sahi_btst_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
                    "state/s45_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
                    "state/orb_retest_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
+                   "state/ob_*_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
+                   "state/btst625_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
                    "sunshine_sunset/state/sns_2*.json": int(os.environ.get("CLEAN_STATE_DAYS", 45)),
                    "logs/test_report_*.txt": int(os.environ.get("CLEAN_REPORT_DAYS", 30)),
                    "logs/20*-*-*": int(os.environ.get("CLEAN_SMARTAPI_DAYS", 3))}
@@ -309,7 +320,7 @@ def sanity(r):
             old = [p for p in glob.glob(os.path.join(HERE, pat)) if (now - os.path.getmtime(p)) / 86400 > days + 2]
             if old:
                 bad.append(f"{len(old)} x {pat} older than {days} days")
-        big = [os.path.relpath(p, HERE) for d in ("", "etf_dukan/logs", "hilega_milega/logs", "sunshine_sunset/logs", "macd_ha/logs", "sahi_btst/logs", "strangle_45_21/logs", "orb_retest/logs", "mstock_test/logs", "dashboard")
+        big = [os.path.relpath(p, HERE) for d in ("", "etf_dukan/logs", "hilega_milega/logs", "sunshine_sunset/logs", "macd_ha/logs", "sahi_btst/logs", "strangle_45_21/logs", "orb_retest/logs", "mstock_test/logs", "option_buy/logs", "btst625/logs", "dashboard")
                for p in glob.glob(os.path.join(HERE, d, "*.log")) if os.path.getsize(p) > 8e6]
         if big:
             warn.append("logs above 8 MB (rotation should cap them at 5 MB): " + ", ".join(big))

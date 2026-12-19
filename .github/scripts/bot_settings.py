@@ -10,6 +10,12 @@ Reads (environment):  CURRENT     the current bot-settings text ("" if never set
                       STRATEGY, MODE, LOTS, ETF_AMOUNT, SB_INDICES, CONFIRM   the workflow inputs
                       ORB_TOL     opening-range tolerance in % (whole number 0-25, "" = keep), stored as ORB_TOL_PCT
                       PLAN        "none" or a ₹30L plan preset (plan30l/plan30l.py): every bot set as the plan says
+                      MIX         "none" / MIX_ON / MIX_OFF: the strategy mix switch (mix12/mix12.py). ON sets every bot
+                                  as the mix says (paper/live, lots) and MIX12_ON=1; OFF only MIX12_ON=0 (the mix bots open
+                                  no new trades; open positions keep their exits). MIX12_ON is applied on a running VM at
+                                  any time (the bots re-read it before each new trade).
+                      MIX_PLAN    with MIX_ON only: lots per mix strategy, "s45=3,orb=4,mha=3,sb=2,ce3=5,pe3=5,ce5=5,
+                                  b62=3,sbix=1" (0 = left out of the mix: MIX12_PAUSED bit, no new trades; "" = base plan)
                       PLAN30L_MODE   repo variable: only "live" lets the plan change anything; otherwise ("paper",
                                   the default) the plan is a REPORT: what it would change, nothing saved
                       (SB_INDICES: the SAHI BTST index choice, stored as SB_INDEX_SET = 1 NIFTY + 2 BANKNIFTY + 4 SENSEX)
@@ -35,6 +41,10 @@ BOTS = {
     "SAHI BTST option buying (AngelOne)": ("SAHI BTST option buying", "SB_PAPER_MODE", "0", "1", "SB_LOTS"),
     "45-21 DTE NIFTY Strangle (AngelOne)": ("45-21 DTE NIFTY Strangle", "S45_PAPER_MODE", "0", "1", "S45_LOTS"),
     "ORB Retest credit spread (AngelOne)": ("ORB Retest credit spread", "ORB_PAPER_MODE", "0", "1", "ORB_LOTS"),
+    "CE buy 3-min version E (AngelOne)": ("CE buy 3-min (version E)", "OB_CE3_PAPER_MODE", "0", "1", "OB_CE3_LOTS"),
+    "PE buy 3-min V3 (AngelOne)": ("PE buy 3-min (V3)", "OB_PE3_PAPER_MODE", "0", "1", "OB_PE3_LOTS"),
+    "CE buy 5-min best (AngelOne)": ("CE buy 5-min (best)", "OB_CE5_PAPER_MODE", "0", "1", "OB_CE5_LOTS"),
+    "62.5 BTST option buying (AngelOne)": ("62.5 BTST option buying", "B62_PAPER_MODE", "0", "1", "B62_LOTS"),
 }
 ETF = "ETF ki Dukan (AngelOne)"
 # The Dhan keys stay below only so settings saved before 2 Dec 2026 still parse; the Dhan bots are retired.
@@ -45,11 +55,16 @@ DEFAULTS = {"PAPER_MODE": "0", "NUM_LOTS": "4", "DHAN_PAPER_MODE": "1", "DHAN_NU
             "AO_V3_PAPER_MODE": "1", "AO_V3_NUM_LOTS": "5", "AO_V4_PAPER_MODE": "1", "AO_V4_NUM_LOTS": "5",
             "MHA_PAPER_MODE": "1", "MHA_LOTS": "5", "SB_PAPER_MODE": "1", "SB_LOTS": "1", "SB_INDEX_SET": "7",
             "S45_PAPER_MODE": "1", "S45_LOTS": "1", "ORB_PAPER_MODE": "1", "ORB_LOTS": "3",
-            "ORB_TOL_PCT": "5"}
+            "ORB_TOL_PCT": "5", "OB_CE3_PAPER_MODE": "1", "OB_CE3_LOTS": "2", "OB_PE3_PAPER_MODE": "1",
+            "OB_PE3_LOTS": "2", "OB_CE5_PAPER_MODE": "1", "OB_CE5_LOTS": "2", "B62_PAPER_MODE": "1", "B62_LOTS": "1",
+            "MIX12_ON": "1", "MIX12_PAUSED": "0"}
 OPTION_KEYS = ["PAPER_MODE", "NUM_LOTS", "DHAN_PAPER_MODE", "DHAN_NUM_LOTS", "DHAN_V4_LIVE", "DHAN_V4_NUM_LOTS",
                "SNS_PAPER_MODE", "SNS_LOTS", "AO_V3_PAPER_MODE", "AO_V3_NUM_LOTS", "AO_V4_PAPER_MODE", "AO_V4_NUM_LOTS",
                "MHA_PAPER_MODE", "MHA_LOTS", "SB_PAPER_MODE", "SB_LOTS", "SB_INDEX_SET", "S45_PAPER_MODE", "S45_LOTS",
-               "ORB_PAPER_MODE", "ORB_LOTS", "ORB_TOL_PCT"]
+               "ORB_PAPER_MODE", "ORB_LOTS", "ORB_TOL_PCT", "OB_CE3_PAPER_MODE", "OB_CE3_LOTS", "OB_PE3_PAPER_MODE",
+               "OB_PE3_LOTS", "OB_CE5_PAPER_MODE", "OB_CE5_LOTS", "B62_PAPER_MODE", "B62_LOTS", "MIX12_ON", "MIX12_PAUSED"]
+# keys a running VM may take at any time of day (the bots re-read them from config.env before acting)
+RUNTIME_KEYS = ["SB_INDEX_SET", "MIX12_ON", "MIX12_PAUSED"]
 ETF_KEYS = ["EKD_PAPER_MODE", "EKD_BUY_AMOUNT", "EKD_AVG_AMOUNT"]
 # Opening-range tolerance (17 Dec 2026, user): Adaptive, Lemonn v3 (morning) and Lemonn v4 still enter when the
 # opening range is up to this many % over their limit (140 pts NIFTY / 450 SENSEX). Whole number, 0 = strict.
@@ -64,6 +79,16 @@ SB_CHOICES = {"All three": 7, "NIFTY only": 1, "BANKNIFTY only": 2, "SENSEX only
 
 
 PLAN_CHOICES = {"none": None, "₹30L plan: Start lots": "start", "₹30L plan: Full lots": "full"}
+MIX_ON, MIX_OFF = "Strategy mix ON (set all bots as the mix says)", "Strategy mix OFF (no new trades)"
+MIX_CHOICES = {"none": None, MIX_ON: True, MIX_OFF: False}
+
+
+def mix_module():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mix12", "mix12.py")
+    spec = importlib.util.spec_from_file_location("mix12", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def plan_module():
@@ -111,6 +136,10 @@ def describe(s):
         if name == SAHI:
             size += f", indices: {sb_names(s['SB_INDEX_SET'])}"
         rows.append(f"{mode}  {label}: {size}")
+    rows.append(f"Strategy mix switch: {'ON' if s['MIX12_ON'] != '0' else 'OFF (no new trades by the mix bots)'}")
+    if s.get("MIX12_PAUSED", "0") not in ("", "0"):
+        mm = mix_module()
+        rows.append("Left out of the mix (no new trades): " + ", ".join(mm.BY_ID[i][2] for i in mm.paused_ids(s["MIX12_PAUSED"])))
     rows.append(f"Opening-range tolerance: +{s['ORB_TOL_PCT']}% ({ORB_BOTS}; NIFTY 140 → "
                 f"{140 * (1 + int(s['ORB_TOL_PCT']) / 100):g} pts)")
     return "\n".join(rows)
@@ -149,6 +178,24 @@ def main():
             fail("With a plan chosen, leave mode, lots, ETF amount, SAHI indices and ORB tolerance on keep / empty.")
         new = plan_module().target_settings(old, preset)
         plan_report = os.environ.get("PLAN30L_MODE", "").strip().lower() != "live"
+        strategy, mode = ALL, "keep as is"
+
+    mix_choice = os.environ.get("MIX", "none").strip() or "none"
+    if mix_choice not in MIX_CHOICES:
+        fail(f"Unknown mix choice '{mix_choice}'.")
+    mix_on = MIX_CHOICES[mix_choice]
+    if mix_on is not None:
+        if preset or mode != "keep as is" or lots or etf_amount or sb_choice != "keep as is" or orb_tol:
+            fail("With the strategy mix switch, leave plan, mode, lots, ETF amount, SAHI indices and ORB tolerance on keep / empty.")
+        mm = mix_module()
+        plan_txt = os.environ.get("MIX_PLAN", "").strip()
+        if plan_txt and not mix_on:
+            fail("A mix plan (lots) goes with Strategy mix ON only.")
+        try:
+            mix_plan = mm.parse_plan(plan_txt) if plan_txt else None
+        except ValueError as e:
+            fail(str(e))
+        new = mm.target_settings(old, on=mix_on, plan=mix_plan)
         strategy, mode = ALL, "keep as is"
 
     if strategy != ALL and strategy not in BOTS:
@@ -216,6 +263,14 @@ def main():
         changes.append(f"Opening-range tolerance: +{old['ORB_TOL_PCT']}% → +{new['ORB_TOL_PCT']}% ({ORB_BOTS})")
     if old["SB_INDEX_SET"] != new["SB_INDEX_SET"]:
         changes.append(f"SAHI BTST indices: {sb_names(old['SB_INDEX_SET'])} → {sb_names(new['SB_INDEX_SET'])}")
+    if old["MIX12_PAUSED"] != new["MIX12_PAUSED"]:
+        mm = mix_module()
+        changes.append("Left out of the strategy mix (no new trades): "
+                       f"{', '.join(mm.BY_ID[i][2] for i in mm.paused_ids(old['MIX12_PAUSED'])) or 'none'} → "
+                       f"{', '.join(mm.BY_ID[i][2] for i in mm.paused_ids(new['MIX12_PAUSED'])) or 'none'}")
+    if old["MIX12_ON"] != new["MIX12_ON"]:
+        changes.append(f"Strategy mix switch: {'ON' if old['MIX12_ON'] != '0' else 'OFF'} → "
+                       f"{'ON' if new['MIX12_ON'] != '0' else 'OFF (no new trades; open positions keep their exits)'}")
     if plan_report:            # paper controller: show the difference, save nothing
         lines = [f"📋 ₹30L PLAN ({preset.title()} lots), controller in PAPER: report only, nothing changed."]
         lines += (["It would change:"] + [f"• {c}" for c in changes] if changes else
@@ -233,10 +288,12 @@ def main():
         gh_out = os.environ.get("GITHUB_OUTPUT")
         if gh_out:
             with open(gh_out, "a") as f:
-                f.write("changed=false\nsb_index_only=false\n" f"sb_index_set={old['SB_INDEX_SET']}\n")
+                f.write("changed=false\nsb_index_only=false\nruntime_changed=false\n"
+                        f"sb_index_set={old['SB_INDEX_SET']}\nmix12_on={old['MIX12_ON']}\n"
+                        f"mix12_paused={old['MIX12_PAUSED']}\n")
         return
     changed = bool(changes)
-    only_index = all(old[k] == new[k] for k in DEFAULTS if k != "SB_INDEX_SET")
+    only_index = all(old[k] == new[k] for k in DEFAULTS if k not in RUNTIME_KEYS)
 
     # Store every option-bot key (so v3 and v4 lots can never follow each other by accident), and the
     # ETF keys only once the workflow has set one (until then the EKD_PAPER_MODE repo variable rules).
@@ -246,6 +303,9 @@ def main():
         f.write("".join(f"{k}={new[k]}\n" for k in keep))
 
     lines = [f"📋 ₹30L plan ({preset.title()} lots) applied."] if preset and changed else []
+    if mix_on is not None and changed:
+        lines = ["🧩 STRATEGY MIX " + ("ON: every bot set as the mix says; new trades allowed." if mix_on else
+                                       "OFF: the mix bots open no new trades (open positions keep their exits).")]
     if changed:
         lines += ["⚙️ BOT SETTINGS CHANGED"] + [f"• {c}" for c in changes] + [""]
     else:
@@ -261,9 +321,12 @@ def main():
     if gh_out:
         with open(gh_out, "a") as f:
             f.write(f"changed={'true' if changed else 'false'}\n")
-            # only the SAHI index choice changed: safe to apply on the VM in market hours (the bot reads it at 9:25)
+            # only runtime keys changed (SAHI index choice, mix switch): safe to apply on the VM in market hours
             f.write(f"sb_index_only={'true' if changed and only_index else 'false'}\n")
             f.write(f"sb_index_set={new['SB_INDEX_SET']}\n")
+            f.write(f"mix12_on={new['MIX12_ON']}\n")
+            f.write(f"mix12_paused={new['MIX12_PAUSED']}\n")
+            f.write(f"runtime_changed={'true' if any(old[k] != new[k] for k in RUNTIME_KEYS) else 'false'}\n")
 
 
 if __name__ == "__main__":

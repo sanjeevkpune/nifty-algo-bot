@@ -16,14 +16,23 @@ name: Bot settings (paper/live, lots)
 #                 the other inputs on keep / empty. The plan controller starts in PAPER: it only reports what it
 #                 would change. It applies only when the repo variable PLAN30L_MODE is "live" (Settings > Secrets
 #                 and variables > Actions > Variables) AND confirm is LIVE.
+#   mix           "Strategy mix ON" sets EVERY bot as the user's strategy mix says (mix12/mix12.py: four intraday sellers
+#                 paper, 45-21 / ORB / MACD 2 lots live, SAHI NIFTY + BANKNIFTY 1 lot live, the 4 new option buyers in
+#                 paper until switched) and allows new trades; "Strategy mix OFF" only stops NEW trades of the mix bots
+#                 (open positions keep their exits). The ON/OFF part reaches a running VM at once, any time of day.
+#                 mix_plan (with ON) sets the lots of each mix strategy, 0 = left out of the mix (no new trades), e.g. the
+#                 ~Rs1L/month plan "s45=3,orb=4,mha=3,sb=2,ce3=5,pe3=5,ce5=5,b62=3,sbix=1" (sbix: SAHI 1 NIFTY, 2 BANKNIFTY,
+#                 3 both); empty = the base plan. Leave the other inputs on keep / empty. The dashboard's Live desk has
+#                 the same switch with a lots editor.
 #   Run with everything on "keep" / empty to just see the current settings.
 #
 # Where it is stored: the VM metadata key "bot-settings" (numbers only, no secrets; nothing is committed).
 # When it takes effect:
 #   * VM stopped, or a weekday 09:00-15:35 IST (bots trading): saved now, used from the next boot.
 #   * VM running outside those hours: also applied now (pull main, rewrite the settings, crontab).
-#   * Exception: when ONLY the SAHI BTST index choice changes, it is applied on a running VM at any time; the bot
-#     reads it just before its 9:25 picks, so a change made before 9:25 counts today, a later one from tomorrow.
+#   * Exception: the SAHI BTST index choice and the strategy mix ON/OFF are written into a running VM's config.env
+#     at any time; the SAHI bot reads its index choice just before its 9:25 picks (a change made before 9:25 counts
+#     today, a later one from tomorrow); the mix bots read MIX12_ON before each new trade.
 # Every run sends the result to Telegram. A bot that is already running keeps its settings until its next start.
 
 on:
@@ -45,6 +54,10 @@ on:
           - SAHI BTST option buying (AngelOne)
           - 45-21 DTE NIFTY Strangle (AngelOne)
           - ORB Retest credit spread (AngelOne)
+          - CE buy 3-min version E (AngelOne)
+          - PE buy 3-min V3 (AngelOne)
+          - CE buy 5-min best (AngelOne)
+          - 62.5 BTST option buying (AngelOne)
       mode:
         description: 'Paper or live'
         required: true
@@ -98,6 +111,20 @@ on:
           - none
           - '₹30L plan: Start lots'
           - '₹30L plan: Full lots'
+      mix:
+        description: 'Strategy mix switch (ON = set all bots as the mix says; OFF = no new trades)'
+        required: false
+        default: 'none'
+        type: choice
+        options:
+          - none
+          - Strategy mix ON (set all bots as the mix says)
+          - Strategy mix OFF (no new trades)
+      mix_plan:
+        description: 'With Strategy mix ON: lots per mix strategy, e.g. s45=3,orb=4,mha=3,sb=2,ce3=5,pe3=5,ce5=5,b62=3,sbix=1 (0 = left out; empty = base plan)'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: bot-settings
@@ -143,6 +170,8 @@ jobs:
           ORB_TOL: ${{ github.event.inputs.orb_tolerance_pct }}
           CONFIRM: ${{ github.event.inputs.confirm }}
           PLAN: ${{ github.event.inputs.plan }}
+          MIX: ${{ github.event.inputs.mix }}
+          MIX_PLAN: ${{ github.event.inputs.mix_plan }}
           PLAN30L_MODE: ${{ vars.PLAN30L_MODE }}
         run: |
           export CURRENT="$(cat current.txt)" EKD_META="$(cat ekd_meta.txt)"
@@ -161,31 +190,38 @@ jobs:
         env:
           SB_ONLY: ${{ steps.calc.outputs.sb_index_only }}
           SB_SET: ${{ steps.calc.outputs.sb_index_set }}
+          MIX_ON: ${{ steps.calc.outputs.mix12_on }}
+          MIX_PAUSED: ${{ steps.calc.outputs.mix12_paused }}
+          RT_CHANGED: ${{ steps.calc.outputs.runtime_changed }}
         run: |
           STATUS=$(cat status.txt)
           HHMM=$(TZ=Asia/Kolkata date +%H%M); DOW=$(TZ=Asia/Kolkata date +%u)
           if [ "$STATUS" != "RUNNING" ]; then
             echo "when=Takes effect at the next VM start (VM is ${STATUS})." >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if [ "$DOW" -le 5 ] && [ "$HHMM" -ge 0900 ] && [ "$HHMM" -le 1535 ] && [ "$SB_ONLY" = "true" ]; then
-            # only the SAHI index choice changed: rewrite that one line, the bot reads it before its 9:25 picks
+          if [ "$DOW" -le 5 ] && [ "$HHMM" -ge 0900 ] && [ "$HHMM" -le 1535 ] && [ "$RT_CHANGED" = "true" ]; then
+            # runtime keys (SAHI index choice, strategy mix ON/OFF): rewrite those lines now; the bots re-read them
             case "$SB_SET" in [0-7]) ;; *) echo "::error::bad SB_INDEX_SET '$SB_SET'"; exit 1;; esac
+            case "$MIX_ON" in [01]) ;; *) echo "::error::bad MIX12_ON '$MIX_ON'"; exit 1;; esac
+            case "$MIX_PAUSED" in ''|*[!0-9]*) echo "::error::bad MIX12_PAUSED '$MIX_PAUSED'"; exit 1;; esac
             if gcloud compute ssh "${VM_USER}@${VM_NAME}" --zone="$ZONE" --project="$PROJECT_ID" --quiet --command="
                   set -e
                   C=/etc/trade-config/config.env
-                  if sudo grep -q '^SB_INDEX_SET=' \$C; then sudo sed -i 's/^SB_INDEX_SET=.*/SB_INDEX_SET=${SB_SET}/' \$C; else echo 'SB_INDEX_SET=${SB_SET}' | sudo tee -a \$C >/dev/null; fi
+                  for KV in SB_INDEX_SET=${SB_SET} MIX12_ON=${MIX_ON} MIX12_PAUSED=${MIX_PAUSED}; do
+                    K=\${KV%%=*}
+                    if sudo grep -q \"^\${K}=\" \$C; then sudo sed -i \"s/^\${K}=.*/\${KV}/\" \$C; else echo \"\${KV}\" | sudo tee -a \$C >/dev/null; fi
+                  done
                   sudo chown ${VM_USER}:${VM_USER} \$C && sudo chmod 600 \$C
-                  grep '^SB_INDEX_SET=' \$C"; then
-              if [ "$HHMM" -lt 0925 ]; then
-                echo "when=SAHI BTST index choice applied on the VM now (${HHMM} IST): used for today's 9:25 picks." >> "$GITHUB_OUTPUT"
-              else
-                echo "when=SAHI BTST index choice applied on the VM now (${HHMM} IST): today's 9:25 picks are already made, so it counts from tomorrow." >> "$GITHUB_OUTPUT"
-              fi
+                  grep -E '^(SB_INDEX_SET|MIX12_ON|MIX12_PAUSED)=' \$C"; then
+              RT_MSG="SAHI index choice / strategy mix switch applied on the VM now (${HHMM} IST): the mix bots use MIX12_ON from their next trade; a SAHI index change counts today only if made before 9:25."
             else
-              echo "::warning::Could not apply on the running VM; the saved settings are used at the next start."
-              echo "when=Saved, but applying on the running VM failed: takes effect at the next VM start." >> "$GITHUB_OUTPUT"
+              echo "::warning::Could not apply the runtime keys on the running VM."
+              RT_MSG="Applying the SAHI index / mix switch on the running VM failed: they take effect at the next VM start."
             fi
-            exit 0
+            if [ "$SB_ONLY" = "true" ]; then
+              echo "when=${RT_MSG}" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "when=${RT_MSG} The other changes take effect at the next VM start (bots are trading now)." >> "$GITHUB_OUTPUT"; exit 0
           fi
           if [ "$DOW" -le 5 ] && [ "$HHMM" -ge 0900 ] && [ "$HHMM" -le 1535 ]; then
             echo "when=Bots are trading now (${HHMM} IST): takes effect at the next VM start, today's runs are unchanged." >> "$GITHUB_OUTPUT"; exit 0
@@ -198,7 +234,7 @@ jobs:
                 sudo chown -R ${VM_USER}:${VM_USER} ${DIR}
                 sudo bash ${DIR}/etf_dukan/setup_etf_dukan.sh ${VM_USER} ${DIR}
                 echo '--- now in config.env:'
-                grep -E '^(PAPER_MODE|NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS|AO_V3_PAPER_MODE|AO_V3_NUM_LOTS|AO_V4_PAPER_MODE|AO_V4_NUM_LOTS|MHA_PAPER_MODE|MHA_LOTS|SB_PAPER_MODE|SB_LOTS|SB_INDEX_SET|S45_PAPER_MODE|S45_LOTS|ORB_PAPER_MODE|ORB_LOTS|ORB_TOL_PCT)=' /etc/trade-config/config.env
+                grep -E '^(PAPER_MODE|NUM_LOTS|SNS_PAPER_MODE|SNS_LOTS|AO_V3_PAPER_MODE|AO_V3_NUM_LOTS|AO_V4_PAPER_MODE|AO_V4_NUM_LOTS|MHA_PAPER_MODE|MHA_LOTS|SB_PAPER_MODE|SB_LOTS|SB_INDEX_SET|S45_PAPER_MODE|S45_LOTS|ORB_PAPER_MODE|ORB_LOTS|ORB_TOL_PCT|OB_CE3_PAPER_MODE|OB_CE3_LOTS|OB_PE3_PAPER_MODE|OB_PE3_LOTS|OB_CE5_PAPER_MODE|OB_CE5_LOTS|B62_PAPER_MODE|B62_LOTS|MIX12_ON|MIX12_PAUSED)=' /etc/trade-config/config.env
                 echo '--- now in etf_dukan.env:'
                 sudo grep -E '^EKD_(PAPER_MODE|BUY_AMOUNT|AVG_AMOUNT)=' /etc/trade-config/etf_dukan.env"; then
             echo "when=Applied on the VM now; each bot uses it from its next start." >> "$GITHUB_OUTPUT"

@@ -47,6 +47,13 @@ The tables still list every row with its marker.
   Protection (user's choice, 9 Dec 2026): HTTPS, a separate **settings PIN** (5 wrong = locked 30 min + Telegram),
   and typing **LIVE** whenever a bot goes live or a live bot's size goes up. Posts must come from the page itself
   (custom header + same origin), on top of the password and `DASH_ALLOW_IPS`.
+- **Strategy mix (18 Dec 2026, lots editor 19 Dec).** One switch for the user's chosen combination (`mix12/`, see its
+  README). For each mix strategy: what runs now, a tick "in the mix" and the lots to use when ON (SAHI also its
+  indices). Ready-made lots: **Mix as chosen (18 Dec)** and **About ₹1 lakh a month (19 Dec)**, each shown with its
+  backtest (average a month, last 3 years, drawdown, worst month, losing months, peak margin); for your own lots a
+  rough per-lot estimate. **Switch the mix ON with these lots / Apply these lots** = the Bot settings workflow with
+  `mix` ON + `mix_plan` (LIVE typed when bots go live or grow); **Switch the mix OFF** = no new trades in all of
+  them, applied on the running VM at once. An unticked strategy is left out (no new trades) at once too.
 - **Hilega-Milega daily buys.** Shows `hilega_milega/state/hm_daily.json` once the daily scanner (15:40) writes it.
 
 ### Turning the switches on (once)
@@ -182,6 +189,40 @@ Settings (`dashboard.env`, optional): `SHOP_GSHEET_ID`, `SHOP_SYNC_SECS=120`, `S
 `SHOP_AO_MAX_PCT=85`, `SHOP_MARKET_ALWAYS=1`, `SHOP_ACTIVE_FROM=08:12`, `SHOP_ACTIVE_UNTIL=16:24`, `SHOP_DIGEST_AT=09:00`,
 `SHOP_AO_LOGIN=1`, `SHOP_AO_LOGIN_FROM=09:15`, `SHOP_ALERTS=1`, `SHOP_ALERT_LEVEL=strong`, `SHOP_ALERT_FROM=09:45`, `SHOP_ALERT_UNTIL=15:30`, `SHOP_NEWS=0`.
 Test: `python3 tests/test_dashboard_shopping.py` (offline).
+
+## Realised P&L (tab, 17 Dec 2026)
+
+Every booked trade, day by day: all bots (live and paper, each row by its own marker) plus your own RSI shopping
+list option trades (V2 'Shopping Trades', CLOSED rows, by exit date). Buttons group it by **Day / Month / Year**,
+pick **Real money** (live bots + your own trades), **Paper** or **All**, a date range (1M / 3M / 1Y / All) and one
+strategy or all of them. Paper is never added to real money; the cards always show live bots, own trades, real
+money and paper apart. Open positions are not counted until they are closed.
+
+Where each number comes from (no new sheet tab, nothing written; `server.realised_book()`):
+
+| Strategy | Source | Basis |
+|---|---|---|
+| ETF ki Dukan | Bot Log SELL / CORE_SELL rows, Net P&L | net |
+| Lemonn v4 | AO_v4_Daily, Day P&L (traded days) | before charges |
+| Lemonn v3 | AO_Dual_v3 legs summed per day | before charges |
+| Adaptive | Sheet1 TRADED rows, Net_PnL | net |
+| Sunshine & Sunset | SnS_Paper_Daily, Day net | net |
+| MACD HA, SAHI BTST, 45-21, ORB Retest, 62.5 BTST | their Daily tab, Realised today (last row of the day) | net |
+| CE buy 3-min, PE buy 3-min, CE buy 5-min | OB_Daily, Realised today per Strategy (trades counted from OB_Trades) | net |
+| Hilega-Milega paper | HM_Paper_Trades CLOSED, by sell date | after charges |
+| RSI shopping list | Shopping Trades CLOSED, by exit date, P&L ₹ | net |
+
+The Hilega-Milega weekly alerts are signals, not trades, so they are not in it. Test: `tests/test_dashboard_realised.py`.
+
+## Option buyers and 62.5 BTST tabs (18 Dec 2026)
+
+**Option buyers** shows the three intraday strategies of `option_buy/` one under the other (cards, daily P&L, P&L as %
+of capital at about ₹20k per lot, trades, days), from V2 `OB_Trades` / `OB_Daily`. **62.5 BTST** is laid out like SAHI
+BTST, from `B62_BTST_Trades` / `_Daily` / `_Picks`. Both are on the Overview, the Live desk and the Realised P&L tab.
+
+**Backtests tab:** rows `ob_ce3`, `ob_pe3`, `ob_ce5`, `btst625`, `sahi_n_bn` and `mix12` (the combined mix) are in
+`strategy_snapshot.json`, at the mix's lots (not 5 lots; said in each row's notes). While the sheet's 'Strategy …'
+tabs do not have them, the server adds them from the snapshot.
 
 ## How it gets there
 

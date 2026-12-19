@@ -84,11 +84,20 @@ def env(name, default=None):
     return default if v is None or v.strip() == "" else v.strip()
 
 
+# Identity (18 Dec 2026): the same engine also runs the "62.5 BTST" strategy (btst625/btst625_bot.py sets these and
+# the rule settings below before importing this file). Defaults = SAHI BTST, unchanged.
+BOT_ID = env("SB_BOT_ID", "sahi_btst")                    # state files, export file, hand_close / ledger name
+BOT_NAME = env("SB_BOT_NAME", "SAHI BTST")
+ID_PREFIX = env("SB_ID_PREFIX", "SB")
+TAB_PREFIX = env("SB_TAB_PREFIX", "SAHI_BTST")
+EMOJI = env("SB_EMOJI", "🚀")
+SIBLING_STATES = [x for x in env("SB_SIBLING_STATES", os.path.join(REPO, "btst625", "state", "btst625_state.json")).split(",")
+                  if x.strip()]                            # other NRML option-buying bots on this account (netting)
 ENABLED = env("SB_ENABLED", "1").lower() not in ("0", "false", "no")
 PAPER = env("SB_PAPER_MODE", "1").lower() not in ("0", "false", "no")
 LOTS = int(env("SB_LOTS", "1"))
 MODE = "PAPER" if PAPER else "LIVE"
-TAG = f"🚀 SAHI BTST {MODE}"
+TAG = f"{EMOJI} {BOT_NAME} {MODE}"
 
 INDICES = [x.strip().upper() for x in env("SB_INDICES", "NIFTY,BANKNIFTY,SENSEX").split(",") if x.strip()]
 # Which indices to trade, set from the "Bot settings" workflow as a number (numbers only in the VM metadata):
@@ -97,6 +106,7 @@ INDICES = [x.strip().upper() for x in env("SB_INDICES", "NIFTY,BANKNIFTY,SENSEX"
 # before 9:25 counts the same day. Not set -> SB_INDICES.
 INDEX_BITS = {"NIFTY": 1, "BANKNIFTY": 2, "SENSEX": 4}
 CONFIG_ENV = env("SB_CONFIG_ENV", "/etc/trade-config/config.env")
+INDEX_SET_KEY = env("SB_INDEX_SET_KEY", "SB_INDEX_SET")     # the 62.5 BTST engine reads its own key (none: NIFTY)
 PREMIUM_PCT = float(env("SB_PREMIUM_PCT", "0.36"))         # target premium = this % of spot; 0 = fixed Rs below
 BAND_PCT = float(env("SB_BAND_PCT", "20"))                  # allowed +-% around the %-of-spot target
 TARGET = float(env("SB_TARGET_PREMIUM", "62.5"))            # used only when SB_PREMIUM_PCT=0
@@ -130,7 +140,7 @@ EXIT_SETTLE_SECS = int(env("SB_EXIT_SETTLE_SECS", "15"))  # exit day: ignore LTP
 DAILY_EVERY = int(env("SB_DAILY_ROW_MIN", "15"))          # minutes between Daily-tab refreshes
 
 STATE_DIR = env("SB_STATE_DIR", os.path.join(HERE, "state"))
-STATE_FILE = os.path.join(STATE_DIR, "sahi_btst_state.json")
+STATE_FILE = os.path.join(STATE_DIR, f"{BOT_ID}_state.json")
 SHARED_STATE = env("SB_SHARED_STATE_DIR", os.path.join(REPO, "state"))   # scrip master cache + hourly P&L export
 MACD_STATE = env("SB_MACD_STATE", os.path.join(REPO, "macd_ha", "state", "macd_ha_state.json"))
 S45_STATE = env("SB_S45_STATE", os.path.join(REPO, "strangle_45_21", "state", "s45_state.json"))
@@ -193,6 +203,16 @@ def tg(text, loud=None):
         log(f"Telegram error: {e}")
 
 
+def mix_paused():
+    """Reason string when the strategy mix switch (mix12/) is OFF and this bot is in the mix (no new buys)."""
+    try:
+        from mix12 import mix12
+        return mix12.paused(BOT_ID)
+    except Exception as e:
+        log(f"mix switch not readable ({e}): trading as usual")
+        return None
+
+
 # ------------------------------------------------------------------ calendar
 def _holidays():
     try:
@@ -240,7 +260,7 @@ def todays_indices():
         with open(CONFIG_ENV) as f:
             for line in f:
                 k, _, v = line.strip().partition("=")
-                if k.strip() == "SB_INDEX_SET" and val is None:   # first value wins, as in _load_env
+                if k.strip() == INDEX_SET_KEY and val is None:   # first value wins, as in _load_env
                     val = v.strip().strip('"').strip("'")
     except OSError:
         pass
@@ -296,14 +316,14 @@ def money(p):
 def exit_signal(p, ltp, now):
     """Next-day exit rule for an open position. Returns a reason or None. Updates p['high']."""
     if ltp is None:
-        return "TIME 10:30" if now >= at(now.date(), EXIT_BY) else None
+        return f"TIME {EXIT_BY}" if now >= at(now.date(), EXIT_BY) else None
     p["high"] = max(float(p.get("high") or 0), ltp)
     if ltp <= p["sl"]:
         return "SL"
-    if ltp <= p["high"] * (1 - TRAIL_PCT / 100.0):
+    if TRAIL_PCT > 0 and ltp <= p["high"] * (1 - TRAIL_PCT / 100.0):     # SB_TRAIL_PCT=0: no trail (62.5 BTST)
         return f"TRAIL {TRAIL_PCT:.0f}% off high {p['high']:.2f}"
     if now >= at(now.date(), EXIT_BY):
-        return "TIME 10:30"
+        return f"TIME {EXIT_BY}"
     return None
 
 
@@ -317,7 +337,7 @@ def make_broker():
         def login(self):
             import ao_session
             if ao_session.SHARED:
-                self.smart = ao_session.connect("sahi_btst", log=self.log, timeout=15)
+                self.smart = ao_session.connect(BOT_ID, log=self.log, timeout=15)
                 return
             super().login()
 
@@ -363,6 +383,18 @@ def others_cf(today):
                 out[str(leg["token"])] = out.get(str(leg["token"]), 0) - q
     except Exception:
         pass
+    for path in SIBLING_STATES:   # the other NRML option-buying bot (SAHI BTST <-> 62.5 BTST, from 18 Dec 2026)
+        try:
+            with open(path.strip()) as f:
+                st = json.load(f)
+            if str(st.get("mode", "PAPER")).upper() != "LIVE":
+                continue
+            for p in st.get("positions") or []:
+                q = int(p.get("qty") or 0) - int(p.get("qty_sold") or 0)
+                if q > 0 and p.get("token") is not None and p.get("status", "OPEN") == "OPEN":
+                    out[str(p["token"])] = out.get(str(p["token"]), 0) + q
+        except Exception:
+            pass
     return out
 
 
@@ -371,21 +403,21 @@ def busy_tokens(today):
     out = set(others_cf(today))
     try:
         import angelone_broker as ab
-        out |= set(ab.others_symbols(today, "sahi_btst", SHARED_STATE))
+        out |= set(ab.others_symbols(today, BOT_ID, SHARED_STATE))
     except Exception:
         pass
     return out
 
 
 # ------------------------------------------------------------------ Google Sheet
-TRADE_HEAD = ["Trade id", "Mode", "Index", "Side", "Symbol", "Expiry", "Lots", "Qty", "Pick date", "9:25 price",
+TRADE_HEAD = ["Trade id", "Mode", "Index", "Side", "Symbol", "Expiry", "Lots", "Qty", "Pick date", f"{PICK_AT.lstrip('0')} price",
               "Trigger", "Bought (IST)", "Buy price", "SL", "Status", "Exit (IST)", "Exit price", "Exit reason",
               "Next-day high", "Gross P&L ₹", "Charges ₹", "Net P&L ₹", "Last price", "Note"]
 DAILY_HEAD = ["Date", "Mode", "Picks", "Triggered today", "Exited today", "Open now", "Realised today ₹",
               "Open P&L ₹", "Realised total ₹", "Total P&L ₹", "Capital in open buys ₹", "Lots", "Note", "Updated (IST)"]
-PICK_HEAD = ["Pick id", "Date", "Mode", "Index", "Side", "Expiry", "Strike", "Symbol", "9:25 price", "Trigger",
+PICK_HEAD = ["Pick id", "Date", "Mode", "Index", "Side", "Expiry", "Strike", "Symbol", f"{PICK_AT.lstrip('0')} price", "Trigger",
              "Status", "Detail", "Updated (IST)"]
-TRADES_TAB, DAILY_TAB, PICKS_TAB = "SAHI_BTST_Trades", "SAHI_BTST_Daily", "SAHI_BTST_Picks"
+TRADES_TAB, DAILY_TAB, PICKS_TAB = f"{TAB_PREFIX}_Trades", f"{TAB_PREFIX}_Daily", f"{TAB_PREFIX}_Picks"
 
 
 def _clean(vals):
@@ -495,12 +527,12 @@ def load_state():
     st = _read_json(STATE_FILE)
     if st and st.get("mode", MODE) != MODE:
         old = st.get("mode")
-        save_json(os.path.join(STATE_DIR, f"sahi_btst_state_{old.lower()}.json"), st)
+        save_json(os.path.join(STATE_DIR, f"{BOT_ID}_state_{old.lower()}.json"), st)
         if old == "LIVE" and st.get("positions"):
             tg(f"🚨 {TAG}: the bot is now PAPER but LIVE option buys are still open at AngelOne: "
                + ", ".join(p["symbol"] for p in st["positions"]) + ". The bot no longer manages them: sell them by "
                "hand or switch back to live.", loud=True)
-        st = _read_json(os.path.join(STATE_DIR, f"sahi_btst_state_{MODE.lower()}.json"))
+        st = _read_json(os.path.join(STATE_DIR, f"{BOT_ID}_state_{MODE.lower()}.json"))
         log(f"mode changed {old} -> {MODE}")
     if not st:
         st = new_state()
@@ -605,7 +637,7 @@ class Bot:
                     lines.append(f"{idx} {opt}: skipped ({s.get('detail', '')})")
         d["picked"] = True
         self.save(now)
-        self.say(f"{TAG}: today's picks ({'rebuilt from the 9:25 candles' if late else '9:25 LTP'}; "
+        self.say(f"{TAG}: today's picks ({'rebuilt from the ' + PICK_AT + ' candles' if late else PICK_AT + ' LTP'}; "
                  f"buy window {ENTRY_FROM}-{ENTRY_UNTIL})\n" + "\n".join(lines), loud=False)
 
     def pick_index(self, idx, now, late):
@@ -675,6 +707,12 @@ class Bot:
                         self.say(f"{TAG}: {s['symbol']} {s['detail']}", loud=False)
                         self.write(PICKS_TAB, PICK_HEAD, pick_row(today.isoformat(), idx, opt, s, now))
                     continue
+                why = mix_paused()
+                if why:
+                    if not s.get("mix_note"):
+                        s["mix_note"] = True
+                        self.say(f"⏸️ {TAG}: {s['symbol']} reached its trigger but is not bought: {why}.", loud=False)
+                    continue
                 self.buy(idx, opt, s, ltp, now)
 
     def buy(self, idx, opt, s, ltp, now):
@@ -712,7 +750,7 @@ class Bot:
             return
         sl_pct = entry_sl_pct(px, s["trigger"])
         sl = tick(px * (1 - sl_pct / 100.0))
-        p = {"id": f"SB-{today:%Y%m%d}-{idx}-{opt}", "mode": MODE, "index": idx, "opt": opt, "symbol": s["symbol"],
+        p = {"id": f"{ID_PREFIX}-{today:%Y%m%d}-{idx}-{opt}", "mode": MODE, "index": idx, "opt": opt, "symbol": s["symbol"],
              "token": s["token"], "exch": s["exch"], "strike": s["strike"], "expiry": s["expiry"], "lots": LOTS,
              "qty": qty, "pick_date": today.isoformat(), "ref": s["ref"], "trigger": s["trigger"],
              "entry_time": now.isoformat(timespec="seconds"), "entry": round(px, 2), "sl": sl, "sl_pct": sl_pct, "last": round(px, 2),
@@ -723,9 +761,10 @@ class Bot:
             self.place_exchange_sl(p)
         self.save(now)
         self.say(f"{TAG}: BOUGHT {p['symbol']} @ {px:.2f} ({LOTS} lot = {qty})\n"
-                 f"9:25 price {s['ref']:.2f} x{TRIGGER_X} = trigger {s['trigger']:.2f} · SL {sl:.2f} ({sl_pct:g}%"
+                 f"{PICK_AT} price {s['ref']:.2f} x{TRIGGER_X} = trigger {s['trigger']:.2f} · SL {sl:.2f} ({sl_pct:g}%"
                  f"{' tighter: bought ' + format(100 * (px / s['trigger'] - 1), '.0f') + '% above the trigger' if sl_pct != SL_PCT else ''})\n"
-                 f"Exit {p['exit_on']} from 09:15: 15% off the high, else 10:30", loud=not PAPER)
+                 + (f"Exit {p['exit_on']} from {EXIT_FROM}: {TRAIL_PCT:g}% off the high, else {EXIT_BY}" if TRAIL_PCT > 0
+                    else f"Exit {p['exit_on']} at {EXIT_BY} (SL watched until then)"), loud=not PAPER)
         self.write(TRADES_TAB, TRADE_HEAD, trade_row(p))
         self.write(PICKS_TAB, PICK_HEAD, pick_row(today.isoformat(), idx, opt, s, now))
 
@@ -819,8 +858,8 @@ class Bot:
         if not PAPER:
             try:
                 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
-                live_ledger.record("SAHI BTST", f"{p['index']} {p['opt']} buy {p['symbol']}", p["qty"], gross, ch, reason,
-                                   ref=f"sahi_btst-{p['id']}")
+                live_ledger.record(BOT_NAME, f"{p['index']} {p['opt']} buy {p['symbol']}", p["qty"], gross, ch, reason,
+                                   ref=f"{BOT_ID}-{p['id']}")
             except Exception as e:
                 log(f"live ledger: {e}")
 
@@ -836,7 +875,7 @@ class Bot:
             hi = max(hi, x["h"])
             if x["l"] <= p["sl"]:
                 missed = missed or "SL"
-            elif x["l"] <= hi * (1 - TRAIL_PCT / 100.0):
+            elif TRAIL_PCT > 0 and x["l"] <= hi * (1 - TRAIL_PCT / 100.0):
                 missed = missed or f"TRAIL {TRAIL_PCT:.0f}% off high {hi:.2f}"
         p["high"] = hi or p.get("high")
         p["seeded"] = today.isoformat()
@@ -860,7 +899,7 @@ class Bot:
         legs = [{"key": p["id"], "token": p["token"], "symbol": p["symbol"], "exch": p["exch"], "side": "BUY",
                  "qty": int(p["qty"]) - int(p.get("qty_sold") or 0), "product": PRODUCT,
                  "opened_at": p.get("entry_time"), "own_oids": [p.get("sl_oid")]} for p in opn]
-        found = hc.check("sahi_btst", legs, hc.fetch_from(self.broker), now=now,
+        found = hc.check(BOT_ID, legs, hc.fetch_from(self.broker), now=now,
                          say=lambda t: self.say(f"{TAG}: {t}", loud=True))
         self._hc_hold = {f["key"] for f in found if f["action"] == "hold"}
         for f in found:
@@ -873,7 +912,7 @@ class Bot:
             f["px"] = px
             p["note"] = "; ".join(x for x in (p.get("note"), f"closed by hand @ {px:.2f} ({f['src']})") if x)
             p["hand_closed"] = True
-            hc.note_event("sahi_btst", p["symbol"], f["qty"], px, f["src"], now=now)
+            hc.note_event(BOT_ID, p["symbol"], f["qty"], px, f["src"], now=now)
             self.say(f"{TAG}: " + hc.text(f), loud=True)
             self.closed(p, px, hc.REASON, now)
 
@@ -891,7 +930,7 @@ class Bot:
         if not hc.due(getattr(self, "_parked_checked", 0.0)):
             return
         self._parked_checked = time.time()
-        path = os.path.join(STATE_DIR, "sahi_btst_state_live.json")
+        path = os.path.join(STATE_DIR, f"{BOT_ID}_state_live.json")
         st = _read_json(path)
         opn = [p for p in (st or {}).get("positions") or [] if p.get("status") == "OPEN"]
         if not opn or str(st.get("mode", "LIVE")).upper() != "LIVE":
@@ -900,7 +939,7 @@ class Bot:
                  "qty": int(p["qty"]) - int(p.get("qty_sold") or 0), "product": PRODUCT,
                  "opened_at": p.get("entry_time"), "own_oids": [p.get("sl_oid")]} for p in opn]
         say = lambda t: self.say(f"{TAG} (LIVE before the switch to paper): {t}", loud=True)
-        found = hc.parked_found("sahi_btst", hc.check("sahi_btst", legs, hc.fetch_from(self.broker), now=now, say=say),
+        found = hc.parked_found(BOT_ID, hc.check(BOT_ID, legs, hc.fetch_from(self.broker), now=now, say=say),
                                 now=now, say=say)
         for f in found:
             p = next((x for x in opn if x["id"] == f["key"]), None)
@@ -916,13 +955,13 @@ class Bot:
             st["positions"] = [x for x in st["positions"] if x["id"] != p["id"]]
             st.setdefault("closed", []).append(p)
             save_json(path, st)
-            hc.note_event("sahi_btst", p["symbol"], f["qty"], px, f["src"], now=now)
+            hc.note_event(BOT_ID, p["symbol"], f["qty"], px, f["src"], now=now)
             say(hc.text(f) + f" Booked: net {inr(net)} (gross {inr(gross)}, charges {inr(ch)}).")
             self.write(TRADES_TAB, TRADE_HEAD, trade_row(p))
             try:
                 import live_ledger
-                live_ledger.record("SAHI BTST", f"{p['index']} {p['opt']} buy {p['symbol']}", p["qty"], gross, ch,
-                                   hc.REASON, ref=f"sahi_btst-{p['id']}", when=now)
+                live_ledger.record(BOT_NAME, f"{p['index']} {p['opt']} buy {p['symbol']}", p["qty"], gross, ch,
+                                   hc.REASON, ref=f"{BOT_ID}-{p['id']}", when=now)
             except Exception as e:
                 log(f"live ledger: {e}")
 
@@ -972,13 +1011,13 @@ class Bot:
         today = now.date()
         legs = [{"symbol": p["symbol"], "token": p["token"], "exch": p["exch"], "qty": p["qty"], "side": "BUY",
                  "entry_price": p["entry"], "ltp": p.get("last"), "active": True} for p in self.st["positions"]]
-        out = {"bot": "sahi_btst", "name": "SAHI BTST", "date": today.isoformat(), "paper": PAPER, "mode": MODE,
+        out = {"bot": BOT_ID, "name": BOT_NAME, "date": today.isoformat(), "paper": PAPER, "mode": MODE,
                "product": PRODUCT, "legs": legs,
                "realized_pnl": round(float((self.st["days"].get(today.isoformat()) or {}).get("realised") or 0), 2),
                "unrealized_pnl": round(sum(money(p)[2] for p in self.st["positions"]), 2),
                "updated": now.isoformat(timespec="seconds")}
         try:
-            save_json(os.path.join(SHARED_STATE, f"sahi_btst_{today:%Y%m%d}.json"), out)
+            save_json(os.path.join(SHARED_STATE, f"{BOT_ID}_{today:%Y%m%d}.json"), out)
         except Exception as e:
             log(f"export failed: {e}")
 

@@ -23,13 +23,13 @@ lots while live, needs `LIVE` typed in the confirm box).
 | Retest entry | after the first breakout, a close back **inside** the range, then a close beyond the **same** side again, within **30 minutes** of the first breakout. A close beyond the other side first, or no retest in 30 minutes = no trade today. Last entry 15:10 |
 | Trade | nearest NIFTY weekly expiry (expiry day included). Up: sell the ATM PE, buy the PE nearest **0.10 delta**. Down: sell the ATM CE, buy the 0.10-delta CE. Delta from Black-Scholes on the live prices |
 | Stop | a NIFTY 1-minute close beyond the **other** end of the range (up trade: close below the range low) closes both legs |
-| Exit | **15:24** (AngelOne squares off at 15:25). No profit target (targets lost money in the backtest and in the video) |
+| Exit | **15:15** (user, 19 Dec 2026: intraday out by 3:15 pm; was 15:24; backtest 15:24). No profit target (targets lost money in the backtest and in the video) |
 | Skip days | 2 trading days before the expiry (the worst day in the video and in the backtest), key event days, NSE holidays |
 | One a day | at most one spread a day |
 | Size | 3 lots (`ORB_LOTS`), lot size from AngelOne's scrip master (NIFTY 65) |
 
 Settings (config.env, all optional): `ORB_OR_START` (09:15), `ORB_OR_MINUTES` (30), `ORB_RETEST_WIN` (30),
-`ORB_LAST_ENTRY` (15:10), `ORB_EXIT_AT` (15:24), `ORB_STOP_AT` (15:30), `ORB_MAX_LATE_MIN` (3), `ORB_HEDGE_DELTA` (0.10),
+`ORB_LAST_ENTRY` (15:10), `ORB_EXIT_AT` (15:15), `ORB_STOP_AT` (15:30), `ORB_MAX_LATE_MIN` (3), `ORB_HEDGE_DELTA` (0.10),
 `ORB_HEDGE_MAX_PCT` (3), `ORB_SKIP_DTE` (2), `ORB_SKIP_EVENT_DAYS` (1), `ORB_FUNDS_BUFFER` (1.05), `ORB_POLL_SECS` (5),
 `ORB_ENABLED` (1).
 
@@ -60,7 +60,7 @@ a minute (`getCandleData`; the LTP after 40 s if the candle is late) and ends at
 
 After a restart the range and the signal are rebuilt from candles and the open spread from the state file. A signal
 is acted on only if it is at most 3 minutes old (`ORB_MAX_LATE_MIN`), so a long outage misses the day's trade rather
-than entering late. An open spread is still stopped or closed at 15:24.
+than entering late. An open spread is still stopped or closed at 15:15.
 
 ```
 python3 orb_retest/orb_retest_bot.py            run the day (what cron runs)

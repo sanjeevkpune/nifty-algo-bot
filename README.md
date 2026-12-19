@@ -73,10 +73,20 @@ promise of future returns.
 | 45-21 DTE NIFTY Strangle (3% OTM, 1.5x credit stop) | NIFTY monthly, short CE + PE | Positional (~3 weeks) | Bot settings | `strangle_45_21/strangle_45_21_bot.py` | ₹19.7L at 5 lots (Dec 19 - Oct 26, user's 1-min data*) | 23.8% | −₹3.23L MTM | 21 / 83 |
 | ORB Retest credit spread (Groww ORB, 30-min range, 0.10-delta hedge) | NIFTY weekly, ATM short + 0.10-delta hedge | Intraday | Bot settings | `orb_retest/orb_retest_bot.py` | ₹7.03L at 3 lots (Jan 20 - Oct 26, user's 1-min data*; 2025-26 only +₹29k) | — | −₹1.56L | 763 trades, 54% win |
 | SAHI BTST option buying (best version) | NIFTY + SENSEX weekly, BANKNIFTY monthly, CE and PE | Overnight (BTST) | Bot settings | `sahi_btst/sahi_btst_bot.py` | ₹98.4L at 5 lots, 3 indices (Jan 20 - Oct 26, user's 1-min data*) | — | −₹5.3L | 57-61% losing days |
+| CE buy 3-min version E (strategy mix) | NIFTY weekly CE ~₹250 | Intraday | Bot settings (paper) | `option_buy/option_buy_bot.py` | ₹4.50L at 2 lots (Jan 20 - Oct 26, user's 1-min data*) | — | −₹66k | 256 trades, 50% win |
+| PE buy 3-min V3 (strategy mix) | NIFTY weekly PE ~₹200 | Intraday | Bot settings (paper) | `option_buy/option_buy_bot.py` | ₹3.70L at 2 lots (Jan 20 - Oct 26*) | — | −₹37k | 262 trades, 44% win |
+| CE buy 5-min best (strategy mix) | NIFTY weekly CE ~₹250 | Intraday | Bot settings (paper) | `option_buy/option_buy_bot.py` | ₹4.68L at 2 lots (Jan 20 - Oct 26*) | — | −₹42k | 410 trades, 42% win |
+| 62.5 BTST base rules (strategy mix) | NIFTY CE + PE ~₹62.5 | Overnight (BTST) | Bot settings (paper) | `btst625/btst625_bot.py` | ₹4.97L at 1 lot (Jan 20 - Oct 26*) | — | −₹51k | 1,182 trades, 42% win |
 | ETF ki Dukan | 47 ETFs + 30 NIFTY 50 stocks, delivery | Positional | Bot settings (₹40L plan) | `etf_dukan/etf_dukan_bot.py` | ₹40L → ₹80.9L incl. withdrawals (Jan 21 - Nov 26) | 16.1% | −11.7% | — |
 | Hilega-Milega weekly swing | F&O stocks, delivery | Positional (~3 months) | Alerts + paper (₹40L) | `hilega_milega/hm_alerts.py`, `hm_paper.py` | weekly rule, 15 slots (2016 - 2026) | 14.9% CAGR | −26.7% | — |
 
-\* SAHI BTST, the 45-21 strangle and ORB Retest were backtested on the user's own 1-minute option data (net of ₹20/order + GST + statutory charges and 0.5%
+**Strategy mix (18 Dec 2026, user's choice; one switch, `mix12/`):** 45-21, ORB Retest and MACD at 2 lots live, SAHI
+BTST NIFTY + BANKNIFTY 1 lot live, the three intraday option buyers at 2 lots and 62.5 BTST at 1 lot (paper first),
+Adaptive / Lemonn v3 / v4 / Sunshine & Sunset in paper at 3 lots. Backtest of the 8 trading bots together, Jan 2020 -
+Oct 2026, net of charges and 0.5% slippage: **₹45.9L**, daily max drawdown −₹1.37L, 19 losing months of 82, peak margin
++ premium on one day **₹8.3L** (about 70% a year on peak + drawdown). See "Strategy mix switch" below.
+
+\* SAHI BTST, the 45-21 strangle, ORB Retest and the strategy-mix option buyers were backtested on the user's own 1-minute option data (net of ₹20/order + GST + statutory charges and 0.5%
 slippage each side), not on Tradetron. At 1 lot expect about a fifth of it (a bit less, as brokerage weighs more).
 
 \*\* Lemonn v3 as it runs from 10 Dec 2026 (₹5 hedges bought first, next expiry on expiry days), on the user's own 1-minute
@@ -221,7 +231,7 @@ so it will differ from the 15-slot backtest.
 * **Signal:** opening range = NIFTY 1-minute closes 9:15-9:44. First close beyond it, a close back inside, then a close
   beyond the **same** side within 30 minutes = entry (by 15:10). One trade a day.
 * **Trade:** up → sell the ATM PE + buy the 0.10-delta PE; down → sell the ATM CE + buy the 0.10-delta CE (hedge first).
-* **Exit:** a 1-minute close beyond the other end of the range, else 15:24. No target. Skips the day 2 trading days
+* **Exit:** a 1-minute close beyond the other end of the range, else 15:15. No target. Skips the day 2 trading days
   before expiry, key event days and holidays.
 * **Backtest (3 lots, Jan 2020 - Oct 2026):** ₹7.03L net, 763 trades, drawdown −₹1.56L; out of sample 2024-26 ₹1.86L,
   but only +₹16k in 2025 and +₹13k in 2026: the edge has faded.
@@ -242,6 +252,45 @@ so it will differ from the 15-slot backtest.
   `sahi_btst/README.md`); state `sahi_btst/state/sahi_btst_state.json`, so the overnight buys survive the VM's nightly
   stop; hourly P&L from `state/sahi_btst_<date>.json`. **Sheet:** `SAHI_BTST_Trades`, `SAHI_BTST_Daily`,
   `SAHI_BTST_Picks`. **Tests:** `sahi_btst/test_sahi_btst.py`.
+
+### Option buyers: CE 3-min, PE 3-min, CE 5-min (strategy mix, 18 Dec 2026)
+
+* **What:** three of the user's NIFTY option-buying strategies in one bot, `option_buy/option_buy_bot.py` (AngelOne,
+  **INTRADAY**, start 09:11 + watchdog every 5 min, `# OPTION-BUY`, see `option_buy/README.md`). Each has its own paper /
+  live switch and lots in Bot settings (`OB_CE3_*`, `OB_PE3_*`, `OB_CE5_*`); all three start in **paper** (user, 18 Dec).
+* **CE buy 3-min (version E):** 3-min candle close > Supertrend(10,3), RSI(14) ≥ 75, close > pivot R1, close ≥ BB(20)
+  mid + 2 SD, Williams %R > −10 → buy the weekly CE nearest ₹250; 9:30-15:12, 1 a day; SL 15%, from +30% trail 30% off the high.
+* **PE buy 3-min (V3):** close < Supertrend(7,3), RSI ≤ 25, close < pivot, close ≤ BB mid − 2.5 SD, ADX ≥ 20 → weekly PE
+  nearest ₹200; 9:24-14:00, re-entry; SL 30% stepping 15%, target +50%, exit on a close above Supertrend.
+* **CE buy 5-min (best):** close > Supertrend(10,3), RSI > 70, close > R1, close ≥ BB upper → weekly CE nearest ₹250;
+  9:20-15:10, re-entry, no trades on expiry day or the day before; SL 15%, at +50% the stop moves to +25%.
+* **Exit time 15:15** for all three (user, 19 Dec 2026: intraday trades out by 3:15 pm; the backtests used 15:28).
+* Indicators match TradingView (Wilder RSI / ATR / ADX, population SD Bollinger, classic pivots from the previous day),
+  checked against the backtest code. **Sheet:** `OB_Trades`, `OB_Daily`. **Tests:** `option_buy/test_option_buy.py`.
+
+### 62.5 BTST (strategy mix, 18 Dec 2026)
+
+* **What:** the 62.5 BTST base rules on the SAHI BTST engine (`btst625/btst625_bot.py` sets the SAHI bot's settings and
+  runs it under its own name, state, tabs and lock; start 09:09 + watchdog, NRML, `# BTST625`). NIFTY only, 1 lot, paper.
+* **Rules:** at 9:20 note the CE and PE nearest ₹62.5 (₹50-75, nearest expiry after today); buy each at 1.5x its 9:20
+  price until 15:25; SL 50% (also overnight); sell the next trading day at 9:25. No trail, no gap SL, no cap.
+* **Sheet:** `B62_BTST_Trades`, `B62_BTST_Daily`, `B62_BTST_Picks`. **Tests:** `btst625/test_btst625.py`. SAHI and
+  62.5 BTST net each other's NIFTY positions (same account, both NRML).
+
+### Strategy mix switch (`mix12/`, 18 Dec 2026)
+
+* One ON/OFF switch, with lots per strategy, on the dashboard's **Live desk** ("Strategy mix" panel) and in the Bot
+  settings workflow (`mix` + `mix_plan` inputs). Members: 45-21, ORB Retest, MACD HA, SAHI BTST, the three option
+  buyers, 62.5 BTST. Full details and backtests: `mix12/README.md`.
+* **OFF** = `MIX12_ON=0`: the member bots open **no new trades**; open positions keep their stops and exits.
+* **ON** with lots: the 4 intraday sellers paper at 3 lots; 45-21 / ORB / MACD / SAHI live at the chosen lots; the
+  option buyers keep their own paper/live; a strategy at 0 lots is left out (`MIX12_PAUSED`, no new trades).
+* Two ready-made lot plans: **Mix as chosen** (45-21 / ORB / MACD 2, SAHI N+BN 1, buyers 2, 62.5 BTST 1: ₹56k a month,
+  drawdown −₹1.37L, peak ₹8.3L) and **About ₹1 lakh a month** (45-21 3, ORB 4, MACD 3, SAHI NIFTY 2, buyers 5 each,
+  62.5 BTST 3: ₹1.0L a month, last 3 years ₹91k, drawdown about −₹1.6L, peak about ₹15.2L), backtests Jan 2020 -
+  Oct 2026 with 0.5% slippage.
+* The ON/OFF and left-out parts reach a running VM at once; lots and live/paper at the next VM start.
+  **Tests:** `mix12/test_mix12.py`.
 
 ### ETF ki Dukan (₹40 lakh plan)
 
@@ -350,7 +399,9 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | every 5 min 09:15-15:40 (cron, flock); roll 15:15 | MACD Heikin-Ashi monthly NIFTY credit spread, positional (NRML) | `macd_ha/macd_ha_bot.py` | AngelOne | Paper unless `MHA_PAPER_MODE=0` (Bot settings workflow) | `macd_ha/logs/bot.log` |
 | every 5 min 09:15-15:40 (cron, flock); entry / stop / exit only at 15:15 | 45-21 DTE NIFTY monthly strangle, positional (NRML) | `strangle_45_21/strangle_45_21_bot.py` | AngelOne | Paper unless `S45_PAPER_MODE=0` (Bot settings workflow) | `strangle_45_21/logs/bot.log` |
 | 09:07 → 15:38 + watchdog every 5 min (flock); picks 09:25, buys 11:00-15:25, next-day exits 09:15-10:30 | SAHI BTST option buying: NIFTY, BANKNIFTY, SENSEX, held overnight (NRML) | `sahi_btst/sahi_btst_bot.py` | AngelOne | Paper unless `SB_PAPER_MODE=0` (Bot settings workflow) | `sahi_btst/logs/bot.log` |
-| 09:10 → 15:30 + watchdog every 5 min (flock); range 09:15-09:44, entries by 15:10, exit 15:24 | ORB Retest NIFTY weekly credit spread, intraday | `orb_retest/orb_retest_bot.py` | AngelOne | Paper unless `ORB_PAPER_MODE=0` (Bot settings workflow) | `orb_retest/logs/bot.log` |
+| 09:10 → 15:30 + watchdog every 5 min (flock); range 09:15-09:44, entries by 15:10, exit 15:15 | ORB Retest NIFTY weekly credit spread, intraday | `orb_retest/orb_retest_bot.py` | AngelOne | Paper unless `ORB_PAPER_MODE=0` (Bot settings workflow) | `orb_retest/logs/bot.log` |
+| 09:11 → 15:30 + watchdog every 5 min (flock); entries 09:20-15:10, all sold by 15:15 | Option buyers: CE 3-min E, PE 3-min V3, CE 5-min, NIFTY weekly, intraday | `option_buy/option_buy_bot.py` | AngelOne | Paper unless `OB_<CE3/PE3/CE5>_PAPER_MODE=0` (Bot settings workflow) | `option_buy/logs/bot.log` |
+| 09:09 → 15:38 + watchdog every 5 min (flock); picks 09:20, buys 09:20-15:25, next-day exit 09:25 | 62.5 BTST NIFTY option buying, overnight (NRML) | `btst625/btst625_bot.py` | AngelOne | Paper unless `B62_PAPER_MODE=0` (Bot settings workflow) | `btst625/logs/bot.log` |
 | 09:25 and 15:30 | Hilega-Milega paper trading (AngelOne prices, no orders) | `hilega_milega/hm_paper.py` | AngelOne | Paper only | `hilega_milega/logs/paper.log` |
 | 14:45 (sells 15:00, buys 15:10) + watchdog every 5 min 14:50-15:15 | ETF ki Dukan | `etf_dukan/etf_dukan_bot.py run` | AngelOne | Paper unless `EKD_PAPER_MODE=0` | `etf_dukan/logs/cron.log` |
 | 10:15, 11:15 ... 15:15 | Hourly P&L of every option strategy with a trade today, paper and live, in one Telegram message | `hourly_pnl.py` | AngelOne prices | n/a | `hourly_pnl.log` |
@@ -365,7 +416,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 
 **Option exits (7 Dec 2026, replaces the 2 Dec 15:00-15:08 rule):** from 7 Dec NSE F&O trades until 15:45 and
 brokers moved their intraday auto square-off later (AngelOne was 15:10). The option bots exit one after another:
-Adaptive Strangle 15:05, Lemonn v3 afternoon 15:10, Lemonn v4 15:15, Sunshine & Sunset 15:20, ORB Retest 15:24. AngelOne's square-off time
+Adaptive Strangle 15:05, Lemonn v3 afternoon 15:10, Lemonn v4 15:15, Sunshine & Sunset 15:20, ORB Retest and the option buyers 15:15 (user, 19 Dec 2026). AngelOne's square-off time
 is set once in `angelone_broker.py` (`AO_INTRADAY_SQUAREOFF`, default 15:25, AngelOne's time from 7 Dec 2026; change it in config.env if
 AngelOne moves it again). The Lemonn bots retry a failed exit until 1 minute before it (15:24), and from then on check AngelOne before
 buying back, so a leg AngelOne already squared off is booked, not bought again. The Adaptive watchdog now also runs at
@@ -388,7 +439,7 @@ it is the only change it is written on a running VM at any time and the bot read
 can be changed for a particular day (see `sahi_btst/README.md`).
 
 The crontab is written by `startup.sh` (plus `etf_dukan/setup_etf_dukan.sh` for the ETF line and `setup_vm_extras.sh`
-for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine & Sunset, MACD HA, SAHI BTST, 45-21 strangle and ORB Retest bots and the two Lemonn AngelOne bots) on every boot. Edit the schedule there, not on the VM.
+for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine & Sunset, MACD HA, SAHI BTST, 45-21 strangle, ORB Retest, option buyers, 62.5 BTST bots and the two Lemonn AngelOne bots) on every boot. Edit the schedule there, not on the VM.
 
 ### Many bots on one AngelOne account
 
@@ -452,7 +503,9 @@ Run locks carry the boot id, so a pid number reused after the reboot is never ta
 | MACD HA | Nothing lost: positional (NRML) and checks every 5 min. |
 | 45-21 strangle | Nothing lost: positional (NRML), checks every 5 min, state in `strangle_45_21/state`. A missed 15:15 exit is done at 9:20 the next morning; a missed entry is taken on a later day while 38+ days remain; a crash mid-entry finishes the second leg on the next run. Live: checked against AngelOne's position book every morning. |
 | SAHI BTST | Back within 5 min from `sahi_btst/state`. Overnight buys are picked up every morning (the VM is off at night). Missed 9:25: the 9:25 prices are rebuilt from 1-minute candles. Restarted during the next-day exit: the high since 9:15 is rebuilt from candles, and an exit (trail or SL) that should have happened while it was down is done at once. A trigger crossed and lost while down is missed. |
-| ORB Retest | Back within 5 min from `orb_retest/state`; the range and signal are rebuilt from 1-minute candles. A signal more than 3 minutes old is not traded (the day is missed rather than entered late); an open spread is still stopped or closed at 15:24. |
+| ORB Retest | Back within 5 min from `orb_retest/state`; the range and signal are rebuilt from 1-minute candles. A signal more than 3 minutes old is not traded (the day is missed rather than entered late); an open spread is still stopped or closed at 15:15. |
+| Option buyers | Back within 5 min from `option_buy/state`; candles rebuilt from AngelOne. A signal more than 2 minutes old is not traded; an open buy is still stopped or sold at 15:15. |
+| 62.5 BTST | As SAHI BTST (same engine), from `btst625/state`. |
 | ETF ki Dukan | Watchdog: starts the day if the VM was off at 14:45, or resumes a run that was cut short (at most twice); orders already sent are recovered; a finished day is never run again. |
 | Hilega-Milega, hourly P&L, daily summary | Only the slot inside the outage is missed. |
 | Shared AngelOne login | Booted after 08:10: the first bot logs in and shares it. |
@@ -533,6 +586,9 @@ hilega_milega/              Hilega-Milega weekly F&O alerts (alerts only, runs o
 sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle on AngelOne, paper or live (see its README)
 macd_ha/                    MACD Heikin-Ashi 2h monthly NIFTY credit spread, positional, paper or live (see its README)
 sahi_btst/                  SAHI BTST option buying on NIFTY / BANKNIFTY / SENSEX, overnight, paper or live (see its README)
+option_buy/                 Option buyers (CE 3-min E, PE 3-min V3, CE 5-min), NIFTY intraday, paper or live (see its README)
+btst625/                    62.5 BTST NIFTY option buying on the SAHI engine, overnight, paper or live (see its README)
+mix12/                      Strategy mix switch: one ON/OFF for the user's chosen combination (see its README)
 orb_retest/                 ORB Retest NIFTY weekly credit spread (Groww opening-range videos), intraday, paper or live (see its README)
 strangle_45_21/             45-21 DTE NIFTY monthly strangle (3% OTM, 1.5x credit stop), positional, paper or live (see its README)
 ```

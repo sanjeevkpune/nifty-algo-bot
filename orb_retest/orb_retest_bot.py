@@ -17,7 +17,7 @@ Strategy: the best version found on 10 Dec 2026 from Groww's "Backtested by Grow
   * Trade (credit spread, nearest weekly expiry, expiry day included): up -> sell the ATM PE and buy the PE whose
     delta is nearest 0.10 (ORB_HEDGE_DELTA); down -> sell the ATM CE and buy the 0.10-delta CE. Hedge bought first.
   * Stop: a NIFTY 1-minute close beyond the OTHER end of the opening range (up trade: close below the OR low)
-    closes both legs at once. Else both legs are closed at 15:24 (ORB_EXIT_AT; AngelOne squares off at 15:25).
+    closes both legs at once. Else both legs are closed at 15:15 (ORB_EXIT_AT; user 19 Dec 2026: intraday out by 3:15 pm; was 15:24).
     No profit target (targets lost money in the backtest and in the video).
   * Days: not 2 trading days before the expiry (the video's and the backtest's worst day, ORB_SKIP_DTE=2); not on
     key event days (market_events, like the other intraday option bots); not on NSE holidays.
@@ -94,7 +94,7 @@ OR_START = env("ORB_OR_START", "09:15")
 OR_MINUTES = int(env("ORB_OR_MINUTES", "30"))             # 09:15-09:44 candles
 RETEST_WIN = int(env("ORB_RETEST_WIN", "30"))             # minutes from the first breakout to the retest entry
 LAST_ENTRY = env("ORB_LAST_ENTRY", "15:10")
-EXIT_AT = env("ORB_EXIT_AT", "15:24")
+EXIT_AT = env("ORB_EXIT_AT", "15:15")
 STOP_AT = env("ORB_STOP_AT", "15:30")
 MAX_LATE_MIN = int(env("ORB_MAX_LATE_MIN", "3"))
 HEDGE_DELTA = float(env("ORB_HEDGE_DELTA", "0.10"))
@@ -112,6 +112,7 @@ STATE_FILE = os.path.join(STATE_DIR, "orb_state.json")
 SHARED_STATE = env("ORB_SHARED_STATE_DIR", os.path.join(REPO, "state"))
 MACD_STATE = env("ORB_MACD_STATE", os.path.join(REPO, "macd_ha", "state", "macd_ha_state.json"))
 SAHI_STATE = env("ORB_SAHI_STATE", os.path.join(REPO, "sahi_btst", "state", "sahi_btst_state.json"))
+B62_STATE = env("ORB_B62_STATE", os.path.join(REPO, "btst625", "state", "btst625_state.json"))
 S45_STATE = env("ORB_S45_STATE", os.path.join(REPO, "strangle_45_21", "state", "s45_state.json"))
 SHEET_ID = env("ORB_GSHEET_ID", env("GSHEET_ID_V2"))
 SA_FILE = env("SERVICE_ACCOUNT_FILE", os.path.join(REPO, "service_account.json"))
@@ -164,6 +165,17 @@ def tg(text, loud=None):
         notify.send("", text, loud=loud, retry=False)
     except Exception as e:
         log(f"Telegram error: {e}")
+
+
+def mix_paused(bot):
+    """Reason string when the strategy mix switch (mix12/, 18 Dec 2026) is OFF: no NEW position; open ones keep
+    their normal exits."""
+    try:
+        from mix12 import mix12
+        return mix12.paused(bot)
+    except Exception as e:
+        log(f"mix switch not readable ({e}): trading as usual")
+        return None
 
 
 # ------------------------------------------------------------------ calendar
@@ -338,9 +350,10 @@ def nrml_tokens():
         for leg in (pos.get("short") or {}, pos.get("hedge") or {}):
             if leg.get("token") is not None:
                 out.add(str(leg["token"]))
-    st = _read_json(SAHI_STATE) or {}
-    if str(st.get("mode", "PAPER")).upper() == "LIVE":
-        out |= {str(p.get("token")) for p in st.get("positions") or [] if p.get("token")}
+    for path in (SAHI_STATE, B62_STATE):
+        st = _read_json(path) or {}
+        if str(st.get("mode", "PAPER")).upper() == "LIVE":
+            out |= {str(p.get("token")) for p in st.get("positions") or [] if p.get("token")}
     st = _read_json(S45_STATE) or {}
     pos = st.get("position") if str(st.get("mode", "PAPER")).upper() == "LIVE" else None
     if pos:
@@ -638,6 +651,13 @@ class Bot:
         return MARGIN_PER_LOT_EST * LOTS, "estimate"
 
     def open_spread(self, now, sig, expiry, dte):
+        _why = mix_paused("orb_retest")
+        if _why:
+            _k = f"mix {now.date()}"
+            if not self.st["notes"].get(_k):
+                self.st["notes"][_k] = True
+                self.say(f"⏸️ {TAG}: no new position: {_why}.")
+            return False
         today = now.date()
         direction = sig["entry"][1]
         spot = self.spot() or self.closes.get(sig["entry"][0])

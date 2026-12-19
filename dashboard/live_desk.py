@@ -61,9 +61,17 @@ BOTS = [
     ("sb", "SAHI BTST option buying (AngelOne)", "SB_PAPER_MODE", "SB_LOTS", "lots"),
     ("s45", "45-21 DTE NIFTY Strangle (AngelOne)", "S45_PAPER_MODE", "S45_LOTS", "lots"),
     ("orb", "ORB Retest credit spread (AngelOne)", "ORB_PAPER_MODE", "ORB_LOTS", "lots"),
+    ("ce3", "CE buy 3-min version E (AngelOne)", "OB_CE3_PAPER_MODE", "OB_CE3_LOTS", "lots"),
+    ("pe3", "PE buy 3-min V3 (AngelOne)", "OB_PE3_PAPER_MODE", "OB_PE3_LOTS", "lots"),
+    ("ce5", "CE buy 5-min best (AngelOne)", "OB_CE5_PAPER_MODE", "OB_CE5_LOTS", "lots"),
+    ("b62", "62.5 BTST option buying (AngelOne)", "B62_PAPER_MODE", "B62_LOTS", "lots"),
     ("etf", "ETF ki Dukan (AngelOne)", "EKD_PAPER_MODE", "EKD_BUY_AMOUNT", "rupees"),
 ]
 BOT_BY_ID = {b[0]: b for b in BOTS}
+# The strategy mix switch (mix12/mix12.py): which dashboard ids are in the mix, and the workflow's 'mix' choices.
+MIX_IDS = ("s45", "orb", "mha", "sb", "ce3", "pe3", "ce5", "b62")
+MIX_ON = "Strategy mix ON (set all bots as the mix says)"
+MIX_OFF = "Strategy mix OFF (no new trades)"
 SB_CHOICES = {7: "All three", 1: "NIFTY only", 2: "BANKNIFTY only", 4: "SENSEX only", 3: "NIFTY + BANKNIFTY",
               5: "NIFTY + SENSEX", 6: "BANKNIFTY + SENSEX", 0: "None (no new buys)"}
 
@@ -349,6 +357,11 @@ def _view(eff):
     for bid, _, mkey, skey, unit in BOTS:
         out[bid] = {"live": eff.get(mkey) == "0", "size": int(eff.get(skey) or 0), "unit": unit}
     out["sb"]["indices"] = int(eff.get("SB_INDEX_SET") or 0)
+    try:
+        paused = int(str(eff.get("MIX12_PAUSED", "0") or "0"))
+    except ValueError:
+        paused = 0
+    out["mix"] = {"on": str(eff.get("MIX12_ON", "1")).strip() != "0", "paused": paused}
     return out
 
 
@@ -358,7 +371,7 @@ def current_settings(demo=False):
     if demo:
         text = ("PAPER_MODE=0\nNUM_LOTS=3\nAO_V3_PAPER_MODE=0\nAO_V3_NUM_LOTS=3\nAO_V4_PAPER_MODE=0\nAO_V4_NUM_LOTS=3\n"
                 "SNS_PAPER_MODE=0\nSNS_LOTS=3\nMHA_PAPER_MODE=0\nMHA_LOTS=3\nSB_PAPER_MODE=0\nSB_LOTS=1\n"
-                "S45_PAPER_MODE=0\nS45_LOTS=1\nORB_PAPER_MODE=1\nORB_LOTS=3\n")
+                "S45_PAPER_MODE=0\nS45_LOTS=1\nORB_PAPER_MODE=1\nORB_LOTS=3\nMIX12_ON=1\n")
         eff = bs.effective(bs.parse(text), "")
         return {"running": _view(eff), "saved": _view(eff), "saved_known": True, "_saved_text": text, "_ekd": ""}
     run = dict(bs.DEFAULTS)
@@ -372,7 +385,33 @@ def current_settings(demo=False):
 
 # ---------------------------------------------------------------- 3. changing a setting
 def to_inputs(req):
-    """Page request -> the workflow's inputs. req: {bot, mode ("live"/"paper"/""), size, indices, confirm}"""
+    """Page request -> the workflow's inputs. req: {bot, mode ("live"/"paper"/""), size, indices, confirm}
+    or, for the strategy mix switch, {bot: "mix", on: true/false, plan: {s45: 3, ..., sbix: 1} (ON only), confirm}."""
+    confirm = "LIVE" if str(req.get("confirm") or "").strip() == "LIVE" else ""
+    if req.get("bot") == "mix":
+        if not isinstance(req.get("on"), bool):
+            raise ValueError("Say ON or OFF for the strategy mix.")
+        plan = req.get("plan")
+        text = ""
+        if plan not in (None, "", {}):
+            if not req["on"]:
+                raise ValueError("Lots go with switching the mix ON.")
+            if not isinstance(plan, dict):
+                raise ValueError("Bad mix plan.")
+            parts = []
+            for k in list(MIX_IDS) + ["sbix"]:
+                if k in plan:
+                    v = str(plan[k]).strip()
+                    if not v.isdigit():
+                        raise ValueError("Lots must be whole numbers.")
+                    parts.append(f"{k}={int(v)}")
+            unknown = set(plan) - set(MIX_IDS) - {"sbix"}
+            if unknown:
+                raise ValueError(f"Unknown mix strategy: {', '.join(sorted(unknown))}")
+            text = ",".join(parts)
+        return {"strategy": "All strategies", "mode": "keep as is", "lots": "", "etf_buy_amount": "",
+                "sahi_indices": "keep as is", "mix": MIX_ON if req["on"] else MIX_OFF, "mix_plan": text,
+                "confirm": confirm}
     bot = BOT_BY_ID.get(req.get("bot"))
     if not bot:
         raise ValueError("Unknown bot.")
@@ -390,14 +429,14 @@ def to_inputs(req):
             "lots": size if bot[4] == "lots" else "",
             "etf_buy_amount": size if bot[4] == "rupees" else "",
             "sahi_indices": SB_CHOICES[int(ind)] if ind not in (None, "") else "keep as is",
-            "confirm": "LIVE" if str(req.get("confirm") or "").strip() == "LIVE" else ""}
+            "mix": "none", "mix_plan": "", "confirm": confirm}
 
 
 def check(inputs, saved_text, ekd):
     """Run the workflow's script on the saved settings. -> {"ok", "needs_live", "summary", "changed", "error"}"""
     env = dict(os.environ, CURRENT=saved_text, EKD_META=ekd, STRATEGY=inputs["strategy"], MODE=inputs["mode"],
                LOTS=inputs["lots"], ETF_AMOUNT=inputs["etf_buy_amount"], SB_INDICES=inputs["sahi_indices"],
-               CONFIRM=inputs["confirm"])
+               CONFIRM=inputs["confirm"], MIX=inputs.get("mix", "none"), MIX_PLAN=inputs.get("mix_plan", ""))
     env.pop("GITHUB_OUTPUT", None)
     with tempfile.TemporaryDirectory() as d:
         r = subprocess.run([sys.executable, SETTINGS_SCRIPT, "--out", os.path.join(d, "o"),
