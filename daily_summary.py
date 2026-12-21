@@ -237,12 +237,13 @@ class Summary:
         realised = sum(num(t.get("pnl")) for t in sold)
         parts = []
         if sold:
-            parts.append("sold " + ", ".join(f"{t['sym']} {inr(t.get('pnl'))}" for t in sold))
+            parts.append("sold " + ", ".join(f"{t['sym']} {inr(t.get('pnl'))}"
+                                             + (" (+50% target)" if t.get("exit_reason") == "+50% target" else "") for t in sold))
         if bought:
             parts.append(f"bought {len(bought)}: " + ", ".join(t["sym"] for t in bought))
         txt = f"{head} [PAPER]: " + ("; ".join(parts) if parts else "no trades")
         txt += (f"\n   net worth ₹{num(last.get('net_worth')) / 1e5:,.2f}L ({num(last.get('return_pct')):+.2f}%) · "
-                f"{last.get('open', 0)} open, P&L {inr(last.get('open_pnl'))} · booked {inr(last.get('realised'))}")
+                f"{last.get('open', 0)}/{last.get('slots') or 15} slots, P&L {inr(last.get('open_pnl'))} · booked {inr(last.get('realised'))}")
         self.add(txt, realised, "PAPER")
 
     # ---------------- Sunshine & Sunset, paper (sunshine_sunset/sns_paper.py) ----------------
