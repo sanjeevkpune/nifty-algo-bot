@@ -22,6 +22,8 @@ login) could end another bot's session. Now:
                AngelOne allows 500 a minute and 5000 an hour per endpoint for ALL bots together. From 80% of
                that, bots not on AO_QUOTE_PRIORITY (default: the live Adaptive Strangle) wait 3 s per price call;
                a refused call ("exceeding access rate") rings Telegram with the counts. `status` shows them.
+  * candle calls (getCandleData, ~3 a second for the whole account) take turns through state/ao_candle_slot.json,
+               AO_CANDLE_GAP (0.5 s) apart across all bots; a refused one is tried again after 1.5 s and 3 s.
 
 The session belongs to the app key it was made with, so every bot uses API_KEY (the optional
 LEMONN_AO_API_KEY / EKD_API_KEY / SNS_API_KEY are used only with AO_SHARED_SESSION=0).
@@ -29,7 +31,7 @@ LEMONN_AO_API_KEY / EKD_API_KEY / SNS_API_KEY are used only with AO_SHARED_SESSI
 Settings (config.env, all optional): AO_SHARED_SESSION=1 (0 = every bot logs in on its own, as before),
 AO_SESSION_FILE, AO_SESSION_WAIT_UNTIL=09:14, AO_SESSION_LOGIN_UNTIL=09:05, AO_SESSION_LOGOUT_LATEST=16:28,
 AO_SESSION_MAX_RENEWS=4, AO_QUOTE_PRIORITY=adaptive strangle, AO_QUOTE_HOUR_LIMIT=5000, AO_QUOTE_MIN_LIMIT=500,
-AO_QUOTE_SOFT_PCT=80, AO_QUOTE_SLOW_SECS=3.
+AO_QUOTE_SOFT_PCT=80, AO_QUOTE_SLOW_SECS=3, AO_CANDLE_GAP=0.5, AO_CANDLE_RETRY_SECS=1.5,3, AO_CANDLE_REST_SECS=2.
 
 Usage:  python3 ao_session.py login | logout | status
 """
@@ -91,6 +93,16 @@ QUOTE_SLOW_SECS = float(_env("AO_QUOTE_SLOW_SECS", "3"))       # extra wait per 
 # Bots whose price calls are never slowed (the live Adaptive Strangle force-exits without prices).
 QUOTE_PRIORITY = {x.strip().lower() for x in _env("AO_QUOTE_PRIORITY", "adaptive strangle").split(",") if x.strip()}
 ORDER_CALLS = ("placeOrder", "modifyOrder", "cancelOrder")
+# Historical candles (getCandleData): AngelOne allows about 3 a second for the whole account, and several bots ask
+# for the last minute's candle in the same few seconds after each minute (21 Dec 2026: the option buyers were
+# refused six times between 09:16 and 09:27). Every getCandleData of every bot now takes a turn from one shared
+# slot file, at least AO_CANDLE_GAP s apart; a refused call waits and is tried again (AO_CANDLE_RETRY_SECS), and
+# the refusal also pushes every other bot's next candle call back by AO_CANDLE_REST_SECS.
+CANDLE_CALLS = ("getCandleData",)
+CANDLE_GAP = float(_env("AO_CANDLE_GAP", "0.5"))
+CANDLE_RETRY_SECS = [float(x) for x in _env("AO_CANDLE_RETRY_SECS", "1.5,3").split(",") if x.strip()]
+CANDLE_REST_SECS = float(_env("AO_CANDLE_REST_SECS", "2"))
+CANDLE_SLOT_FILE = _env("AO_CANDLE_SLOT_FILE", os.path.join(os.path.dirname(SESSION_FILE), "ao_candle_slot.json"))
 # Cron locks of the AngelOne bots (setup_vm_extras.sh / setup_etf_dukan.sh); the logout waits while one is held.
 BOT_LOCKS = ["/tmp/lemonn_ao_v4.lock", "/tmp/lemonn_ao_v3.lock", "/tmp/sns_paper.lock", "/tmp/etf_dukan.lock",
              "/tmp/hm_paper.lock", "/tmp/adaptive_strangle.lock", "/tmp/macd_ha.lock",
@@ -272,6 +284,37 @@ def quote_meter(endpoint="getMarketData", add=0, now=None):
         return 0, 0
 
 
+def candle_slot(rest=0.0, now=None, gap=None):
+    """Account-wide turn for one getCandleData call (every bot on the VM, one shared file). Returns how many
+    seconds the caller must wait before its call; that moment is booked, so the next caller waits CANDLE_GAP
+    longer. rest > 0 (after a refusal) instead moves the next free moment rest seconds ahead and books nothing.
+    Never raises: a slot-file problem must not stop a bot."""
+    now = time.time() if now is None else now
+    gap = CANDLE_GAP if gap is None else gap
+    try:
+        import fcntl
+        os.makedirs(os.path.dirname(CANDLE_SLOT_FILE), exist_ok=True)
+        with open(CANDLE_SLOT_FILE + ".lock", "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            try:
+                with open(CANDLE_SLOT_FILE) as f:
+                    nxt = float(json.load(f).get("next", 0))
+            except Exception:
+                nxt = 0.0
+            if rest > 0:
+                new, wait = max(nxt, now + rest), 0.0
+            else:
+                start = max(now, nxt)
+                new, wait = start + gap, start - now
+            tmp = CANDLE_SLOT_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump({"next": new}, f)
+            os.replace(tmp, CANDLE_SLOT_FILE)
+            return min(wait, 30.0)
+    except Exception:
+        return 0.0
+
+
 def quote_status(endpoint="getMarketData") -> str:
     hour, minute = quote_meter(endpoint)
     return (f"{endpoint}: {hour} calls in the last 60 min (AngelOne limit {QUOTE_HOUR_LIMIT}), "
@@ -319,6 +362,9 @@ class SharedSmart:
         if name in ("generateSession", "setAccessToken", "setRefreshToken", "setFeedToken", "setUserId"):
             return attr
 
+        if name in CANDLE_CALLS:
+            return lambda *a, **k: self._candle_call(name, a, k)
+
         def call(*a, **k):
             if name in QUOTE_CALLS:
                 self._before_quote(name)
@@ -364,6 +410,40 @@ class SharedSmart:
                 _fill_log.note_prices(name, res, a, k)
             elif name in ("placeOrder", "modifyOrder"):
                 _fill_log.record_order(self._who, name, _fill_log._params(a, k), ref, res, sent or now_ist())
+        return res
+
+    def _candle_call(self, name, a, k):
+        """getCandleData in its account-wide turn (candle_slot). A refusal for the request limit is tried again
+        after CANDLE_RETRY_SECS (and holds the other bots back too); the last refusal is passed on as before."""
+        tries = [0.0] + CANDLE_RETRY_SECS
+        for i, pause in enumerate(tries):
+            if pause:
+                time.sleep(pause)
+            wait = candle_slot()
+            if wait > 0:
+                time.sleep(wait)
+            quote_meter(name, add=1)
+            try:
+                res = getattr(self._smart, name)(*a, **k)
+                err = res if is_rate_error(res) else None
+            except Exception as e:
+                if is_token_error(e) and self.reauth():
+                    return getattr(self._smart, name)(*a, **k)
+                if not is_rate_error(e):
+                    raise
+                err, res = e, None
+            if err is None:
+                if is_token_error(res) and self.reauth():
+                    return getattr(self._smart, name)(*a, **k)
+                return res
+            candle_slot(rest=CANDLE_REST_SECS)
+            last = i == len(tries) - 1
+            self._log(f"⚠️ {self._who}: {name} refused for AngelOne's request limit"
+                      + (" (gave up for now)" if last else f"; trying again in {tries[i + 1]:g}s"))
+            if last:
+                if isinstance(err, Exception):
+                    raise err
+                return res
         return res
 
     def _before_quote(self, endpoint):
@@ -524,8 +604,8 @@ def cmd_status():
     print(json.dumps({k: v for k, v in (s or {}).items() if k not in ("jwt", "refresh", "feed")} or "no session today",
                      indent=1))
     print("busy:", busy_bots() or "none")
-    for ep in QUOTE_CALLS:
-        print("price calls:", quote_status(ep))
+    for ep in QUOTE_CALLS + CANDLE_CALLS:
+        print(("candle" if ep in CANDLE_CALLS else "price") + " calls:", quote_status(ep))
     return 0
 
 

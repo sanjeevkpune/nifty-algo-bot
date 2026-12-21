@@ -96,8 +96,8 @@ only (today's Tue/Thu expiries): expiring contracts −₹3k (DD −₹80k), nex
 The next-expiry edge is fill-sensitive (next-week premiums are ~6x bigger; SENSEX next-week chain is thinner). The older Tradetron mirror (no hedges, expiry days traded, Tradetron fills) showed ₹9.04L.
 
 The ETF and Hilega-Milega numbers come from their own Python backtests (daily closes, delivery charges) and are not
-comparable rupee for rupee with the option strategies. Hilega-Milega's paper book takes every signal at ₹50k per buy,
-so it will differ from the 15-slot backtest.
+comparable rupee for rupee with the option strategies. Hilega-Milega's paper book uses the same 15 slots (net worth / 15)
+as its NIFTY 500 backtest.
 
 ### Adaptive Strangle (live)
 
@@ -292,6 +292,16 @@ so it will differ from the 15-slot backtest.
 * The ON/OFF and left-out parts reach a running VM at once; lots and live/paper at the next VM start.
   **Tests:** `mix12/test_mix12.py`.
 
+### ₹40L Plan B (`plan40l/`, 19 Dec 2026, PAPER = report only)
+
+* ETF ki Dukan ₹14.5L (₹14,500 buys) + Hilega-Milega NIFTY 500 ₹14.5L + liquid fund ₹9L pledged + ₹2L cash; the
+  strategy mix on pledged margin (Start = "mix as chosen", Full = "about ₹1 lakh a month"); ₹1L a month out from
+  month 7 (cash → liquid above margin → sell the larger equity pot). **Rules: `plan40l/RULEBOOK.md`.**
+* Bot settings `plan` = "₹40L Plan B: Start / Full lots" reports what it would change; it applies only with the controller
+  switched to LIVE (dashboard) + LIVE typed. Cron `# PLAN40L`: 08:32 margin cover + reserve check, 15:57 pot values (V2 tab
+  `Plan40L`) + month-end withdrawal plan. Dashboard: Live desk "₹40L Plan B"
+  panel, which also has the controller switch, Start / Full lots and all plan settings (no repo variables). **Tests:** `plan40l/test_plan40l.py`. (The ₹30L plan's crons are retired; `plan30l/` stays.)
+
 ### ETF ki Dukan (₹40 lakh plan)
 
 * **What:** buy the weakest ETFs / NIFTY 50 stocks by RSI(14), sell into strength. Universe 47 ETFs (incl. GOLDBEES,
@@ -305,12 +315,15 @@ so it will differ from the 15-slot backtest.
 
 ### Hilega-Milega weekly swing (alerts + paper)
 
-* **What:** weekly RSI(9) with its WMA21 ("red") and EMA3 ("green") on the point-in-time F&O stock list. Buy when the weekly
-  RSI first closes above 50 and above both lines; sell when the weekly RSI closes below 50. No target.
+* **What (NIFTY 500 best setup, from 19 Dec 2026):** weekly RSI(9) with its WMA21 ("red") and EMA3 ("green") on NIFTY 500
+  stocks with turnover above ₹20 cr. Buy when green crosses above red with RSI above 50, only while NIFTY 50 closes above its
+  10-week EMA; rank by momentum (13-week + 52-week return); sell when green closes below red or at +50%. No stop-loss.
 * **Alerts:** GitHub Actions every Friday 16:45 IST (`hilega-milega-weekly.yml`), every signal to Telegram + sheet tabs
   `HM_Trades`, `HM_Signals`, `HM_Weekly`.
-* **Paper book:** `hilega_milega/hm_paper.py` on the VM (09:25 / 15:30), ₹40L, ₹50k per buy at AngelOne's open price.
-* **Backtest (15 slots, 2016-2026):** 14.9% CAGR, max drawdown −26.7% (NIFTY 11.3%, −38.4%).
+* **Paper book:** `hilega_milega/hm_paper.py` on the VM (09:25 / 15:30), ₹40L in 15 slots (net worth / 15) at AngelOne's
+  open price, +50% target checked on daily highs.
+* **Backtest (point-in-time NIFTY 500, 15 slots, after costs and tax):** last 5 years 18.6% a year, worst fall −21.8%
+  (₹40L → ₹93.9L); 2016-2021 22.3%. The old F&O rule had 14.9% CAGR, −26.7% (2016-2026, before tax).
   **Tests:** `hilega_milega/test_hm_alerts.py`, `test_hm_paper.py`.
 
 ### Live P&L record (all bots)
@@ -392,6 +405,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | Time | Bot | File | Broker | Mode | Log |
 |---|---|---|---|---|---|
 | 08:10 login, 16:25 logout | One AngelOne session shared by every AngelOne bot | `ao_session.py` | AngelOne | n/a | `ao_session.log` |
+| 08:32 | ₹40L Plan B check: margin cover (now / Start / Full), 50% cash rule, premium cash, months of withdrawals spare (Telegram; rings when short) | `plan40l/plan40l.py check` | AngelOne funds + holdings (read only) | n/a | `plan40l.log` |
 | 09:08 → exit 15:15 + watchdog every 10 min | NIFTY sideways ATM straddle (Lemonn v4) | `lemonn_nifty_sideways_v4_angelone.py` | AngelOne | Paper unless `AO_V4_PAPER_MODE=0` | `lemonn_ao_v4.log` |
 | 09:12 → afternoon exit 15:10 + watchdog every 10 min | NIFTY + SENSEX dual-session strangle (Lemonn v3) | `lemonn_dual_session_v3_angelone.py` | AngelOne | Paper unless `AO_V3_PAPER_MODE=0` | `lemonn_ao_v3.log` |
 | 09:35 start, 09:45 entry → exit 15:05 | Adaptive strangle | `adaptive_strangle_v2.py` | AngelOne | `PAPER_MODE` in config.env (startup.sh sets 0 = live) | `algo_trade_v2.log` |
@@ -410,6 +424,7 @@ Exit code 0 means everything passed; a report is saved to `logs/test_report_<dat
 | 15:50 | Live and paper P&L of every bot to the V2 tab "P&L by mode" | `pnl_tracker.py` | none | n/a | `pnl_tracker.log` |
 | 15:52 | Slippage: price at order time vs fill for every live order, to the V2 tab "Fills" + one Telegram line per bot | `fill_report.py` | AngelOne order book | n/a | `fill_report.log` |
 | 15:54 (back-up 16:15) | Your own AngelOne trades in RSI shopping-list stocks (stock options; bots' orders left out) to the V2 tab "Shopping Trades": new legs, exits with P&L, expiry; no duplicates with the Record button + one Telegram note | `dashboard/shop_autorecord.py` | AngelOne trade + position book (read only) | n/a | `shop_autorecord.log` |
+| 15:57 | ₹40L Plan B: value of each pot to the V2 tab "Plan40L"; last trading day of a month from month 7: the ₹1L withdrawal plan (Telegram) | `plan40l/plan40l.py snapshot` | AngelOne funds + holdings, bot ledgers (read only) | n/a | `plan40l.log` |
 | 09:00 | NSE holidays + key event days to the V2 sheet tab "Market Calendar" | `market_calendar_sync.py` | none | n/a | `market_calendar.log` |
 | 15:45 | Daily summary of all bots to Telegram (reads the bots' files only), plus a warning when tomorrow is a holiday or key event day | `daily_summary.py` | none | n/a | `daily_summary.log` |
 | 09:00 daily, logrotate hourly | Disk housekeeping | `cleanup_logs.sh`, `bot_logrotate.conf` | none | n/a | `cleanup.log` |
@@ -546,7 +561,7 @@ caps the system journal at 200 MB and empties the apt cache on every boot.
   vm-deploy.yml             Manual: push startup.sh + secrets to VM metadata (optionally re-run it now)
   etf-dukan-check.yml       Manual: runs etf_dukan/check_setup.py on the VM
   run-tests.yml             Manual: run_all_tests.py on the VM (sanity, regression, read-only UAT) or on GitHub
-  hilega-milega-weekly.yml  Fri 16:45 IST (+ Sat/Mon back-ups): Hilega-Milega weekly F&O alerts to Telegram + sheet
+  hilega-milega-weekly.yml  Fri 16:45 IST (+ Sat/Mon back-ups): Hilega-Milega weekly NIFTY 500 alerts to Telegram + sheet
 startup.sh                  VM boot script: packages, clone/pull main, /etc/trade-config/config.env, crontab
 requirements.txt            Python packages for the root bots
 cleanup_logs.sh             Daily 09:00: old log folders, run locks, old state files, ETF caches, disk alert
@@ -582,13 +597,14 @@ tests/                      Offline tests of the root bots and helpers (run_all_
 etf_dukan/                  ETF ki Dukan bot, its own README, setup script and setup check
 dashboard/                  Strategy Desk: password-protected dashboard on port 8080, incl. the RSI shopping list tab
                             (your sheet + bottom-15 reversal check, news, option ideas, your own trades; see dashboard/README.md)
-hilega_milega/              Hilega-Milega weekly F&O alerts (alerts only, runs on GitHub, not the VM)
+hilega_milega/              Hilega-Milega weekly NIFTY 500 alerts (alerts only, runs on GitHub, not the VM) + paper bot
 sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle on AngelOne, paper or live (see its README)
 macd_ha/                    MACD Heikin-Ashi 2h monthly NIFTY credit spread, positional, paper or live (see its README)
 sahi_btst/                  SAHI BTST option buying on NIFTY / BANKNIFTY / SENSEX, overnight, paper or live (see its README)
 option_buy/                 Option buyers (CE 3-min E, PE 3-min V3, CE 5-min), NIFTY intraday, paper or live (see its README)
 btst625/                    62.5 BTST NIFTY option buying on the SAHI engine, overnight, paper or live (see its README)
 mix12/                      Strategy mix switch: one ON/OFF for the user's chosen combination (see its README)
+plan40l/                    ₹40L Plan B controller (paper = report only) + RULEBOOK.md for the whole setup
 orb_retest/                 ORB Retest NIFTY weekly credit spread (Groww opening-range videos), intraday, paper or live (see its README)
 strangle_45_21/             45-21 DTE NIFTY monthly strangle (3% OTM, 1.5x credit stop), positional, paper or live (see its README)
 ```
@@ -615,7 +631,9 @@ Secrets: `GCP_SA_KEY`, `API_KEY`, `CLIENT_CODE`, `PIN`, `TOTP_SECRET`, `DHAN_CLI
 `DHAN_TOTP_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GSHEET_ID_V2`, `EKD_API_KEY` (optional),
 `LEMONN_AO_API_KEY` (optional: separate SmartAPI app key for the Lemonn AngelOne bots).
 
-Variables (ETF bot): `EKD_PAPER_MODE`, `EKD_START_DATE`, `EKD_CAPITAL`, `EKD_GSHEET_ID`.
+Variables: none are needed. Settings are changed on the dashboard's Live desk (bots, strategy mix, ₹40L Plan B) and win over
+the older optional variables `EKD_PAPER_MODE`, `EKD_START_DATE`, `EKD_CAPITAL`. Others with working defaults:
+`EKD_GSHEET_ID`, `HM_PER_SIGNAL`, `PLAN30L_MODE` (old ₹30L plan).
 
 Non-secret bot settings (lots, filters, charges) are written into `config.env` by `startup.sh`.
 

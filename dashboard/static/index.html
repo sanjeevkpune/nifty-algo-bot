@@ -269,6 +269,8 @@ dialog.sw .warnbox{border:1px solid var(--bad);color:var(--bad);border-radius:10
 dialog.sw .acts{display:flex;gap:8px;justify-content:flex-end}
 .hmh-list{display:flex;flex-wrap:wrap;gap:8px}
 .hmh-list .pill{font-size:12.5px;padding:4px 12px;color:var(--fg)}
+.p40f{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px 16px;margin:8px 0 12px}
+.p40f label{display:flex;flex-direction:column;gap:4px;font-size:13px}.p40f input{width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--fg)}.p40f input.edited{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 /* RSI shopping list tab */
 .shop-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .shop-list{display:flex;flex-direction:column;gap:10px}
@@ -400,6 +402,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <div class="ph-chart" id="ph-chart"><canvas id="ph-canvas"></canvas><div class="tip" id="ph-tip" hidden></div></div>
       <p class="muted" id="ph-note">Each candle is one bar of the day's running P&amp;L: open, high, low and close over that 1, 5, 15 or 60 minutes (bars start at 9:15 like NSE charts). 1D = one candle per day; its close is that day's P&amp;L at 3:45 pm (before charges). With Both, the account is drawn as candles and Live bots as a dashed line. Scroll or pinch to zoom, drag to move, double-click or Fit to see the whole range. Nights, weekends and holidays are skipped, like a trading chart. Finished days are gzipped on the VM (about 10-25 KB a day).</p></div>
     <div class="panel mixp" id="ld-mix-p"><h3>Strategy mix <span id="ld-mix-pill"></span></h3><div id="ld-mix"></div></div>
+    <div class="panel mixp" id="ld-p40-p"><h3>₹40L Plan B <span class="muted" id="p40-asof"></span></h3><div id="ld-p40"></div></div>
     <div class="panel"><h3>Bots today</h3><div class="tw"><table class="bots" id="ld-bots"></table></div>
       <p class="muted" id="ld-sw-note">"Now" is what each bot runs with today. "Next start" is what is saved for the next VM start. Change sends the same request as the GitHub "Bot settings" workflow: it is saved at once and applied after market hours (while bots are trading it waits for the next start), and Telegram gets the result. Going live, or more lots while live, asks you to type LIVE.</p></div>
     <div class="panel"><h3>Hilega-Milega daily buys <span class="muted" id="hmh-asof"></span></h3><div id="ld-hmh"></div></div>
@@ -490,7 +493,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="banner" id="bn-hm"></div>
     <div class="grid" id="hm-cards"></div>
     <details class="pb" id="pb-hm" open></details>
-    <div class="panel"><h3>Live signals: total P&amp;L by week (bars) and booked P&amp;L (line), ₹1 lakh per signal</h3><div class="chart" id="hm-chart"></div></div>
+    <div class="panel"><h3>Live signals: total P&amp;L by week (bars) and booked P&amp;L (line), ₹1 lakh per signal</h3><p class="muted" id="hm-filter"></p><div class="chart" id="hm-chart"></div></div>
     <div class="panel"><h3>Open signals and next-open orders</h3><div class="tw"><table id="hm-open"></table></div></div>
     <div class="panel"><h3>Alerts, newest first</h3><div class="tw"><table id="hm-signals"></table></div></div>
     <div class="panel"><h3>Closed signals, newest first</h3><div class="tw"><table id="hm-closed"></table></div></div>
@@ -729,7 +732,7 @@ const STRAT = {
   v4: {name: 'Lemonn v4 sideways straddle', c: '#8b5cf6', icon: 'wave'},
   v3: {name: 'Lemonn v3 dual session', c: '#6366f1', icon: 'split'},
   adaptive: {name: 'Adaptive strangle', c: '#06b6d4', icon: 'bolt'},
-  hm: {name: 'Hilega-Milega weekly F&O alerts', c: '#10b981', icon: 'spread'},
+  hm: {name: 'Hilega-Milega weekly NIFTY 500 alerts', c: '#10b981', icon: 'spread'},
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
   hmh: {name: 'Hilega-Milega daily F&O scan', c: '#22c55e', icon: 'bolt'},
   shop: {name: 'RSI shopping list', c: '#db2777', icon: 'shop'},
@@ -1209,11 +1212,13 @@ function render() {
     cards('hm-cards', [['Open buy signals (all)', hs.open_all, 'n'], ['Live open / closed', (hs.open_live ?? '—') + ' / ' + (hs.closed_live ?? '—')],
       ['Live open P&L', hs.open_pnl, 'rs', 1], ['Live booked P&L', hs.booked_pnl, 'rs', 1], ['Win rate, closed (net)', hs.win_rate, 'pct'],
       ['Average closed signal (net)', hs.avg_net, 'pct', 1], ['Average vs NIFTY, same weeks', hs.vs_nifty, 'pct', 1],
-      ['Last week ending', hs.week || null], ['Last week buys / sells', (hs.buys ?? '—') + ' / ' + (hs.sells ?? '—')]]);
+      ['Last week ending', hs.week || null], ['Last week buys / sells / +50% targets', (hs.buys ?? '—') + ' / ' + (hs.sells ?? '—') + ' / ' + (hs.targets ?? '—')],
+      ['NIFTY filter (10-week EMA)', hs.market ? String(hs.market).split(' ')[0] : null], ['+50% targets hit, all time', hs.targets_total, 'n']]);
+    $('hm-filter').textContent = hs.market ? `Week ending ${hs.week}: NIFTY ${fmt(hs.nifty)} vs 10-week EMA ${fmt(hs.nifty_ema10)} → ${hs.market}` + (hs.blocked ? ` · ${hs.blocked} buy signal(s) not taken` : '') : '';
     chart('hm-chart', hm.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Live signal P&L', empty: 'No weekly rows yet. The first run is Friday evening after the close.'});
-    table('hm-open', hm.open, [['symbol', 'Symbol'], ['status', 'Status'], ['source', 'Source'], ['buy_signal_week', 'Buy signal week'], ['entry_date_next_open', 'Entry date'], ['entry_price', 'Entry', 'p'], ['last_price', 'Last', 'p'], ['return', 'Return %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n'], ['sell_signal_week', 'Sell signal week']], 'No open signals.');
-    table('hm-signals', hm.signals, [['alert_time_ist', 'Alert time'], ['signal_week', 'Week'], ['signal', 'Signal'], ['symbol', 'Symbol'], ['weekly_close', 'Close', 'p'], ['rsi_9', 'RSI', 'p'], ['green_ema3', 'Green', 'p'], ['red_wma21', 'Red', 'p'], ['3m_gain_at_signal', '3M %', 'p'], ['note', 'Note']], 'No alerts yet.');
-    table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['sell_signal_week', 'Sell signal week'], ['exit_date_next_open', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
+    table('hm-open', hm.open, [['symbol', 'Symbol'], ['status', 'Status'], ['source', 'Source'], ['buy_signal_week', 'Buy signal week'], ['momentum_score', 'Score', 'n'], ['entry_date_next_open', 'Entry date'], ['entry_price', 'Entry', 'p'], ['target_price_50', 'Target', 'p'], ['last_price', 'Last', 'p'], ['return', 'Return %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n'], ['sell_signal_week', 'Sell signal week']], 'No open signals.');
+    table('hm-signals', hm.signals, [['alert_time_ist', 'Alert time'], ['signal_week', 'Week'], ['signal', 'Signal'], ['symbol', 'Symbol'], ['weekly_close', 'Close', 'p'], ['rsi_9', 'RSI', 'p'], ['green_ema3', 'Green', 'p'], ['red_wma21', 'Red', 'p'], ['momentum_score', 'Score', 'n'], ['3m_gain', '3M %', 'p'], ['1y_gain', '1Y %', 'p'], ['note', 'Note']], 'No alerts yet.');
+    table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['exit_reason', 'Why sold'], ['exit_date', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
   }
   if (vis('hmh')) {
     const h = d.hm_daily || {}, today = h.signals || [], hist = (h.history || []).filter((r) => r.day !== h.day);
@@ -1229,13 +1234,14 @@ function render() {
     const p = d.hmp || {summary: {}}, ps = p.summary || {}; banner('hmp', 'Paper', ['AngelOne prices']); playbook('hmp');
     cards('hmp-cards', [['Net worth', ps.net_worth, 'rs'], ['Total P&L', ps.total_p_l, 'rs', 1], ['Return on ₹40L', ps.return, 'pct', 1],
       ['Open P&L', ps.open_p_l, 'rs', 1], ['Booked P&L', ps.booked_p_l, 'rs', 1], ['Cash', ps.cash, 'rs'],
-      ['Open / closed', (ps.open_positions ?? '—') + ' / ' + (ps.closed_trades ?? '—')], ['Win rate, closed', ps.win_rate, 'pct'],
+      ['Slots used / closed', (ps.open_positions ?? '—') + '/' + (ps.slots ?? 15) + ' / ' + (ps.closed_trades ?? '—')], ['Win rate, closed', ps.win_rate, 'pct'],
+      ['+50% target exits', ps.target_exits, 'n'],
       ['Last update', ps.date || null]]);
     chart('hmp-chart', p.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Paper P&L', empty: 'No paper runs yet. The VM runs at 9:25 am and 3:30 pm.'});
     pctChart(d, 'hmp');
-    table('hmp-open', p.open, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['buy_value', 'Cost ₹', 'r'], ['last_price', 'Last', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No open positions.');
-    table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['sell_signal_week', 'Sell signal week'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
-    table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
+    table('hmp-open', p.open, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['momentum_score', 'Score', 'n'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['target_price', 'Target', 'p'], ['qty', 'Qty', 'n'], ['buy_value', 'Cost ₹', 'r'], ['last_price', 'Last', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No open positions.');
+    table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['exit_reason', 'Why sold'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
+    table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['momentum_score', 'Score', 'n'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
   }
   if (vis('sns')) {
     const sn = d.sns || {summary: {}, days: [], trades: [], daily: []}, ss = sn.summary || {}; banner('sns', S.sns ? S.sns.mode : 'Paper', ['AngelOne', 'mode and lots: Bot settings workflow']); playbook('sns');
@@ -1419,6 +1425,7 @@ function liveDesk() {
   liveChart(pts);
   phShow();
   mixPanel(L);
+  plan40Panel(L.plan40l, L.switches_off);
   botsTable(L);
   hmhPanel(L.hm_daily);
   table('ld-runs', (L.runs || []).map((r) => ({...r, at: r.at ? new Date(r.at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}) : '', result: r.result || r.status})),
@@ -1739,6 +1746,81 @@ function botsTable(L) {
   t.replaceChildren(el('thead'), tb); t.firstChild.append(head);
   $('ld-sw-note').hidden = false;
 }
+let P40E = {};   // Plan B settings the user has edited but not saved yet {KEY: value}, kept while the page refreshes
+function plan40Panel(P, off) {
+  const box = $('ld-p40'); if (!box) return;
+  if (box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;   // don't redraw under the cursor
+  box.replaceChildren();
+  if (!P || P.error || !P.plan) { box.append(el('p', 'muted', 'The ₹40L Plan B controller has not reported yet' + (P && P.error ? ' (' + P.error + ')' : '') + '.')); return; }
+  const pl = P.plan, st = P.status || {}, pots = st.pots || {};
+  $('p40-asof').textContent = st.updated ? '· ' + st.updated : '';
+  box.append(el('p', 'muted', 'ETF ki Dukan ₹14.5L (₹' + fmt(pl.etf_buy, 'r') + ' buys) + Hilega-Milega NIFTY 500 ₹14.5L + liquid fund ₹9L pledged + ₹2L cash; option bots = the strategy mix on pledged margin. '
+    + fmt(pl.withdraw, 'rs') + ' a month out from month ' + pl.from_month + ': cash first, then liquid fund above the margin need, then sell the larger equity pot. '));
+  plan40Switch(box, pl, off);
+  // pots: plan vs now
+  const t = el('table'), hr = el('tr'); ['Pot', 'Plan', 'Now', 'Difference'].forEach((h, i) => hr.append(el('th', i ? 'n' : '', h)));
+  const th = el('thead'); th.append(hr); t.append(th); const tb = el('tbody');
+  ['etf', 'hm', 'liquid', 'cash'].forEach((k) => { const r = el('tr'); r.append(el('td', '', (pl.pot_names || {})[k] || k));
+    const want = (pl.pots || {})[k], now = pots[k]; r.append(el('td', 'n num', fmt(want, 'rs')), el('td', 'n num', isN(now) ? fmt(now, 'rs') : '—'));
+    const d = el('td', 'n num', isN(now) ? fmt(now - want, 'rs') : '—'); if (isN(now)) sign(d, now - want); r.append(d); tb.append(r); });
+  if (isN(pots.total)) { const r = el('tr'); r.append(el('td', '', 'Total (incl. open MTM)'), el('td', 'n num', fmt(4000000, 'rs')), el('td', 'n num', fmt(pots.total, 'rs')));
+    const d = el('td', 'n num', fmt(pots.total - 4000000, 'rs')); sign(d, pots.total - 4000000); r.append(d); tb.append(r); }
+  t.append(tb); const tw = el('div', 'tw'); tw.append(t); box.append(tw);
+  // cover rows
+  const C = st.cover || {};
+  [['now', 'Live now'], ['start', 'Plan B Start (mix as chosen)'], ['full', 'Plan B Full (about ₹1L a month)']].forEach(([k, n]) => { const c = C[k]; if (!c) return;
+    const line = el('p', '', (c.ok ? '✅ ' : '⚠️ ') + n + ': margin ' + fmt(c.sell, 'rs') + ' + premium ' + fmt(c.prem, 'rs') + '; spare cash-like ' + fmt(c.spare, 'rs') + ' = ' + c.reserve_months + ' months of withdrawals'
+      + (c.problems && c.problems.length ? ' · ' + c.problems.join('; ') : '')); box.append(line); });
+  if ('full_ready' in C) box.append(el('p', C.full_ready ? '' : 'muted', C.full_ready ? 'Money side ready for Full lots. Step up only after 2-3 months of live proof.' : 'Full lots not ready yet: needs the Full margin and premium covered and ' + pl.reserve_months + ' months of withdrawals spare in cash + liquid fund.'));
+  const m = st.month; box.append(el('p', 'muted', pl.start_date ? 'Plan month ' + (m || 0) + ' (start ' + pl.start_date + ').' + (m && m < pl.from_month ? ' First withdrawal at the end of month ' + pl.from_month + '.' : '') : 'Start date not set yet (Plan B settings below): no withdrawal is worked out.'));
+  const w = st.last_withdrawal; if (w) box.append(el('p', '', 'Last withdrawal plan: ' + fmt(w.amount, 'rs') + ' = cash ' + fmt(w.cash, 'rs') + ', liquid ' + fmt(w.liquid, 'rs') + ', ETF ' + fmt(w.etf, 'rs') + ', HM ' + fmt(w.hm, 'rs') + '.'));
+  (st.gaps || []).forEach((g) => box.append(el('p', 'muted', '⚙️ ' + g.what + ': now ' + g.now + ', plan ' + g.want)));
+  plan40Settings(box, P, off);
+}
+// the controller switch (report only / live) and the two lot sets
+function plan40Switch(box, pl, off) {
+  const live = pl.mode === 'live', row = el('div', 'row');
+  const st = el('span'); st.append(document.createTextNode('Controller: '), el('span', 'pill ' + (live ? 'Live' : ''), live ? 'LIVE' : 'Report only')); row.append(st);
+  const add = (text, cls, bot) => { const b = el('button', 'btn' + cls, text); b.type = 'button'; if (off) { b.disabled = true; b.title = off; }
+    b.addEventListener('click', () => openSwitch(bot)); row.append(b); };
+  add(live ? 'Switch to report only' : 'Switch to LIVE', live ? ' primary' : '', {id: 'plan_settings', title: live ? 'Plan B controller to report only' : 'Plan B controller to LIVE', values: {PLAN40L_MODE: live ? 'paper' : 'live'}});
+  add(live ? 'Apply Start lots' : 'Preview Start lots', '', {id: 'plan40', preset: 'start', title: '₹40L Plan B: Start lots'});
+  add(live ? 'Apply Full lots' : 'Preview Full lots', '', {id: 'plan40', preset: 'full', title: '₹40L Plan B: Full lots'});
+  box.append(row, el('p', 'muted', live ? 'LIVE: Apply sets every bot as Plan B says (real orders; asks for LIVE and your PIN). Switching to report only does not undo bots already changed.'
+    : 'Report only: Preview shows what Plan B would change, and nothing changes. LIVE by itself changes no bot either; it lets Apply Start or Full lots do so.'));
+}
+// the settings form (these were GitHub repo variables until 22 Dec 2026)
+const P40_HELP = {
+  PLAN40L_START_DATE: 'Month 1 of the plan. Empty = no withdrawal is worked out.',
+  PLAN40L_LIQUID_VALUE: 'Used when no liquid fund is found in your AngelOne holdings.',
+  HM_PAPER_CAPITAL: 'Can change until the paper account makes its first trade.',
+  HM_PAPER_SLOTS: 'Can change until the paper account makes its first trade.',
+  EKD_WITHDRAWAL: 'Plan B: 0, because the plan takes the money for the whole account.',
+  EKD_CAPITAL: 'Used only when the ETF bot creates new records, such as its first live start.',
+  EKD_START_DATE: 'Used only when the ETF bot creates new records. Empty = that day.',
+};
+function plan40Settings(box, P, off) {
+  const F = (P.settings || []).filter((f) => f.kind !== 'mode'); 
+  box.append(el('h4', '', 'Plan B settings'));
+  if (!F.length) { box.append(el('p', 'muted', 'The saved settings could not be read from the VM.')); return; }
+  const g = el('div', 'p40f'), inputs = {};
+  const edits = () => Object.fromEntries(F.filter((f) => f.key in P40E && P40E[f.key] !== String(f.value)).map((f) => [f.key, P40E[f.key]]));
+  const save = el('button', 'btn primary', 'Save settings'), undo = el('button', 'btn', 'Undo my edits'), note = el('span', 'muted');
+  const upd = () => { const n = Object.keys(edits()).length; save.disabled = !n || !!off; undo.disabled = !n; note.textContent = n ? n + ' change' + (n === 1 ? '' : 's') + ' not saved yet' : '';
+    F.forEach((f) => inputs[f.key].classList.toggle('edited', f.key in edits())); };
+  F.forEach((f) => { const l = el('label'); l.append(el('span', '', f.label + (f.kind === 'rupees' ? ' (₹)' : '')));
+    const i = el('input'); i.type = f.kind === 'date' ? 'date' : 'number'; i.id = 'p40-' + f.key; if (f.kind !== 'date') { i.min = f.min; i.max = f.max; i.step = 1; i.inputMode = 'numeric'; }
+    i.value = f.key in P40E ? P40E[f.key] : f.value; i.addEventListener('input', () => { P40E[f.key] = i.value.trim(); upd(); });
+    inputs[f.key] = i; l.append(i); if (P40_HELP[f.key]) l.append(el('small', 'muted', P40_HELP[f.key])); g.append(l); });
+  const fill = el('button', 'btn', 'Fill in the Plan B amounts');
+  fill.addEventListener('click', () => { F.forEach((f) => { if (f.want !== null) { P40E[f.key] = f.want; inputs[f.key].value = f.want; } }); upd(); });
+  undo.addEventListener('click', () => { P40E = {}; F.forEach((f) => { inputs[f.key].value = f.value; }); upd(); });
+  save.addEventListener('click', () => openSwitch({id: 'plan_settings', title: 'Save Plan B settings', values: edits()}));
+  [fill, undo, save].forEach((b) => { b.type = 'button'; }); if (off) save.title = off;
+  const row = el('div', 'row'); row.append(fill, undo, save, note);
+  box.append(g, row, el('p', 'muted', 'Saved at once, and used from the next VM start (straight away if saved outside 9:00 am to 3:35 pm while the VM is on). An emptied box goes back to the default.'));
+  upd();
+}
 function hmhPanel(h) {
   const box = $('ld-hmh'); box.replaceChildren();
   if (!h) { box.append(el('p', 'muted', 'The daily Hilega-Milega F&O scan (15:40 IST, after the close) shows its buy signals here once it has run.')); $('hmh-asof').textContent = ''; return; }
@@ -1759,6 +1841,8 @@ async function post(path, body) {
 }
 function swReq() {
   if (SW.bot.id === 'mix') return {bot: 'mix', on: SW.bot.on, plan: SW.bot.on ? SW.bot.plan : undefined, pin: $('sw-pin').value, confirm: $('sw-live').value.trim()};
+  if (SW.bot.id === 'plan40') return {bot: 'plan40', preset: SW.bot.preset, pin: $('sw-pin').value, confirm: $('sw-live').value.trim()};
+  if (SW.bot.id === 'plan_settings') return {bot: 'plan_settings', values: SW.bot.values, pin: $('sw-pin').value, confirm: $('sw-live').value.trim()};
   const b = SW.bot, req = {bot: b.id, mode: SW.mode === (b.live ? 'live' : 'paper') ? '' : SW.mode, pin: $('sw-pin').value, confirm: $('sw-live').value.trim()};
   const v = $('sw-size').value.trim(); if (v && Number(v) !== b.size) req.size = v;
   if (b.id === 'sb') { const m = [...$('sw-ind').querySelectorAll('input:checked')].reduce((a, c) => a + Number(c.value), 0); if (m !== b.indices) req.indices = m; }
@@ -1781,9 +1865,9 @@ async function swCheck() {
 }
 function openSwitch(b) {
   SW = {bot: b, mode: b.live ? 'live' : 'paper', needsLive: false};
-  const isMix = b.id === 'mix';
+  const isMix = ['mix', 'plan40', 'plan_settings'].includes(b.id);   // no per-bot mode / lots boxes
   $('sw-mode').parentElement.hidden = isMix; $('sw-size-l').hidden = isMix;
-  $('sw-title').textContent = isMix ? 'Switch the strategy mix ' + (b.on ? 'ON' : 'OFF') : 'Change ' + b.name;
+  $('sw-title').textContent = b.title ? b.title : isMix ? 'Switch the strategy mix ' + (b.on ? 'ON' : 'OFF') : 'Change ' + b.name;
   if (isMix) { $('sw-ind').hidden = true; $('sw-pin').value = ''; $('sw-live').value = ''; $('sw-msg').textContent = ''; $('sw').showModal(); swCheck(); return; }
   $('sw-size-t').textContent = b.unit === 'rupees' ? 'Rupees per buy (new and averaging)' : 'Lots (1-20)';
   $('sw-size').value = b.size; $('sw-size').min = b.unit === 'rupees' ? 5000 : 1; $('sw-size').max = b.unit === 'rupees' ? 200000 : 20; $('sw-size').step = b.unit === 'rupees' ? 1000 : 1;
@@ -1802,7 +1886,8 @@ $('sw-go').addEventListener('click', async () => {
   if (!req.pin) { $('sw-msg').textContent = 'Enter the settings PIN.'; return; }
   $('sw-go').disabled = true; $('sw-msg').textContent = 'Sending…';
   const j = await post('/api/settings/apply', req);
-  if (j.ok) { $('sw-msg').textContent = j.dispatched ? 'Sent. The Bot settings workflow is running; Telegram will confirm in about a minute.' : (j.note || 'Done.');
+  if (j.ok) { if (SW.bot.id === 'plan_settings') P40E = {};
+    $('sw-msg').textContent = j.dispatched ? 'Sent. The Bot settings workflow is running; Telegram will confirm in about a minute.' : (j.note || 'Done.');
     setTimeout(() => { $('sw').close(); loadLive(); }, 2200); }
   else { $('sw-msg').textContent = j.error || 'Refused.'; $('sw-go').disabled = false; }
 });

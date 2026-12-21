@@ -26,6 +26,14 @@ at 15:15 (`OB_EXIT_AT`), like the ORB Retest bot.
   buys; an open buy keeps its exit.
 * Indicators are TradingView-style (Wilder RSI / ATR / ADX, Bollinger with population SD, classic pivots from the
   previous day's 1-minute candles) over the last 7 days of 1-minute candles; checked against the backtest code.
+* Candles (21 Dec 2026 fix): one `getCandleData` call serves all three strategies. The 7-day history is fetched
+  before 09:15; after that today's candles at most every 8 s while the last minute is missing (about one call a
+  minute). AngelOne allows ~3 candle calls a second for the whole account, so every bot's candle calls take turns
+  0.5 s apart (`ao_session`, `state/ao_candle_slot.json`) and a refusal is retried after 1.5 s and 3 s. If calls are
+  still refused, the bot waits 10 / 20 / 30 s and fills each missing minute from the spot LTP (40 s after it ends);
+  real candles replace those minutes once calls work. Until the history has loaded no new buys are taken (exits
+  still run). Every strategy records the day even without a signal, so the day-end check no longer says "did not
+  run" on a quiet day; refused calls show as "N candle calls refused" in `OB_Daily` and the summary.
 * A signal more than 2 minutes old (VM restarted) is not traded. Live exits are sized from the strategy's own quantity
   (AngelOne net INTRADAY quantity minus the other bots' live legs).
 
@@ -39,4 +47,4 @@ at 15:15 (`OB_EXIT_AT`), like the ORB Retest bot.
 
 ## Tests
 
-`python3 option_buy/test_option_buy.py` (offline: candles, pivots, signals, exits, paper days, mix switch, live netting).
+`python3 option_buy/test_option_buy.py` (offline: candles, pivots, signals, exits, paper days, mix switch, live netting, refused candle calls).

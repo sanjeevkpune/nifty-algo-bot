@@ -228,5 +228,43 @@ check("is_rate_error spots the AB1004 answer", S.is_rate_error({"status": False,
       and not S.is_rate_error({"status": True}))
 S.time.sleep = lambda s: None
 
+# 10. getCandleData takes account-wide turns and a refusal is retried (21 Dec 2026: option buyers refused 6 times)
+try:
+    os.remove(S.CANDLE_SLOT_FILE)
+except OSError:
+    pass
+import time as _t2
+t0 = _t2.time()
+w = [S.candle_slot(now=t0) for _ in range(3)]
+check("candle calls of all bots are spaced AO_CANDLE_GAP apart", [round(x, 2) for x in w] ==
+      [0.0, round(S.CANDLE_GAP, 2), round(2 * S.CANDLE_GAP, 2)], w)
+S.candle_slot(rest=5, now=t0)
+check("a refusal holds every bot's next candle call back", S.candle_slot(now=t0) >= 5 - 0.01)
+os.remove(S.CANDLE_SLOT_FILE)
+slept = []
+S.time.sleep = lambda s: slept.append(s)
+answers = ["refused", "refused", "ok"]
+def candles(params):
+    a_ = answers.pop(0)
+    if a_ == "refused":
+        raise Exception("Couldn't parse the JSON response received from the server: "
+                        "b'Access denied because of exceeding access rate'")
+    return {"status": True, "data": [["2026-12-21T09:15:00+05:30", 1, 2, 0.5, 1.5, 0]]}
+FakeSmart.getCandleData = lambda self, params: candles(params)
+logs = []
+c = S.connect("option_buy", log=logs.append)
+res = c.getCandleData({"exchange": "NSE"})
+check("a refused candle call is tried again and its answer returned", res.get("status") and not answers, (res, answers))
+check("retries wait AO_CANDLE_RETRY_SECS", [x for x in slept if x in S.CANDLE_RETRY_SECS] == S.CANDLE_RETRY_SECS, slept)
+answers[:] = ["refused"] * 3
+try:
+    c.getCandleData({"exchange": "NSE"})
+    gave_up = False
+except Exception as e:
+    gave_up = S.is_rate_error(e)
+check("after the last retry the refusal is passed on (the bot falls back)", gave_up and not answers)
+check("candle calls are counted in the meter", S.quote_meter("getCandleData")[0] >= 6, S.quote_meter("getCandleData"))
+S.time.sleep = lambda s: None
+
 print(f"\n{ok}/{ok + len(fails)} passed")
 sys.exit(1 if fails else 0)

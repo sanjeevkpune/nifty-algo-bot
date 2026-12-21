@@ -105,6 +105,11 @@ DAY_START = "09:15"
 HISTORY_DAYS = int(env("OB_HISTORY_DAYS", "7"))
 MAX_LATE_MIN = int(env("OB_MAX_LATE_MIN", "2"))
 CANDLE_WAIT_SECS = int(env("OB_CANDLE_WAIT_SECS", "40"))
+# getCandleData is shared by every bot on the account (~3 a second in all). 21 Dec 2026 it was refused six times
+# 09:16-09:27. Today's candles are asked for at most every OB_CANDLE_EVERY_SECS while the last minute is missing;
+# after a refusal the bot waits OB_CANDLE_BACKOFF_SECS (10, 20, then 30 s) and fills the minute from the spot LTP.
+CANDLE_EVERY = float(env("OB_CANDLE_EVERY_SECS", "8"))
+CANDLE_BACKOFF = [float(x) for x in env("OB_CANDLE_BACKOFF_SECS", "10,20,30").split(",") if x.strip()]
 POLL = float(env("OB_POLL_SECS", "5"))
 SCAN_PTS = int(env("OB_SCAN_POINTS", "1200"))            # strikes within this many points of spot are priced
 STRIKE_STEP = 50
@@ -636,10 +641,13 @@ class Bot:
         self.bars = {}               # (date, minute) -> 1-minute candle {t,o,h,l,c}
         self.ltp_minutes = set()
         self.history_loaded = None
+        self.next_fetch = None       # no candle call before this time (spacing / backoff after a refusal)
+        self.fetch_fails = 0         # refused / empty candle calls in a row
         self.today = None
         self.last_daily = None
         self.stopping = False
         self._hc_checked = {}
+        self.history_note = False
 
     # ---- data
     def master(self, today):
@@ -682,29 +690,54 @@ class Bot:
         return self.st[sid]["days"].setdefault(today.isoformat(), {"realised": 0.0, "signals": 0, "trades": 0,
                                                                    "note": ""})
 
-    def _add_bars(self, cs):
-        for c in cs:
-            self.bars[(c["t"].date(), c["t"].hour * 60 + c["t"].minute)] = c
+    def _fetch(self, now, start, today):
+        """One getCandleData for all three strategies (they share the 1-minute NIFTY candles). Spaced and backed
+        off: returns None without a call while waiting. A refused / empty answer is counted on today's rows."""
+        if self.next_fetch and now < self.next_fetch:
+            return None
+        cs = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_MINUTE", start, now) or []
+        if cs:
+            self.fetch_fails = 0
+            self.next_fetch = now + dt.timedelta(seconds=CANDLE_EVERY)
+            return cs
+        self.fetch_fails += 1
+        wait = CANDLE_BACKOFF[min(self.fetch_fails, len(CANDLE_BACKOFF)) - 1] if CANDLE_BACKOFF else CANDLE_EVERY
+        self.next_fetch = now + dt.timedelta(seconds=wait)
+        if now >= at(today, DAY_START):
+            for sid in self.sids:
+                d = self.day(sid, today)
+                d["candle_fails"] = int(d.get("candle_fails") or 0) + 1
+        log(f"candles not received ({self.fetch_fails} in a row): next try in {wait:g}s; "
+            "missing minutes are filled from the spot LTP meanwhile")
+        return None
 
     def update_bars(self, now):
-        """History once (OB_HISTORY_DAYS of 1-minute candles), then today's candles up to the last finished minute;
-        a minute whose candle is still missing CANDLE_WAIT_SECS after it ended is taken from the spot LTP."""
+        """History once (OB_HISTORY_DAYS of 1-minute candles, which also brings today's), then today's candles up
+        to the last finished minute; a minute whose candle is still missing CANDLE_WAIT_SECS after it ended (or
+        while candle calls are refused) is taken from the spot LTP, and replaced once a candle call works again."""
         today = now.date()
+        last_done = now.hour * 60 + now.minute - 1
         if self.history_loaded != today:
             start = at(today - dt.timedelta(days=HISTORY_DAYS), DAY_START)
-            cs = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_MINUTE", start, now) or []
-            self._add_bars(cs)
+            cs = self._fetch(now, start, today)
             if cs:
                 self.history_loaded = today
-        last_done = now.hour * 60 + now.minute - 1
-        if last_done < mins(DAY_START) or (today, last_done) in self.bars and last_done not in self.ltp_minutes:
+                if self.history_note:
+                    log("candle history loaded: entries allowed again")
+                    self.history_note = False
+        elif last_done < mins(DAY_START) or (today, last_done) in self.bars and last_done not in self.ltp_minutes:
             return
-        cs = self.broker.candles(SPOT_EXCH, SPOT_TOKEN, "ONE_MINUTE", at(today, DAY_START), now) or []
-        for c in cs:
+        else:
+            cs = self._fetch(now, at(today, DAY_START), today)
+        for c in cs or []:
             m = c["t"].hour * 60 + c["t"].minute
-            if c["t"].date() == today and m <= last_done:
+            if c["t"].date() != today:
+                self.bars[(c["t"].date(), m)] = c
+            elif m <= last_done:
                 self.bars[(today, m)] = c
                 self.ltp_minutes.discard(m)
+        if last_done < mins(DAY_START):
+            return
         if (today, last_done) not in self.bars and now.second >= CANDLE_WAIT_SECS:
             px = self.spot()
             if px:
@@ -917,7 +950,11 @@ class Bot:
                 self.say(f"🚨 {STRATS[sid]['tag']}: the {tr['date']} buy was still open in the state file; booked at "
                          "its last price. CHECK ANGELONE.", loud=True)
         if now < at(today, DAY_START):
+            if self.history_loaded != today:
+                self.update_bars(now)  # past days' candles before 09:15, when no other bot asks for candles
             return
+        for sid in self.sids:
+            self.day(sid, today)       # the bot ran today, even with no signal (the day-end check looks for it)
         self.update_bars(now)
         # exits on price (one LTP call for every open buy)
         opn = [sid for sid in self.sids if self.st[sid]["trade"]]
@@ -939,8 +976,18 @@ class Bot:
                 why = exit_reason(STRATS[sid], tr, ltp) if ltp else None
                 if why:
                     self.close_buy(sid, now, why, ltp)
-        # candle closes: Supertrend exits and entries
+        # candle closes: Supertrend exits and entries (only on full indicator history; until then price exits only)
         last_done = now.hour * 60 + now.minute - 1
+        if self.history_loaded != today:
+            if not self.history_note:
+                self.history_note = True
+                log("candle history not loaded yet (AngelOne refused / sent none): no entries until it is")
+                for sid in self.sids:
+                    self.day(sid, today)["note"] = "candle history late: entries waited for it"
+            for sid in self.sids:
+                self.save(sid, now)
+            self.maybe_daily(now)
+            return
         for sid in self.sids:
             s = STRATS[sid]
             st = self.st[sid]
@@ -1023,7 +1070,8 @@ class Bot:
         real_total = sum(float(x.get("realised") or 0) for x in st["days"].values())
         closed = [c for c in st["closed"] if c["date"] == today]
         note = "; ".join(f"{c['symbol']} {c.get('reason', '')} {money(c)[2]:+,.0f}" for c in closed)
-        note = "; ".join(x for x in (note, d.get("note", "")) if x)
+        fails = int(d.get("candle_fails") or 0)
+        note = "; ".join(x for x in (note, d.get("note", ""), f"{fails} candle calls refused" if fails else "") if x)
         return _clean([f"{today} {sid}", today, s["name"], s["mode"], d.get("signals", 0), d.get("trades", 0),
                        r2(real_today), r2(open_p), r2(real_total), r2(real_total + open_p), s["lots"], note[:300],
                        f"{now:%Y-%m-%d %H:%M}"])

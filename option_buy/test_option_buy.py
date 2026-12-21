@@ -324,5 +324,69 @@ class Live(unittest.TestCase):
         self.assertEqual(list(br.held.values()), [65])               # the other bot's 65 untouched
 
 
+class RefusedCandles(unittest.TestCase):
+    """21 Dec 2026: AngelOne refused getCandleData ('exceeding access rate') several times after 09:16 and the
+    day-end check said CE 3-min / CE 5-min 'did not run'."""
+
+    def setUp(self):
+        reset()
+
+    class Refusing(FakeBroker):
+        def __init__(self, day, bars, refuse_until, refuse_history_only=False):
+            super().__init__(day, bars)
+            self.refuse_until, self.history_only, self.calls = refuse_until, refuse_history_only, []
+
+        def candles(self, exch, token, interval, start, end):
+            self.calls.append(self.now)
+            hist = start.date() < self.day
+            if self.now < self.refuse_until and (hist or not self.history_only):
+                return []
+            return super().candles(exch, token, interval, start, end)
+
+    def run_secs(self, bot, br, day, start, end, every=10):
+        now = t(day, start)
+        while now <= t(day, end):
+            br.now = now
+            bot.step(now)
+            now += dt.timedelta(seconds=every)
+
+    def test_quiet_day_is_still_a_day_that_ran(self):
+        bars = [b for b in rally_bars(THU) if b["t"].date() != THU]
+        bars += [bar(THU, m, 26000 + 3 * ((m % 4) - 2)) for m in range(555, 930)]
+        br = FakeBroker(THU, bars)
+        bot = B.Bot(br, FakeSheet(), master_loader=master)
+        run_day(bot, br, THU)
+        for sid in B.STRATS:
+            self.assertIn(THU.isoformat(), bot.st[sid]["days"], sid)     # no false 'did not run today'
+
+    def test_refusals_filled_from_ltp_and_day_still_trades(self):
+        br = self.Refusing(THU, rally_bars(THU), refuse_until=t(THU, "10:20"))
+        bot = B.Bot(br, FakeSheet(), master_loader=master)
+        self.run_secs(bot, br, THU, "09:14", "15:30")
+        for sid in B.STRATS:
+            self.assertGreater(bot.st[sid]["days"][THU.isoformat()].get("candle_fails", 0), 0)
+        self.assertFalse(bot.ltp_minutes)                         # LTP-filled minutes replaced by real candles
+        self.assertTrue(bot.st["ce3"]["closed"] or bot.st["ce5"]["closed"])   # the rally after 10:20 traded
+        # backoff: at most one candle call per 10 s while refused (not one per step)
+        refused = [c for c in br.calls if c < t(THU, "10:20") and c >= t(THU, "09:15")]
+        self.assertLessEqual(len(refused), (65 * 60) // 10 + 1)
+
+    def test_no_entries_until_history_loaded(self):
+        br = self.Refusing(THU, rally_bars(THU), refuse_until=t(THU, "10:30"), refuse_history_only=True)
+        bot = B.Bot(br, FakeSheet(), master_loader=master)
+        self.run_secs(bot, br, THU, "09:14", "15:30")
+        opened = [c for sid in B.STRATS for c in bot.st[sid]["closed"]]
+        self.assertTrue(all(c["opened_at"][11:16] >= "10:30" for c in opened), [c["opened_at"] for c in opened])
+        self.assertEqual(bot.history_loaded, THU)
+        self.assertIn("history late", bot.st["ce3"]["days"][THU.isoformat()]["note"])
+
+    def test_calls_per_minute_on_a_normal_day(self):
+        br = self.Refusing(THU, rally_bars(THU), refuse_until=t(THU, "09:00"))
+        bot = B.Bot(br, FakeSheet(), master_loader=master)
+        self.run_secs(bot, br, THU, "09:14", "15:30", every=5)
+        mins_ = (15 * 60 + 30) - (9 * 60 + 15)
+        self.assertLessEqual(len(br.calls), mins_ * 2)            # was up to 12 a minute with a buy open
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

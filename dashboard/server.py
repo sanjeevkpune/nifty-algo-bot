@@ -171,11 +171,11 @@ RANGES = {  # name: (sheet, range)
     "tt_backtests": ("v2", "'Tradetron Backtests'!A1:M100"),
     "tt_v4_monthly": ("v2", "'Tradetron v4 Monthly'!A1:C200"),
     "etf_bt": ("v2", "'ETF Backtest'!A1:E30"),
-    "hm_trades": ("v2", "HM_Trades!A1:T3000"),
-    "hm_signals": ("v2", "HM_Signals!A1:J400"),
-    "hm_weekly": ("v2", "HM_Weekly!A1:P1000"),
-    "hmp_trades": ("v2", "HM_Paper_Trades!A1:V3000"),
-    "hmp_daily": ("v2", "HM_Paper_Daily!A1:O3000"),
+    "hm_trades": ("v2", "HM_Trades!A1:Z3000"),
+    "hm_signals": ("v2", "HM_Signals!A1:L400"),
+    "hm_weekly": ("v2", "HM_Weekly!A1:T1000"),
+    "hmp_trades": ("v2", "HM_Paper_Trades!A1:Y3000"),
+    "hmp_daily": ("v2", "HM_Paper_Daily!A1:Q3000"),
     "sns_trades": ("v2", "SnS_Paper_Trades!A1:AP3000"),
     "sns_daily": ("v2", "SnS_Paper_Daily!A1:Q2000"),
     "mha_trades": ("v2", "MACD_HA_Trades!A1:AD2000"),
@@ -859,7 +859,8 @@ def build(raw, errors):
         if isinstance(r.get("year"), float):
             r["year"] = str(int(r["year"]))
 
-    # Hilega-Milega weekly alerts (hilega_milega/hm_alerts.py on GitHub Actions): every signal, no cap
+    # Hilega-Milega weekly NIFTY 500 alerts (hilega_milega/hm_alerts.py on GitHub Actions): every signal, no cap;
+    # buys only while NIFTY is above its 10-week EMA, sell when green < red or at +50%
     hm_t, hm_w = R.get("hm_trades", []), R.get("hm_weekly", [])
     hm_open = [r for r in hm_t if r.get("status") != "CLOSED"]
     hm_closed = [r for r in hm_t if r.get("status") == "CLOSED"]
@@ -871,10 +872,14 @@ def build(raw, errors):
                       "closed_live": last_w.get("closed_live_signals"), "win_rate": last_w.get("win_rate"),
                       "avg_net": last_w.get("avg_net_return"), "vs_nifty": last_w.get("avg_net_vs_nifty"),
                       "open_pnl": last_w.get("open_p_l_live"), "booked_pnl": last_w.get("booked_p_l_live"),
-                      "buys": last_w.get("buy_signals"), "sells": last_w.get("sell_signals")},
+                      "buys": last_w.get("buy_signals"), "sells": last_w.get("sell_signals"),
+                      "market": last_w.get("market_filter"), "nifty": last_w.get("nifty"),
+                      "nifty_ema10": last_w.get("nifty_10w_ema"), "blocked": last_w.get("signals_not_taken_filter_off"),
+                      "targets": last_w.get("target_exits"),
+                      "targets_total": sum(1 for r in hm_closed if str(r.get("exit_reason") or "").startswith("+50"))},
           "curve": hm_curve, "open": hm_open, "closed": hm_closed, "signals": R.get("hm_signals", [])[:200]}
 
-    # Hilega-Milega paper trading (hilega_milega/hm_paper.py on the VM): ₹40L, ₹50k per buy, AngelOne prices
+    # Hilega-Milega paper trading (hilega_milega/hm_paper.py on the VM): ₹40L, 15 slots of net worth / 15, +50% target
     pt, pd_ = R.get("hmp_trades", []), R.get("hmp_daily", [])
     p_last = pd_[0] if pd_ else {}
     p_closed = [r for r in pt if r.get("status") == "CLOSED"]
@@ -1194,25 +1199,26 @@ def demo_raw():
         "v3_legs": [["Date", "Session", "Symbol", "Leg_PnL", "Paper"], ["2026-11-23", "AFTERNOON_ATM", "SAMPLE", "-100", "TRUE"]],
         "adaptive_log": [["Date", "Timestamp", "Strategy_Version", "Session_Status", "Net_PnL"],
                          ["2026-11-24", "15:20:00", "SAMPLE LIVE", "TRADED", "500"]],
-        "hm_trades": [["Trade id", "Symbol", "Status", "Source", "Buy signal week",
-                       "Entry date (next open)", "Entry price", "Last price", "Return %", "Net return % (after 0.18%/side)",
-                       "NIFTY same period %", "Net vs NIFTY %", "P&L ₹ per signal", "Weeks held"],
-                      ["", "SAMPLE2", "BUY AT NEXT OPEN", "live", "2026-11-27", "", "", "", "", "", "", "", "", ""],
-                      ["SAMPLE1-2026-11-06", "SAMPLE1", "OPEN", "backtest seed", "2026-11-06", "2026-11-09", "100", "104",
-                       "4", "", "1.2", "", "3800", "3"]],
-        "hmp_trades": [["Trade id", "Symbol", "Status", "Buy signal week", "Buy RSI", "3M gain % at signal", "Buy date",
-                        "Buy price", "Qty", "Buy value ₹", "Buy charges ₹", "Sell signal week", "Sell RSI", "Sell date",
-                        "Sell price", "Sell value ₹", "Sell charges ₹", "Last price", "P&L ₹ (after charges)", "Return %",
-                        "Days held", "Note"],
-                       ["SAMPLE2-2026-11-27", "SAMPLE2", "OPEN", "2026-11-27", "56", "12", "2026-11-30", "250", "200",
-                        "50000", "73", "", "", "", "", "", "", "262", "2290", "4.6", "0", ""],
-                       ["SAMPLE3-2026-11-27", "SAMPLE3", "SKIPPED", "2026-11-27", "55", "3", "2026-11-30", "61000", "0",
-                        "", "", "", "", "", "", "", "", "", "", "", "", "price above ₹50,000 per buy"]],
+        "hm_trades": [["Trade id", "Symbol", "Status", "Source", "Buy signal week", "Momentum score",
+                       "Entry date (next open)", "Entry price", "Target price (+50%)", "Exit reason", "Last price", "Return %",
+                       "Net return % (after 0.18%/side)", "NIFTY same period %", "Net vs NIFTY %", "P&L ₹ per signal",
+                       "Weeks held"],
+                      ["", "SAMPLE2", "BUY AT NEXT OPEN", "live", "2026-12-24", "88", "", "", "", "", "", "", "", "", "", "", ""],
+                      ["SAMPLE1-2026-11-06", "SAMPLE1", "OPEN", "backtest seed", "2026-11-06", "74", "2026-11-09", "100", "150",
+                       "", "104", "4", "", "1.2", "", "3800", "3"]],
+        "hmp_trades": [["Trade id", "Symbol", "Status", "Buy signal week", "Buy RSI", "Momentum score", "1Y gain % at signal",
+                        "Buy date", "Buy price", "Target price", "Qty", "Buy value ₹", "Buy charges ₹", "Sell signal week",
+                        "Sell RSI", "Exit reason", "Sell date", "Sell price", "Sell value ₹", "Sell charges ₹", "Last price",
+                        "P&L ₹ (after charges)", "Return %", "Days held", "Note"],
+                       ["SAMPLE2-2026-12-24", "SAMPLE2", "OPEN", "2026-12-24", "56", "88", "45", "2026-12-28", "250", "375",
+                        "1066", "266500", "290", "", "", "", "", "", "", "", "262", "12210", "4.6", "0", "slot 1/15"],
+                       ["SAMPLE3-2026-12-24", "SAMPLE3", "SKIPPED", "2026-12-24", "55", "40", "30", "2026-12-28", "61000", "",
+                        "0", "", "", "", "", "", "", "", "", "", "", "", "", "", "no free slot (15 held)"]],
         "hmp_daily": [["Date", "Time (IST)", "Capital ₹", "Cash ₹", "Invested ₹ (cost)", "Market value ₹", "Open P&L ₹",
                        "Booked P&L ₹", "Total P&L ₹", "Net worth ₹", "Return %", "Open positions", "Closed trades",
-                       "Win rate %", "Skipped signals"],
-                      ["2026-11-30", "15:30", "4000000", "3949927", "50073", "52400", "2290", "0", "2290", "4002290",
-                       "0.06", "1", "0", "", "1"]],
+                       "Win rate %", "Skipped signals", "Slots", "Target exits"],
+                      ["2026-12-28", "15:30", "4000000", "3733210", "266790", "279292", "12210", "0", "12210", "4012210",
+                       "0.31", "1", "0", "", "1", "15", "0"]],
         "sns_trades": [["Entry id", "Date", "Day", "Index", "Expiry", "DTE", "Session", "Status", "Lots", "Qty",
                         "Spot at entry", "ATM strike", "Hedge CE", "Hedge CE buy", "Hedge CE sell", "Hedge PE",
                         "Hedge PE buy", "Hedge PE sell", "Hedges confirmed at", "Short CE", "CE sell", "CE SL", "CE exit",
@@ -1340,12 +1346,14 @@ def demo_raw():
                        "Status", "Detail", "Updated (IST)"],
                       ["2026-12-17 NIFTY CE", "2026-12-17", "PAPER", "NIFTY", "CE", "2026-12-22", "26350", "SAMPLE26350CE",
                        "63.1", "94.65", "NO TRIGGER", "never reached 94.65 by 15:25", "2026-12-17 15:26"]],
-        "hm_signals": [["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)"],
-                       ["2026-11-27 16:45", "2026-11-27", "BUY", "SAMPLE2", "250", "61.2"]],
-        "hm_weekly": [["Week ending", "Buy signals", "Sell signals", "Open signals (all)", "Open live signals",
-                       "Open P&L ₹ (live)", "Booked P&L ₹ (live)", "Total P&L ₹ (live)", "Closed live signals"],
-                      ["2026-12-04", "9", "3", "140", "9", "12000", "0", "12000", "0"],
-                      ["2026-11-27", "8", "12", "138", "0", "0", "0", "0", "0"]],
+        "hm_signals": [["Alert time (IST)", "Signal week", "Signal", "Symbol", "Weekly close", "RSI(9)", "Green EMA3",
+                        "Red WMA21", "Momentum score", "3M gain %", "1Y gain %", "Note"],
+                       ["2026-12-24 16:45", "2026-12-24", "BUY", "SAMPLE2", "250", "61.2", "58", "52", "88", "18", "45", ""]],
+        "hm_weekly": [["Week ending", "NIFTY", "NIFTY 10w EMA", "Market filter", "Buy signals", "Signals not taken (filter off)",
+                       "Sell signals", "Target exits", "Open signals (all)", "Open live signals", "Open P&L ₹ (live)",
+                       "Booked P&L ₹ (live)", "Total P&L ₹ (live)", "Closed live signals"],
+                      ["2026-12-31", "26100", "25900", "ON (buys allowed)", "9", "0", "3", "1", "40", "9", "12000", "0", "12000", "0"],
+                      ["2026-12-24", "25800", "25850", "OFF (no new buys)", "0", "8", "12", "0", "38", "0", "0", "0", "0", "0"]],
     }
 
 
@@ -1486,6 +1494,43 @@ def hm_daily():
         return None
 
 
+def plan40l_info(fields=None):
+    """₹40L Plan B (plan40l/plan40l.py): the plan itself + what its 08:32 check and 15:57 snapshot last wrote
+    (state/plan40l_status.json) + the last 90 day-end pot values. Demo mode makes up a believable status."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("plan40l", os.path.join(REPO, "plan40l", "plan40l.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        out = {"plan": mod.static_info(), "settings": fields}
+        v = {f["key"]: f["value"] for f in fields or []}      # the saved settings, not this process's environment
+        if v:
+            out["plan"].update(mode=v["PLAN40L_MODE"], start_date=v["PLAN40L_START_DATE"],
+                               withdraw=int(v["PLAN40L_WITHDRAW"]), from_month=int(v["PLAN40L_WITHDRAW_FROM_MONTH"]),
+                               reserve_months=int(v["PLAN40L_RESERVE_MONTHS"]))
+        if DEMO:
+            pots = {"etf": 1462000, "hm": 1438000, "liquid": 900000, "cash": 215000, "mtm": 0, "other": 0}
+            pots["total"] = sum(pots.values())
+            out["status"] = {"updated": "demo", "month": 0, "pots": pots, "liquid_src": "PLAN40L_LIQUID_VALUE",
+                             "cover": {"now": {"ok": True, "sell": 743000, "prem": 32176, "spare": 606362,
+                                               "reserve_months": 6.1, "problems": []},
+                                       "start": {"ok": True, "sell": 743000, "prem": 146000, "spare": 492000,
+                                                 "reserve_months": 4.9, "problems": []},
+                                       "full": {"ok": False, "sell": 1196000, "prem": 324190, "spare": 102810,
+                                                "reserve_months": 1.0,
+                                                "problems": ["option premium needs ₹324,190 cash, have ₹215,000"]},
+                                       "full_ready": False},
+                             "gaps": [{"what": "Hilega-Milega capital", "now": "4000000", "want": "1450000"}]}
+            out["values"] = []
+            return out
+        out["status"] = mod._json(os.path.join(mod.state_dir(), "plan40l_status.json")) or {}
+        out["values"] = mod.read_csv("plan40l_values.csv")[-90:]
+        out["withdrawals"] = mod.read_csv("plan40l_withdrawals.csv")[-24:]
+        return out
+    except Exception as e:
+        return {"error": str(e)[:200]}
+
+
 def hand_closed_today(day):
     """Legs the user closed by hand in the AngelOne app today, as the bots booked them (hand_close.py)."""
     try:
@@ -1520,7 +1565,7 @@ def live_data():
            "ids": list(live_desk.MIX_IDS)}
     return {"day": today.isoformat(), "points": pts, "bots": bots, "mix": mix,
             "saved_known": st["saved_known"], "switches_off": switches_off_reason(),
-            "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(),
+            "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(), "plan40l": plan40l_info(st.get("plan")),
             "headline": data.get("headline"), "sample_secs": SAMPLE_SECS}
 
 
@@ -1555,7 +1600,8 @@ def settings_change(req, apply, ip):
             return {"ok": False, "error": f"Could not start the Bot settings workflow: {e}"}
     _runs["at"] = 0.0
     print(f"settings change sent from {ip}: {inputs['strategy']} {inputs['mode']} {inputs['lots'] or inputs['etf_buy_amount']}"
-          f" {inputs['sahi_indices']} {inputs.get('mix', '')} {inputs.get('mix_plan', '')}", flush=True)
+          f" {inputs['sahi_indices']} {inputs.get('mix', '')} {inputs.get('mix_plan', '')} {inputs.get('plan', '')}"
+          f" {inputs.get('plan_settings', '')}", flush=True)
     return {**res, "dispatched": True}
 
 

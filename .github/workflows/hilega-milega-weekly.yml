@@ -1,10 +1,10 @@
-name: "Hilega-Milega: weekly F&O alerts"
+name: "Hilega-Milega: weekly NIFTY 500 alerts"
 
 # ALERTS ONLY: no broker login, no orders. Runs on GitHub, so it does not need the trading VM.
 #
 # Schedule (IST): Friday 16:45 after the close, with back-up runs Saturday 09:00 and Monday 08:00.
 # A week is sent only once (the state remembers it), so the back-ups stay quiet when Friday worked.
-# You can also run it by hand: Actions > "Hilega-Milega: weekly F&O alerts" > Run workflow.
+# You can also run it by hand: Actions > "Hilega-Milega: weekly NIFTY 500 alerts" > Run workflow.
 #
 # Uses the secrets the other workflows already use: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
 # GSHEET_ID_V2 (the "V2-Algo Trade Logs" sheet: tabs HM_Trades, HM_Signals, HM_Weekly) and GCP_SA_KEY.

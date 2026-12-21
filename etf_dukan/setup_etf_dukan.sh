@@ -88,6 +88,10 @@ EKD_KEY=$(meta ekd-api-key)
 S_PAPER=$(setting EKD_PAPER_MODE); if [ -n "${S_PAPER}" ]; then PAPER="${S_PAPER}"; [ "${PAPER}" = "0" ] || PAPER=1; fi
 BUY_AMT=$(setting EKD_BUY_AMOUNT)
 AVG_AMT=$(setting EKD_AVG_AMOUNT)
+# So do the ETF capital and start date saved on the dashboard (used only when new records are created below).
+S_CAPITAL=$(setting EKD_CAPITAL); [ -z "${S_CAPITAL}" ] || CAPITAL="${S_CAPITAL}"
+S_START=$(printf '%s\n' "${BOT_SETTINGS}" | tr -d '\r ' | grep -E '^EKD_START_DATE=[0-9]{4}-[0-9]{2}-[0-9]{2}$' | tail -1 | cut -d= -f2)
+[ -z "${S_START}" ] || START="${S_START}"
 
 echo "1. Python packages (already installed by startup.sh; this only fills gaps)..."
 pip3 install --break-system-packages -q smartapi-python pyotp requests gspread google-auth logzero websocket-client pycryptodome \

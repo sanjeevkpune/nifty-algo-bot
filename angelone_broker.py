@@ -309,7 +309,9 @@ class AngelBroker:
             if ok:
                 return res
             txt = str(res)[:300]
-            if any(s.lower() in txt.lower() for s in RATE_ERRORS) and attempt == 0:
+            # getCandleData is already retried account-wide by ao_session (candle slot), so not again here
+            if any(s.lower() in txt.lower() for s in RATE_ERRORS) and attempt == 0 \
+                    and not (fn == "getCandleData" and hasattr(type(self.smart), "_candle_call")):
                 time.sleep(1.2)
                 continue
             if self._token_rejected(res) and attempt < 2:
