@@ -381,6 +381,8 @@ class Summary:
                 self.ran += 1
             else:
                 txt = f"no trade ({d.get('signals', 0)} signals{'; ' + d['note'] if d.get('note') else ''})"
+            if d.get("candle_fails"):
+                txt += f"; {d['candle_fails']} candle calls refused by AngelOne (minutes filled from the LTP)"
             self.add(f"{head} [{mode}]: {txt}", real, mode)
 
     # ---------------- ORB Retest credit spread (orb_retest/orb_retest_bot.py), intraday NIFTY weekly ----------------
