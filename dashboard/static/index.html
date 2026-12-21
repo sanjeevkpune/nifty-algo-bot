@@ -491,7 +491,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="banner" id="bn-hm"></div>
     <div class="grid" id="hm-cards"></div>
     <details class="pb" id="pb-hm" open></details>
-    <div class="panel"><h3>Live signals: total P&amp;L by week (bars) and booked P&amp;L (line), ₹1 lakh per signal</h3><div class="chart" id="hm-chart"></div></div>
+    <div class="panel"><h3>Live signals: total P&amp;L by week (bars) and booked P&amp;L (line), ₹1 lakh per signal</h3><p class="muted" id="hm-filter"></p><div class="chart" id="hm-chart"></div></div>
     <div class="panel"><h3>Open signals and next-open orders</h3><div class="tw"><table id="hm-open"></table></div></div>
     <div class="panel"><h3>Alerts, newest first</h3><div class="tw"><table id="hm-signals"></table></div></div>
     <div class="panel"><h3>Closed signals, newest first</h3><div class="tw"><table id="hm-closed"></table></div></div>
@@ -730,7 +730,7 @@ const STRAT = {
   v4: {name: 'Lemonn v4 sideways straddle', c: '#8b5cf6', icon: 'wave'},
   v3: {name: 'Lemonn v3 dual session', c: '#6366f1', icon: 'split'},
   adaptive: {name: 'Adaptive strangle', c: '#06b6d4', icon: 'bolt'},
-  hm: {name: 'Hilega-Milega weekly F&O alerts', c: '#10b981', icon: 'spread'},
+  hm: {name: 'Hilega-Milega weekly NIFTY 500 alerts', c: '#10b981', icon: 'spread'},
   hmp: {name: 'Hilega-Milega swing, paper', c: '#14b8a6', icon: 'paper'},
   hmh: {name: 'Hilega-Milega daily F&O scan', c: '#22c55e', icon: 'bolt'},
   shop: {name: 'RSI shopping list', c: '#db2777', icon: 'shop'},
@@ -1210,11 +1210,13 @@ function render() {
     cards('hm-cards', [['Open buy signals (all)', hs.open_all, 'n'], ['Live open / closed', (hs.open_live ?? '—') + ' / ' + (hs.closed_live ?? '—')],
       ['Live open P&L', hs.open_pnl, 'rs', 1], ['Live booked P&L', hs.booked_pnl, 'rs', 1], ['Win rate, closed (net)', hs.win_rate, 'pct'],
       ['Average closed signal (net)', hs.avg_net, 'pct', 1], ['Average vs NIFTY, same weeks', hs.vs_nifty, 'pct', 1],
-      ['Last week ending', hs.week || null], ['Last week buys / sells', (hs.buys ?? '—') + ' / ' + (hs.sells ?? '—')]]);
+      ['Last week ending', hs.week || null], ['Last week buys / sells / +50% targets', (hs.buys ?? '—') + ' / ' + (hs.sells ?? '—') + ' / ' + (hs.targets ?? '—')],
+      ['NIFTY filter (10-week EMA)', hs.market ? String(hs.market).split(' ')[0] : null], ['+50% targets hit, all time', hs.targets_total, 'n']]);
+    $('hm-filter').textContent = hs.market ? `Week ending ${hs.week}: NIFTY ${fmt(hs.nifty)} vs 10-week EMA ${fmt(hs.nifty_ema10)} → ${hs.market}` + (hs.blocked ? ` · ${hs.blocked} buy signal(s) not taken` : '') : '';
     chart('hm-chart', hm.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Live signal P&L', empty: 'No weekly rows yet. The first run is Friday evening after the close.'});
-    table('hm-open', hm.open, [['symbol', 'Symbol'], ['status', 'Status'], ['source', 'Source'], ['buy_signal_week', 'Buy signal week'], ['entry_date_next_open', 'Entry date'], ['entry_price', 'Entry', 'p'], ['last_price', 'Last', 'p'], ['return', 'Return %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n'], ['sell_signal_week', 'Sell signal week']], 'No open signals.');
-    table('hm-signals', hm.signals, [['alert_time_ist', 'Alert time'], ['signal_week', 'Week'], ['signal', 'Signal'], ['symbol', 'Symbol'], ['weekly_close', 'Close', 'p'], ['rsi_9', 'RSI', 'p'], ['green_ema3', 'Green', 'p'], ['red_wma21', 'Red', 'p'], ['3m_gain_at_signal', '3M %', 'p'], ['note', 'Note']], 'No alerts yet.');
-    table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['sell_signal_week', 'Sell signal week'], ['exit_date_next_open', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
+    table('hm-open', hm.open, [['symbol', 'Symbol'], ['status', 'Status'], ['source', 'Source'], ['buy_signal_week', 'Buy signal week'], ['momentum_score', 'Score', 'n'], ['entry_date_next_open', 'Entry date'], ['entry_price', 'Entry', 'p'], ['target_price_50', 'Target', 'p'], ['last_price', 'Last', 'p'], ['return', 'Return %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n'], ['sell_signal_week', 'Sell signal week']], 'No open signals.');
+    table('hm-signals', hm.signals, [['alert_time_ist', 'Alert time'], ['signal_week', 'Week'], ['signal', 'Signal'], ['symbol', 'Symbol'], ['weekly_close', 'Close', 'p'], ['rsi_9', 'RSI', 'p'], ['green_ema3', 'Green', 'p'], ['red_wma21', 'Red', 'p'], ['momentum_score', 'Score', 'n'], ['3m_gain', '3M %', 'p'], ['1y_gain', '1Y %', 'p'], ['note', 'Note']], 'No alerts yet.');
+    table('hm-closed', hm.closed, [['symbol', 'Symbol'], ['source', 'Source'], ['entry_date_next_open', 'Bought'], ['entry_price', 'Entry', 'p'], ['exit_reason', 'Why sold'], ['exit_date', 'Sold'], ['exit_price', 'Exit', 'p'], ['net_return_after_0_18_side', 'Net %', 'p'], ['nifty_same_period', 'NIFTY %', 'p'], ['net_vs_nifty', 'vs NIFTY %', 'p'], ['p_l_per_signal', 'P&L ₹', 'r'], ['weeks_held', 'Weeks', 'n']], 'No closed signals yet.');
   }
   if (vis('hmh')) {
     const h = d.hm_daily || {}, today = h.signals || [], hist = (h.history || []).filter((r) => r.day !== h.day);
@@ -1230,13 +1232,14 @@ function render() {
     const p = d.hmp || {summary: {}}, ps = p.summary || {}; banner('hmp', 'Paper', ['AngelOne prices']); playbook('hmp');
     cards('hmp-cards', [['Net worth', ps.net_worth, 'rs'], ['Total P&L', ps.total_p_l, 'rs', 1], ['Return on ₹40L', ps.return, 'pct', 1],
       ['Open P&L', ps.open_p_l, 'rs', 1], ['Booked P&L', ps.booked_p_l, 'rs', 1], ['Cash', ps.cash, 'rs'],
-      ['Open / closed', (ps.open_positions ?? '—') + ' / ' + (ps.closed_trades ?? '—')], ['Win rate, closed', ps.win_rate, 'pct'],
+      ['Slots used / closed', (ps.open_positions ?? '—') + '/' + (ps.slots ?? 15) + ' / ' + (ps.closed_trades ?? '—')], ['Win rate, closed', ps.win_rate, 'pct'],
+      ['+50% target exits', ps.target_exits, 'n'],
       ['Last update', ps.date || null]]);
     chart('hmp-chart', p.curve, {x: 'date', y: 'total', line: 'booked', lineName: 'booked', label: 'Paper P&L', empty: 'No paper runs yet. The VM runs at 9:25 am and 3:30 pm.'});
     pctChart(d, 'hmp');
-    table('hmp-open', p.open, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['buy_value', 'Cost ₹', 'r'], ['last_price', 'Last', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No open positions.');
-    table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['sell_signal_week', 'Sell signal week'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
-    table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['3m_gain_at_signal', '3M %', 'p'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
+    table('hmp-open', p.open, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['momentum_score', 'Score', 'n'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['target_price', 'Target', 'p'], ['qty', 'Qty', 'n'], ['buy_value', 'Cost ₹', 'r'], ['last_price', 'Last', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No open positions.');
+    table('hmp-closed', p.closed, [['symbol', 'Symbol'], ['buy_date', 'Bought'], ['buy_price', 'Buy price', 'p'], ['qty', 'Qty', 'n'], ['exit_reason', 'Why sold'], ['sell_date', 'Sold'], ['sell_price', 'Sell price', 'p'], ['p_l_after_charges', 'P&L ₹', 'r'], ['return', 'Return %', 'p'], ['days_held', 'Days', 'n']], 'No closed trades yet.');
+    table('hmp-skipped', p.skipped, [['symbol', 'Symbol'], ['buy_signal_week', 'Signal week'], ['momentum_score', 'Score', 'n'], ['buy_date', 'Day'], ['buy_price', 'Open', 'p'], ['note', 'Why skipped']], 'Nothing skipped.');
   }
   if (vis('sns')) {
     const sn = d.sns || {summary: {}, days: [], trades: [], daily: []}, ss = sn.summary || {}; banner('sns', S.sns ? S.sns.mode : 'Paper', ['AngelOne', 'mode and lots: Bot settings workflow']); playbook('sns');

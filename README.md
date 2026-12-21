@@ -96,8 +96,8 @@ only (today's Tue/Thu expiries): expiring contracts −₹3k (DD −₹80k), nex
 The next-expiry edge is fill-sensitive (next-week premiums are ~6x bigger; SENSEX next-week chain is thinner). The older Tradetron mirror (no hedges, expiry days traded, Tradetron fills) showed ₹9.04L.
 
 The ETF and Hilega-Milega numbers come from their own Python backtests (daily closes, delivery charges) and are not
-comparable rupee for rupee with the option strategies. Hilega-Milega's paper book takes every signal at ₹50k per buy,
-so it will differ from the 15-slot backtest.
+comparable rupee for rupee with the option strategies. Hilega-Milega's paper book uses the same 15 slots (net worth / 15)
+as its NIFTY 500 backtest.
 
 ### Adaptive Strangle (live)
 
@@ -315,12 +315,15 @@ so it will differ from the 15-slot backtest.
 
 ### Hilega-Milega weekly swing (alerts + paper)
 
-* **What:** weekly RSI(9) with its WMA21 ("red") and EMA3 ("green") on the point-in-time F&O stock list. Buy when the weekly
-  RSI first closes above 50 and above both lines; sell when the weekly RSI closes below 50. No target.
+* **What (NIFTY 500 best setup, from 19 Dec 2026):** weekly RSI(9) with its WMA21 ("red") and EMA3 ("green") on NIFTY 500
+  stocks with turnover above ₹20 cr. Buy when green crosses above red with RSI above 50, only while NIFTY 50 closes above its
+  10-week EMA; rank by momentum (13-week + 52-week return); sell when green closes below red or at +50%. No stop-loss.
 * **Alerts:** GitHub Actions every Friday 16:45 IST (`hilega-milega-weekly.yml`), every signal to Telegram + sheet tabs
   `HM_Trades`, `HM_Signals`, `HM_Weekly`.
-* **Paper book:** `hilega_milega/hm_paper.py` on the VM (09:25 / 15:30), ₹40L, ₹50k per buy at AngelOne's open price.
-* **Backtest (15 slots, 2016-2026):** 14.9% CAGR, max drawdown −26.7% (NIFTY 11.3%, −38.4%).
+* **Paper book:** `hilega_milega/hm_paper.py` on the VM (09:25 / 15:30), ₹40L in 15 slots (net worth / 15) at AngelOne's
+  open price, +50% target checked on daily highs.
+* **Backtest (point-in-time NIFTY 500, 15 slots, after costs and tax):** last 5 years 18.6% a year, worst fall −21.8%
+  (₹40L → ₹93.9L); 2016-2021 22.3%. The old F&O rule had 14.9% CAGR, −26.7% (2016-2026, before tax).
   **Tests:** `hilega_milega/test_hm_alerts.py`, `test_hm_paper.py`.
 
 ### Live P&L record (all bots)
@@ -558,7 +561,7 @@ caps the system journal at 200 MB and empties the apt cache on every boot.
   vm-deploy.yml             Manual: push startup.sh + secrets to VM metadata (optionally re-run it now)
   etf-dukan-check.yml       Manual: runs etf_dukan/check_setup.py on the VM
   run-tests.yml             Manual: run_all_tests.py on the VM (sanity, regression, read-only UAT) or on GitHub
-  hilega-milega-weekly.yml  Fri 16:45 IST (+ Sat/Mon back-ups): Hilega-Milega weekly F&O alerts to Telegram + sheet
+  hilega-milega-weekly.yml  Fri 16:45 IST (+ Sat/Mon back-ups): Hilega-Milega weekly NIFTY 500 alerts to Telegram + sheet
 startup.sh                  VM boot script: packages, clone/pull main, /etc/trade-config/config.env, crontab
 requirements.txt            Python packages for the root bots
 cleanup_logs.sh             Daily 09:00: old log folders, run locks, old state files, ETF caches, disk alert
@@ -594,7 +597,7 @@ tests/                      Offline tests of the root bots and helpers (run_all_
 etf_dukan/                  ETF ki Dukan bot, its own README, setup script and setup check
 dashboard/                  Strategy Desk: password-protected dashboard on port 8080, incl. the RSI shopping list tab
                             (your sheet + bottom-15 reversal check, news, option ideas, your own trades; see dashboard/README.md)
-hilega_milega/              Hilega-Milega weekly F&O alerts (alerts only, runs on GitHub, not the VM)
+hilega_milega/              Hilega-Milega weekly NIFTY 500 alerts (alerts only, runs on GitHub, not the VM) + paper bot
 sunshine_sunset/            Sunshine & Sunset NIFTY/SENSEX straddle on AngelOne, paper or live (see its README)
 macd_ha/                    MACD Heikin-Ashi 2h monthly NIFTY credit spread, positional, paper or live (see its README)
 sahi_btst/                  SAHI BTST option buying on NIFTY / BANKNIFTY / SENSEX, overnight, paper or live (see its README)

@@ -706,7 +706,7 @@
     ]
   },
   "hm": {
-    "tagline": "Weekly momentum on every F&O stock: buy the fresh RSI breakout, sell when RSI loses 50.",
+    "tagline": "Weekly momentum on NIFTY 500: buy when the green line crosses above red with RSI over 50, only while NIFTY is above its 10-week EMA; sell when green falls below red or at +50%.",
     "style": "Swing · alerts only",
     "facts": [
       [
@@ -715,7 +715,7 @@
       ],
       [
         "Universe",
-        "NSE F&O stocks"
+        "NIFTY 500, 20-day turnover > ₹20 cr"
       ],
       [
         "Chart",
@@ -728,6 +728,10 @@
       [
         "Costs",
         "0.18% a side"
+      ],
+      [
+        "Since",
+        "Week ending 24 Dec 2026 (old F&O rules archived)"
       ]
     ],
     "timelines": [
@@ -758,57 +762,66 @@
         "kind": "universe",
         "title": "Indicator",
         "items": [
-          "Weekly RSI(9) with a green line (EMA 3 of RSI) and a red line (WMA 21 of RSI)."
+          "Weekly RSI(9) with a green line (EMA 3 of RSI) and a red line (WMA 21 of RSI).",
+          "Stocks: today's NIFTY 500 list from NSE (a saved copy if NSE can't be reached), 20-day average turnover above ₹20 crore."
+        ]
+      },
+      {
+        "kind": "filter",
+        "title": "Market filter",
+        "items": [
+          "New buys only when the NIFTY 50 weekly close is above its 10-week EMA. When it is below, buy signals are listed as 'not taken'. Open positions are kept."
         ]
       },
       {
         "kind": "entry",
         "title": "Buy",
         "items": [
-          "First week the RSI closes above 50 and above both lines.",
-          "Filled at the next open (normally Monday)."
+          "The week the green line crosses above the red line and RSI closes above 50.",
+          "Ranked by momentum score (average rank of 13-week and 52-week return, 0-100); filled at the next open (normally Monday)."
         ]
       },
       {
         "kind": "exit",
         "title": "Sell",
         "items": [
-          "Weekly RSI closes below 50; sold at the next open."
-        ]
-      },
-      {
-        "kind": "sl",
-        "title": "Stop loss",
-        "items": [
-          "None: the weekly RSI exit is the only exit."
+          "Weekly green line closes below the red line; sold at the next open.",
+          "A weekly RSI drop below 50 is shown as WATCH only, no action."
         ]
       },
       {
         "kind": "target",
         "title": "Target",
         "items": [
-          "None (a +30% target was tested and did not help)."
+          "+50% from the entry price, sold on the day the high reaches it (at the target, or the open if it opens above)."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "None: fixed 8-20% stops and 15-20% trailing stops all lowered returns in the backtest."
         ]
       },
       {
         "kind": "size",
         "title": "Sizing",
         "items": [
-          "Every signal, no cap, each measured on a notional ₹1 lakh, net of 0.18% a side.",
-          "Performance counts live signals only (from the week ending 27 Nov 2026). Backtest seed rows were already in a buy state when tracking began and still get sell alerts."
+          "Every signal, no cap, each measured on a notional ₹1 lakh, net of 0.18% a side. The paper bot applies the 15-slot limit.",
+          "Backtest (point-in-time NIFTY 500, last 5 years): ₹40L → ₹93.9L after costs and tax, 18.6% a year, worst fall −21.8%; 2016-21 22.3% a year."
         ]
       },
       {
         "kind": "note",
         "title": "Alert",
         "items": [
-          "Telegram shows live sells and the top 5 buys by 3-month gain; the rest are listed on one line."
+          "Telegram shows the NIFTY filter, live sells, +50% targets and the top 15 buys by momentum score; the rest are listed on one line."
         ]
       }
     ]
   },
   "hmp": {
-    "tagline": "The weekly Hilega-Milega signals, traded on paper with ₹40 lakh.",
+    "tagline": "The weekly NIFTY 500 Hilega-Milega signals, traded on paper with ₹40 lakh in 15 slots.",
     "style": "Swing · paper",
     "facts": [
       [
@@ -821,11 +834,11 @@
       ],
       [
         "Per buy",
-        "₹50,000"
+        "Net worth / 15 (15 slots)"
       ],
       [
         "Started",
-        "Signals of week ending 27 Nov 2026"
+        "Signals of week ending 24 Dec 2026"
       ],
       [
         "Bot",
@@ -845,8 +858,8 @@
             "Buys and sells at the opening price"
           ],
           [
-            "15:30",
-            "Marks positions to market (daily)"
+            "09:25 and 15:30",
+            "+50% target check on daily highs, positions marked to market"
           ]
         ]
       }
@@ -856,44 +869,46 @@
         "kind": "entry",
         "title": "Buy",
         "items": [
-          "Every buy signal from the weekly alerts, at AngelOne's opening price on the first trading day after the signal week.",
-          "When cash is short the biggest 3-month gain goes first and the rest are skipped."
+          "Buy signals from the weekly alerts (sent only while NIFTY is above its 10-week EMA), at AngelOne's opening price on the first trading day after the signal week.",
+          "Highest momentum score first, into free slots only; the rest are skipped (no free slot)."
         ]
       },
       {
         "kind": "exit",
         "title": "Sell",
         "items": [
-          "Whole position when the weekly RSI closes below 50."
-        ]
-      },
-      {
-        "kind": "sl",
-        "title": "Stop loss",
-        "items": [
-          "None: the RSI exit only."
+          "Whole position when the weekly green line closes below red, at the next open."
         ]
       },
       {
         "kind": "target",
         "title": "Target",
         "items": [
-          "No profit target."
+          "+50%: sold at the target on the day AngelOne's daily high reaches it (or the open, if it opens above)."
+        ]
+      },
+      {
+        "kind": "sl",
+        "title": "Stop loss",
+        "items": [
+          "None."
         ]
       },
       {
         "kind": "size",
         "title": "Sizing and costs",
         "items": [
-          "₹50,000 per buy in whole shares from ₹40 lakh.",
-          "P&L is after estimated AngelOne delivery charges."
+          "Each buy is net worth / 15 in whole shares, capped by cash, so gains are reinvested.",
+          "P&L is after estimated AngelOne delivery charges.",
+          "Backtest (point-in-time NIFTY 500, last 5 years): ₹40L → ₹93.9L after costs and tax, 18.6% a year, worst fall −21.8%; 2016-21 22.3% a year."
         ]
       },
       {
         "kind": "note",
         "title": "Mode",
         "items": [
-          "Paper only, no real orders. The VM updates the HM_Paper_ tabs at 9:25 am and 3:30 pm."
+          "Paper only, no real orders. The VM updates the HM_Paper_ tabs at 9:25 am and 3:30 pm.",
+          "The old F&O paper account (₹50k per buy, no target) was archived to state/paper_state_v1.json when the rules changed."
         ]
       }
     ]

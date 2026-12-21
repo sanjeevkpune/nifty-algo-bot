@@ -43,7 +43,42 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))          # repo root, for notify.py
-from hm_alerts import UA, MIN_TURNOVER, fetch_fno_list, indic, log  # noqa: E402
+from hm_alerts import UA, indic, log  # noqa: E402
+
+MIN_TURNOVER = 5e7                     # Rs 5 crore, 20-day average (F&O scan; the weekly alerts moved to NIFTY 500)
+
+
+# F&O list (the weekly alerts used it until 19 Dec 2026; this daily scan still scans F&O stocks)
+def parse_mktlots(text):
+    """fo_mktlots.csv: index rows first, then a 'Symbol' header row, then the stocks."""
+    rows = [[x.strip() for x in line.split(",")] for line in text.splitlines()]
+    start = next((i for i, r in enumerate(rows) if len(r) > 1 and r[1] == "Symbol"), None)
+    if start is None:
+        return []
+    out = []
+    for r in rows[start + 1:]:
+        if len(r) > 1 and r[1] and r[1] not in out:
+            out.append(r[1])
+    return out
+
+
+def fetch_fno_list(state):
+    import requests
+    try:
+        s = requests.Session()
+        s.headers.update(UA)
+        r = s.get("https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv", timeout=20)
+        syms = parse_mktlots(r.text) if r.status_code == 200 else []
+        if len(syms) >= 100:
+            return syms, f"NSE ({len(syms)} stocks, read today)"
+        log(f"NSE list: status {r.status_code}, {len(syms)} symbols")
+    except Exception as e:
+        log(f"NSE list failed: {e}")
+    if state.get("fno_list"):
+        return state["fno_list"], f"⚠️ NSE not reachable, using the list saved on {state.get('fno_list_date')}"
+    with open(os.path.join(HERE, "fno_list.txt")) as f:
+        syms = [x.strip() for x in f if x.strip() and not x.startswith("#")]
+    return syms, "⚠️ NSE not reachable, using the list in the repo (fno_list.txt, Nov 2026)"
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 STATE = os.environ.get("HMD_STATE", os.path.join(HERE, "state", "hm_daily.json"))

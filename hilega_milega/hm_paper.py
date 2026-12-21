@@ -2,22 +2,27 @@
 """
 Hilega-Milega PAPER trading on AngelOne prices  --  PAPER ONLY, this script never places an order.
 
-It follows the weekly alerts (hm_alerts.py, GitHub Actions, Friday evening). Every BUY / SELL signal
-from the week ending HM_PAPER_START_WEEK onwards is "filled" at AngelOne's opening price of the first
-trading day after the signal week (normally Monday), the same fill the alerts and the backtest use.
+It follows the weekly NIFTY 500 alerts (hm_alerts.py, GitHub Actions, Friday evening). Every BUY / SELL
+signal from the week ending HM_PAPER_START_WEEK onwards is "filled" at AngelOne's opening price of the
+first trading day after the signal week (normally Monday), the same fill the alerts and the backtest use.
 
-Rules (user, 30 Nov 2026):
-  * capital Rs 40 lakh (HM_PAPER_CAPITAL), Rs 50,000 per buy (HM_PAPER_PER_BUY), whole shares
-  * every buy signal is taken while cash lasts; when cash is short the biggest 3-month gain goes first,
-    the rest are logged as SKIPPED (no cash)
-  * sell the whole position when the alert says SELL (weekly RSI(9) closed below 50); no profit target
+Rules = the NIFTY 500 "best setup" (backtest 19 Dec 2026, user chose it the same day):
+  * capital Rs 40 lakh (HM_PAPER_CAPITAL), 15 slots (HM_PAPER_SLOTS): each buy is net worth / 15
+    (capped by cash), whole shares, so gains are reinvested
+  * the alerts only send BUYs while NIFTY 50 closes above its 10-week EMA; when there are more BUYs than
+    free slots the highest momentum score (avg rank of 13-week + 52-week return) goes first, the rest are
+    logged as SKIPPED (no free slot)
+  * sell the whole position when the alert says SELL (weekly green line closed below red), or at +50%:
+    checked on AngelOne daily highs, filled at the target (or the open if it opened above); no stop-loss
   * charges: AngelOne delivery estimate (Rs 20 or 0.1% brokerage, STT, stamp, exchange, SEBI, GST),
     same formula as the ETF bot
+  * a state from the old F&O rules (version 1) is moved to state/paper_state_v1.json and a fresh
+    account starts
 
 Runs on the trading VM (cron 09:25 and 15:30 IST, Mon-Fri, from setup_vm_extras.sh). Each run:
   1. reads the alert state from the branch `hilega-milega-state` (public raw GitHub URL),
   2. logs in to AngelOne (data only), fills any signal whose fill day has come,
-  3. marks open positions at AngelOne LTP,
+  3. sells positions that reached +50%, marks the rest at AngelOne LTP,
   4. writes tabs HM_Paper_Trades / HM_Paper_Daily of the V2 sheet (+ hidden HM_Paper_State backup),
   5. sends a Telegram message when something was bought, sold or skipped.
 Runs are idempotent: a late run (e.g. Tuesday) still fills Monday's signals at Monday's open.
@@ -27,7 +32,7 @@ Usage:  python3 hilega_milega/hm_paper.py            run
         python3 hilega_milega/hm_paper.py --print    run but no Telegram / sheet writes (state still saved)
 
 Settings (env or /etc/trade-config/config.env): HM_PAPER_ENABLED (1), HM_PAPER_CAPITAL (4000000),
-HM_PAPER_PER_BUY (50000), HM_PAPER_START_WEEK (2026-11-27), HM_ALERT_STATE_URL / HM_ALERT_STATE_FILE,
+HM_PAPER_SLOTS (15), HM_PAPER_START_WEEK (2026-12-24), HM_ALERT_STATE_URL / HM_ALERT_STATE_FILE,
 HM_PAPER_STATE (state file), GSHEET_ID_V2, SERVICE_ACCOUNT_FILE, API_KEY / CLIENT_CODE / PIN / TOTP_SECRET
 (HM_* versions of the four win if set).
 """
@@ -70,8 +75,9 @@ def env(name, default=None):
 
 ENABLED = env("HM_PAPER_ENABLED", "1") not in ("0", "false", "no")
 CAPITAL = float(env("HM_PAPER_CAPITAL", "4000000"))
-PER_BUY = float(env("HM_PAPER_PER_BUY", "50000"))
-START_WEEK = env("HM_PAPER_START_WEEK", "2026-11-27")
+SLOTS = max(1, int(float(env("HM_PAPER_SLOTS", "15"))))
+TARGET = 0.50                     # +50% profit target, same as the alerts
+START_WEEK = env("HM_PAPER_START_WEEK", "2026-12-24")    # first NIFTY 500 week (25 Dec is a holiday: week ends Thu 24)
 ALERT_URL = env("HM_ALERT_STATE_URL",
                 "https://raw.githubusercontent.com/sanjeevkpune/nifty-algo-bot/hilega-milega-state/state.json")
 ALERT_FILE = env("HM_ALERT_STATE_FILE")
@@ -222,6 +228,18 @@ class Broker:
                     return today.isoformat(), float(c[1])
         return None
 
+    def daily_bars(self, sym, frm, to):
+        """[(date, open, high)] of daily candles from `frm` to `to` (dates). None = no data."""
+        tok = self.tokens.get(sym)
+        if not tok or frm > to:
+            return None
+        rows = self._candles(tok, "ONE_DAY", f"{frm} 09:15", f"{to} 15:30")
+        time.sleep(0.4)
+        if rows is None:
+            return None
+        return [(str(c[0])[:10], float(c[1]), float(c[2])) for c in sorted(rows, key=lambda c: str(c[0]))
+                if float(c[1]) > 0]
+
     def ltp_many(self, syms):
         toks = {self.tokens[s]: s for s in syms if s in self.tokens}
         out, items = {}, list(toks)
@@ -243,10 +261,32 @@ class Broker:
 
 
 # ------------------------------------------------------------------ state
+STATE_VERSION = 2                 # 2 = NIFTY 500 best setup (15 slots, +50% target)
+
+
 def new_state():
-    return {"version": 1, "mode": "paper", "capital": CAPITAL, "per_buy": PER_BUY, "start_week": START_WEEK,
-            "started": now_ist().strftime("%Y-%m-%d %H:%M"), "cash": CAPITAL, "realised": 0.0,
-            "positions": {}, "trades": [], "done": [], "daily": [], "last_run": None}
+    return {"version": STATE_VERSION, "rules": "n500-best-setup", "mode": "paper", "capital": CAPITAL, "slots": SLOTS,
+            "start_week": START_WEEK, "started": now_ist().strftime("%Y-%m-%d %H:%M"), "cash": CAPITAL,
+            "realised": 0.0, "positions": {}, "trades": [], "done": [], "daily": [], "last_run": None}
+
+
+def migrate(st):
+    """A state from the old F&O rules (Rs 50k per buy, no target) is archived and a fresh account starts."""
+    if st.get("version", 1) >= STATE_VERSION:
+        return st, None
+    arch = os.path.join(os.path.dirname(STATE_FILE), "paper_state_v1.json")
+    try:
+        os.makedirs(os.path.dirname(arch), exist_ok=True)
+        with open(arch, "w") as f:
+            json.dump(st, f, indent=1, default=str)
+    except OSError as e:
+        log(f"could not archive the old paper state: {e}")
+    b = book(st) if st.get("trades") is not None and "capital" in st else {}
+    note = (f"Switched to the NIFTY 500 best setup: the old F&O paper account (net worth "
+            f"{lakh(b['net_worth']) if b.get('net_worth') else '?'}, {b.get('open', 0)} open) is archived and a fresh "
+            f"{lakh(CAPITAL)} account starts with {SLOTS} slots from the week ending {START_WEEK}.")
+    log(note)
+    return new_state(), note
 
 
 def load_state(sheet):
@@ -288,7 +328,7 @@ def fetch_alert_state():
 
 
 def actionable(alert, st):
-    """BUY / SELL alert lines not yet handled, oldest week first; per week sells first, buys by 3M gain."""
+    """BUY / SELL alert lines not yet handled, oldest week first; per week sells first, buys by momentum score."""
     done, out = set(st["done"]), []
     for s in alert.get("signals", []):
         kind = s.get("signal")
@@ -299,12 +339,61 @@ def actionable(alert, st):
             continue
         done.add(key)
         out.append(dict(s, key=key))
-    out.sort(key=lambda s: (s["signal_week"], s["signal"] != "SELL", -(s.get("roc63_pct") or -1e9)))
+    sc = lambda s: s.get("score") if s.get("score") is not None else -1e9
+    out.sort(key=lambda s: (s["signal_week"], s["signal"] != "SELL", -sc(s)))
     return out
 
 
 def held_days(d0, d1):
     return (dt.date.fromisoformat(d1) - dt.date.fromisoformat(d0)).days
+
+
+def net_worth(st):
+    return st["cash"] + sum(p["qty"] * p.get("last_px", p["entry_px"]) for p in st["positions"].values())
+
+
+def close_position(st, sym, day, px, reason, extra=None):
+    pos = st["positions"].pop(sym)
+    qty = pos["qty"]
+    value = qty * px
+    ch = charge("SELL", value)
+    pnl = value - ch - pos["cost"]
+    st["cash"] += value - ch
+    st["realised"] += pnl
+    t = next(t for t in st["trades"] if t["id"] == pos["id"])
+    t.update(status="CLOSED", exit_reason=reason, exit_date=day, exit_px=r2(px), sell_value=r2(value), sell_charges=ch,
+             last_px=r2(px), pnl=r2(pnl), ret_pct=r2(pnl / pos["cost"] * 100),
+             days_held=held_days(pos["entry_date"], day), **(extra or {}))
+    return {"kind": "TARGET" if reason.startswith("+") else "SELL", "sym": sym, "qty": qty, "px": px, "date": day,
+            "pnl": pnl, "ret_pct": pnl / pos["cost"] * 100, "entry_px": pos["entry_px"]}
+
+
+def check_targets(st, broker, today, ltp=None):
+    """+50% target on AngelOne daily highs since the last check (fill at target, or the open if it opened above).
+    Today's candle may not be published yet during market hours: then LTP at or above the target sells at LTP."""
+    events = []
+    for sym in list(st["positions"]):
+        p = st["positions"][sym]
+        tgt = p.get("target_px") or p["entry_px"] * (1 + TARGET)
+        frm = (dt.date.fromisoformat(p["checked_to"]) + dt.timedelta(days=1)) if p.get("checked_to") \
+            else dt.date.fromisoformat(p["entry_date"])
+        hit = None
+        bars = broker.daily_bars(sym, frm, today) if frm <= today else []
+        for d, o, h in bars or []:
+            if d < frm.isoformat():
+                continue
+            if h >= tgt:
+                hit = (d, tgt if d == p["entry_date"] else max(o, tgt))
+                break
+        if bars is not None and not hit:
+            done = [d for d, _, _ in bars if d < today.isoformat()]
+            if done:
+                p["checked_to"] = max(done)
+        if not hit and ltp and ltp.get(sym, 0) >= tgt:
+            hit = (today.isoformat(), ltp[sym])
+        if hit:
+            events.append(close_position(st, sym, hit[0], hit[1], "+50% target"))
+    return events
 
 
 def process(st, acts, broker, today):
@@ -330,50 +419,43 @@ def process(st, acts, broker, today):
             continue                                # not yet: try again next run
         day, px = fill
         if s["signal"] == "SELL":
-            qty = pos["qty"]
-            value = qty * px
-            ch = charge("SELL", value)
-            pnl = value - ch - pos["cost"]
-            st["cash"] += value - ch
-            st["realised"] += pnl
-            t = next(t for t in st["trades"] if t["id"] == pos["id"])
-            t.update(status="CLOSED", sell_signal_week=week, sell_rsi=s.get("rsi"), exit_date=day, exit_px=r2(px),
-                     sell_value=r2(value), sell_charges=ch, last_px=r2(px), pnl=r2(pnl), ret_pct=r2(pnl / pos["cost"] * 100),
-                     days_held=held_days(pos["entry_date"], day))
-            st["positions"].pop(sym)
-            events.append({"kind": "SELL", "sym": sym, "qty": qty, "px": px, "date": day, "pnl": pnl,
-                           "ret_pct": pnl / pos["cost"] * 100, "entry_px": pos["entry_px"]})
+            events.append(close_position(st, sym, day, px, "green below red",
+                                         dict(sell_signal_week=week, sell_rsi=s.get("rsi"))))
+        elif len(st["positions"]) >= st.get("slots", SLOTS):
+            st["trades"].append(skip_row(s, f"no free slot ({st.get('slots', SLOTS)} held)", day, px))
+            events.append({"kind": "SKIP", "sym": sym, "note": "no free slot"})
         else:
-            qty = int(PER_BUY // px)
+            size = net_worth(st) / st.get("slots", SLOTS)
+            qty = int(min(size, st["cash"] / 1.002) // px)        # keep a little cash back for charges
             if qty < 1:
-                st["trades"].append(skip_row(s, f"price ₹{px:,.0f} is above ₹{PER_BUY:,.0f} per buy", day, px))
-                events.append({"kind": "SKIP", "sym": sym, "note": f"price ₹{px:,.0f} above ₹{PER_BUY:,.0f}"})
+                note = f"price ₹{px:,.0f} is above the slot size (₹{size:,.0f})" if px > size else f"not enough cash (₹{st['cash']:,.0f} left)"
+                st["trades"].append(skip_row(s, note, day, px))
+                events.append({"kind": "SKIP", "sym": sym, "note": note})
             else:
                 value = qty * px
                 ch = charge("BUY", value)
-                if st["cash"] < value + ch:
-                    st["trades"].append(skip_row(s, f"not enough cash (₹{st['cash']:,.0f} left)", day, px))
-                    events.append({"kind": "SKIP", "sym": sym, "note": "not enough cash"})
-                else:
-                    tid = f"{sym}-{week}"
-                    st["cash"] -= value + ch
-                    st["positions"][sym] = {"id": tid, "qty": qty, "entry_date": day, "entry_px": px,
-                                            "cost": value + ch, "signal_week": week, "last_px": px}
-                    st["trades"].append({"id": tid, "sym": sym, "status": "OPEN", "signal_week": week,
-                                         "buy_rsi": s.get("rsi"), "roc63_pct": s.get("roc63_pct"), "entry_date": day,
-                                         "entry_px": r2(px), "qty": qty, "buy_value": r2(value), "buy_charges": ch,
-                                         "sell_signal_week": None, "sell_rsi": None, "exit_date": None, "exit_px": None,
-                                         "sell_value": None, "sell_charges": None, "last_px": r2(px), "pnl": None,
-                                         "ret_pct": None, "days_held": 0, "note": ""})
-                    events.append({"kind": "BUY", "sym": sym, "qty": qty, "px": px, "date": day, "value": value,
-                                   "roc63_pct": s.get("roc63_pct")})
+                tid = f"{sym}-{week}"
+                st["cash"] -= value + ch
+                st["positions"][sym] = {"id": tid, "qty": qty, "entry_date": day, "entry_px": px, "cost": value + ch,
+                                        "signal_week": week, "last_px": px, "target_px": r2(px * (1 + TARGET)),
+                                        "checked_to": None}
+                st["trades"].append({"id": tid, "sym": sym, "status": "OPEN", "signal_week": week,
+                                     "buy_rsi": s.get("rsi"), "score": s.get("score"), "roc52w_pct": s.get("roc52w_pct"),
+                                     "entry_date": day, "entry_px": r2(px), "target_px": r2(px * (1 + TARGET)), "qty": qty,
+                                     "buy_value": r2(value), "buy_charges": ch, "sell_signal_week": None, "sell_rsi": None,
+                                     "exit_reason": None, "exit_date": None, "exit_px": None, "sell_value": None,
+                                     "sell_charges": None, "last_px": r2(px), "pnl": None, "ret_pct": None, "days_held": 0,
+                                     "note": f"slot {len(st['positions'])}/{st.get('slots', SLOTS)}"})
+                events.append({"kind": "BUY", "sym": sym, "qty": qty, "px": px, "date": day, "value": value,
+                               "score": s.get("score")})
         st["done"].append(s["key"])
     return events
 
 
 def skip_row(s, note, day=None, px=None):
     return {"id": f"{s['sym']}-{s['signal_week']}", "sym": s["sym"], "status": "SKIPPED", "signal_week": s["signal_week"],
-            "buy_rsi": s.get("rsi"), "roc63_pct": s.get("roc63_pct"), "entry_date": day, "entry_px": r2(px) if px else None,
+            "buy_rsi": s.get("rsi"), "score": s.get("score"), "roc52w_pct": s.get("roc52w_pct"), "entry_date": day,
+            "entry_px": r2(px) if px else None,
             "qty": 0, "note": note}
 
 
@@ -400,6 +482,7 @@ def book(st):
     return {"cash": r2(st["cash"], 0), "invested": r2(invested, 0), "value": r2(value, 0), "open_pnl": r2(open_pnl, 0),
             "realised": r2(st["realised"], 0), "total_pnl": r2(total, 0), "net_worth": r2(st["capital"] + total, 0),
             "return_pct": r2(total / st["capital"] * 100), "open": len(st["positions"]), "closed": len(closed),
+            "slots": st.get("slots", SLOTS), "targets": sum(1 for t in closed if t.get("exit_reason") == "+50% target"),
             "win_rate_pct": r2(wins / len(closed) * 100, 1) if closed else None,
             "skipped": sum(1 for t in st["trades"] if t["status"] == "SKIPPED")}
 
@@ -412,17 +495,18 @@ def daily_row(st, today):
 
 
 # ------------------------------------------------------------------ Google Sheet
-TRADE_HEAD = ["Trade id", "Symbol", "Status", "Buy signal week", "Buy RSI", "3M gain % at signal", "Buy date", "Buy price",
-              "Qty", "Buy value ₹", "Buy charges ₹", "Sell signal week", "Sell RSI", "Sell date", "Sell price",
-              "Sell value ₹", "Sell charges ₹", "Last price", "P&L ₹ (after charges)", "Return %", "Days held", "Note"]
-TRADE_KEYS = ["id", "sym", "status", "signal_week", "buy_rsi", "roc63_pct", "entry_date", "entry_px", "qty", "buy_value",
-              "buy_charges", "sell_signal_week", "sell_rsi", "exit_date", "exit_px", "sell_value", "sell_charges", "last_px",
-              "pnl", "ret_pct", "days_held", "note"]
+TRADE_HEAD = ["Trade id", "Symbol", "Status", "Buy signal week", "Buy RSI", "Momentum score", "1Y gain % at signal",
+              "Buy date", "Buy price", "Target price", "Qty", "Buy value ₹", "Buy charges ₹", "Sell signal week", "Sell RSI",
+              "Exit reason", "Sell date", "Sell price", "Sell value ₹", "Sell charges ₹", "Last price",
+              "P&L ₹ (after charges)", "Return %", "Days held", "Note"]
+TRADE_KEYS = ["id", "sym", "status", "signal_week", "buy_rsi", "score", "roc52w_pct", "entry_date", "entry_px", "target_px",
+              "qty", "buy_value", "buy_charges", "sell_signal_week", "sell_rsi", "exit_reason", "exit_date", "exit_px",
+              "sell_value", "sell_charges", "last_px", "pnl", "ret_pct", "days_held", "note"]
 DAILY_HEAD = ["Date", "Time (IST)", "Capital ₹", "Cash ₹", "Invested ₹ (cost)", "Market value ₹", "Open P&L ₹",
               "Booked P&L ₹", "Total P&L ₹", "Net worth ₹", "Return %", "Open positions", "Closed trades", "Win rate %",
-              "Skipped signals"]
+              "Skipped signals", "Slots", "Target exits"]
 DAILY_KEYS = ["date", "time", "capital", "cash", "invested", "value", "open_pnl", "realised", "total_pnl", "net_worth",
-              "return_pct", "open", "closed", "win_rate_pct", "skipped"]
+              "return_pct", "open", "closed", "win_rate_pct", "skipped", "slots", "targets"]
 STATE_TAB = "HM_Paper_State"
 
 
@@ -499,23 +583,31 @@ def lakh(x):
     return f"₹{x / 1e5:,.2f}L"
 
 
-def message(st, events, today):
+def message(st, events, today, note=None):
     b = book(st)
-    L = [f"🧪 Hilega-Milega PAPER (AngelOne prices) · {today:%a %d %b %Y}"]
+    L = [f"🧪 Hilega-Milega PAPER · NIFTY 500 (AngelOne prices) · {today:%a %d %b %Y}"]
+    if note:
+        L.append("ℹ️ " + note)
     sells = [e for e in events if e["kind"] == "SELL"]
+    tgts = [e for e in events if e["kind"] == "TARGET"]
     buys = [e for e in events if e["kind"] == "BUY"]
     skips = [e for e in events if e["kind"] in ("SKIP", "SELL-STUCK")]
     if sells:
         L.append(f"🔴 Sold {len(sells)} at the open:")
         L += [f"• {e['sym']} {e['qty']} @ {e['px']:,.2f} (bought {e['entry_px']:,.2f}) → ₹{e['pnl']:+,.0f} ({e['ret_pct']:+.1f}%)"
               for e in sells]
+    if tgts:
+        L.append(f"🎯 +50% target hit, sold {len(tgts)}:")
+        L += [f"• {e['sym']} {e['qty']} @ {e['px']:,.2f} on {e['date']} (bought {e['entry_px']:,.2f}) → ₹{e['pnl']:+,.0f}"
+              for e in tgts]
     if buys:
-        L.append(f"🟢 Bought {len(buys)} at the open (₹{PER_BUY / 1000:,.0f}k each):")
-        L += [f"• {e['sym']} {e['qty']} @ {e['px']:,.2f}" for e in buys]
+        L.append(f"🟢 Bought {len(buys)} at the open (net worth / {st.get('slots', SLOTS)} each, best momentum first):")
+        L += [f"• {e['sym']} {e['qty']} @ {e['px']:,.2f} = ₹{e['value']:,.0f}"
+              + (f" · score {e['score']:.0f}" if e.get("score") is not None else "") for e in buys]
     if skips:
         L.append("Skipped: " + ", ".join(f"{e['sym']} ({e['note']})" for e in skips))
     L.append(f"📊 Net worth {lakh(b['net_worth'])} ({b['return_pct']:+.2f}%) · cash {lakh(b['cash'])} · "
-             f"{b['open']} open (P&L ₹{b['open_pnl']:+,.0f}) · booked ₹{b['realised']:+,.0f}"
+             f"{b['open']}/{b['slots']} slots (P&L ₹{b['open_pnl']:+,.0f}) · booked ₹{b['realised']:+,.0f}"
              + (f" · {b['closed']} closed, {b['win_rate_pct']}% won" if b["closed"] else ""))
     L.append("Sheet tabs HM_Paper_Trades / HM_Paper_Daily · dashboard tab \"Hilega-Milega paper\". No real orders.")
     return "\n".join(L)
@@ -539,7 +631,7 @@ def run(print_only=False, broker=None, today=None):
         log(f"{today} is not a trading day")
         return 0
     sheet = None if print_only else open_sheet()
-    st = load_state(sheet)
+    st, switch_note = migrate(load_state(sheet))
     alert = fetch_alert_state()
     acts = actionable(alert, st)
     syms = sorted({a["sym"] for a in acts} | set(st["positions"]))
@@ -554,14 +646,16 @@ def run(print_only=False, broker=None, today=None):
             if missing:
                 log("not in AngelOne scrip master: " + ", ".join(missing))
             events = process(st, acts, broker, today)
-            mark(st, broker.ltp_many(list(st["positions"])), today)
+            ltp = broker.ltp_many(list(st["positions"]))
+            events += check_targets(st, broker, today, ltp)
+            mark(st, ltp, today)
     finally:
         if broker.smart is not None and not isinstance(broker, FakeBrokerBase):
             broker.logout()
     row = daily_row(st, today)
     st["last_run"] = now_ist().strftime("%Y-%m-%d %H:%M")
     save_state(st)
-    msg = message(st, events, today)
+    msg = message(st, events, today, switch_note)
     log("\n" + msg)
     log(f"book: {row}")
     if print_only:
@@ -574,8 +668,8 @@ def run(print_only=False, broker=None, today=None):
         except Exception as e:
             log(f"sheet write failed: {e}")
             note = f"\n⚠️ Google Sheet not updated: {str(e)[:150]}"
-    if events or note:
-        tg(msg + note, loud=bool([e for e in events if e["kind"] in ("BUY", "SELL")]) or None)
+    if events or note or switch_note:
+        tg(msg + note, loud=bool([e for e in events if e["kind"] in ("BUY", "SELL", "TARGET")]) or None)
     return 0
 
 
