@@ -297,10 +297,10 @@ as its NIFTY 500 backtest.
 * ETF ki Dukan ₹14.5L (₹14,500 buys) + Hilega-Milega NIFTY 500 ₹14.5L + liquid fund ₹9L pledged + ₹2L cash; the
   strategy mix on pledged margin (Start = "mix as chosen", Full = "about ₹1 lakh a month"); ₹1L a month out from
   month 7 (cash → liquid above margin → sell the larger equity pot). **Rules: `plan40l/RULEBOOK.md`.**
-* Bot settings `plan` = "₹40L Plan B: Start / Full lots" reports what it would change; it applies only with the repo
-  variable `PLAN40L_MODE=live` + LIVE. Cron `# PLAN40L`: 08:32 margin cover + reserve check, 15:57 pot values (V2 tab
-  `Plan40L`) + month-end withdrawal plan. Its own settings: repo variable `PLAN40L_SETTINGS`. Dashboard: Live desk
-  "₹40L Plan B" panel. **Tests:** `plan40l/test_plan40l.py`. (The ₹30L plan's crons are retired; `plan30l/` stays.)
+* Bot settings `plan` = "₹40L Plan B: Start / Full lots" reports what it would change; it applies only with the controller
+  switched to LIVE (dashboard) + LIVE typed. Cron `# PLAN40L`: 08:32 margin cover + reserve check, 15:57 pot values (V2 tab
+  `Plan40L`) + month-end withdrawal plan. Dashboard: Live desk "₹40L Plan B"
+  panel, which also has the controller switch, Start / Full lots and all plan settings (no repo variables). **Tests:** `plan40l/test_plan40l.py`. (The ₹30L plan's crons are retired; `plan30l/` stays.)
 
 ### ETF ki Dukan (₹40 lakh plan)
 
@@ -631,9 +631,9 @@ Secrets: `GCP_SA_KEY`, `API_KEY`, `CLIENT_CODE`, `PIN`, `TOTP_SECRET`, `DHAN_CLI
 `DHAN_TOTP_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GSHEET_ID_V2`, `EKD_API_KEY` (optional),
 `LEMONN_AO_API_KEY` (optional: separate SmartAPI app key for the Lemonn AngelOne bots).
 
-Variables (ETF bot): `EKD_PAPER_MODE`, `EKD_START_DATE`, `EKD_CAPITAL`, `EKD_GSHEET_ID`.
-Variables (₹40L Plan B): `PLAN40L_MODE` (live = the plan may change bots), `PLAN40L_SETTINGS` (`KEY=VALUE;...`, see
-`plan40l/README.md`). ₹30L plan: `PLAN30L_MODE`.
+Variables: none are needed. Settings are changed on the dashboard's Live desk (bots, strategy mix, ₹40L Plan B) and win over
+the older optional variables `EKD_PAPER_MODE`, `EKD_START_DATE`, `EKD_CAPITAL`. Others with working defaults:
+`EKD_GSHEET_ID`, `HM_PER_SIGNAL`, `PLAN30L_MODE` (old ₹30L plan).
 
 Non-secret bot settings (lots, filters, charges) are written into `config.env` by `startup.sh`.
 

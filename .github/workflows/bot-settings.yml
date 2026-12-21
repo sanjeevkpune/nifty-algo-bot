@@ -18,7 +18,8 @@ name: Bot settings (paper/live, lots)
 #                 and variables > Actions > Variables) AND confirm is LIVE.
 #                 "₹40L Plan B: Start lots / Full lots" (plan40l/plan40l.py, 19 Dec 2026): the strategy mix ON with the
 #                 "mix as chosen" (Start) or "about ₹1L a month" (Full) lots + ETF ₹14,500 per buy. Same paper rule,
-#                 with its own repo variable PLAN40L_MODE.
+#                 but its report-only / live switch is on the dashboard (Live desk), not a repo variable.
+#   plan_settings the ₹40L Plan B settings, "KEY=VALUE;KEY=VALUE". Normally sent by the dashboard's Live desk.
 #   mix           "Strategy mix ON" sets EVERY bot as the user's strategy mix says (mix12/mix12.py: four intraday sellers
 #                 paper, 45-21 / ORB / MACD 2 lots live, SAHI NIFTY + BANKNIFTY 1 lot live, the 4 new option buyers in
 #                 paper until switched) and allows new trades; "Strategy mix OFF" only stops NEW trades of the mix bots
@@ -130,6 +131,11 @@ on:
         required: false
         default: ''
         type: string
+      plan_settings:
+        description: '₹40L Plan B settings (use the dashboard Live desk instead), e.g. HM_PAPER_CAPITAL=1450000;PLAN40L_START_DATE=2027-01-01'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: bot-settings
@@ -178,7 +184,7 @@ jobs:
           MIX: ${{ github.event.inputs.mix }}
           MIX_PLAN: ${{ github.event.inputs.mix_plan }}
           PLAN30L_MODE: ${{ vars.PLAN30L_MODE }}
-          PLAN40L_MODE: ${{ vars.PLAN40L_MODE }}
+          PLAN_SETTINGS: ${{ github.event.inputs.plan_settings }}
         run: |
           export CURRENT="$(cat current.txt)" EKD_META="$(cat ekd_meta.txt)"
           python3 .github/scripts/bot_settings.py --out new.txt --summary summary.txt

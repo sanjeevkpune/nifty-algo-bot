@@ -289,6 +289,17 @@ def migrate(st):
     return new_state(), note
 
 
+def resize_unused(st):
+    """HM_PAPER_CAPITAL / HM_PAPER_SLOTS changed (dashboard, ₹40L Plan B settings) before the account's first trade:
+    take the new size. Once it has traded, the size stays, so the results stay comparable. -> note or None."""
+    if st.get("trades") or st.get("positions") or (st.get("capital"), st.get("slots")) == (CAPITAL, SLOTS):
+        return None
+    st.update(capital=CAPITAL, cash=CAPITAL, slots=SLOTS)
+    note = f"Paper account size changed before its first trade: {lakh(CAPITAL)}, {SLOTS} slots."
+    log(note)
+    return note
+
+
 def load_state(sheet):
     if os.path.exists(STATE_FILE):
         with open(STATE_FILE) as f:
@@ -632,6 +643,7 @@ def run(print_only=False, broker=None, today=None):
         return 0
     sheet = None if print_only else open_sheet()
     st, switch_note = migrate(load_state(sheet))
+    switch_note = switch_note or resize_unused(st)
     alert = fetch_alert_state()
     acts = actionable(alert, st)
     syms = sorted({a["sym"] for a in acts} | set(st["positions"]))

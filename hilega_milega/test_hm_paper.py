@@ -142,8 +142,19 @@ def test_migrate():
     check(SENT and "NIFTY 500" in SENT[0] and "archived" in SENT[0], "Telegram says the account was switched")
 
 
+def test_resize_before_first_trade():
+    st = P.new_state()
+    st.update(capital=4000000.0, cash=4000000.0, slots=15)
+    check(P.resize_unused(st) and (st["capital"], st["cash"], st["slots"]) == (P.CAPITAL, P.CAPITAL, P.SLOTS),
+          "unused account takes the new capital and slots")
+    check(P.resize_unused(st) is None, "same size: nothing to do")
+    st = dict(P.new_state(), capital=4000000.0, cash=3900000.0, trades=[{"id": "X-1"}])
+    check(P.resize_unused(st) is None and st["cash"] == 3900000.0, "an account that has traded keeps its size")
+
+
 if __name__ == "__main__":
     test_flow()
     test_migrate()
+    test_resize_before_first_trade()
     print("FAILED" if check.failed else "all passed")
     sys.exit(1 if check.failed else 0)

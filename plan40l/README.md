@@ -28,9 +28,14 @@ Sunset paper at 3 lots) + ETF ₹14,500 per buy (new and averaging). The ETF bot
 
 ## Settings
 
-Bot settings keys come from the workflow. Everything else goes in **one repo variable, `PLAN40L_SETTINGS`**
-(`KEY=VALUE;KEY=VALUE`, no commas), pushed by **Deploy to VM** as metadata `plan40l-settings` and written into
-`/etc/trade-config/config.env` by `setup_vm_extras.sh` on every boot. Only these keys are taken:
+**All on the dashboard: Live desk → ₹40L Plan B** (22 Dec 2026; no repo variables). The panel has the controller switch
+(report only / LIVE), Preview or Apply for the Start and Full lots, and a settings form. Each asks for the settings PIN, and
+for LIVE where real orders become possible. The page starts the **Bot settings** workflow, which checks the values
+(`PLAN_KEYS` in `.github/scripts/bot_settings.py`) and saves them in the VM metadata `bot-settings`. On every boot
+`setup_vm_extras.sh` writes them into `/etc/trade-config/config.env`; `EKD_CAPITAL` and `EKD_START_DATE` go to
+`setup_etf_dukan.sh`, which uses them only when it creates new ETF records. An emptied box goes back to the default.
+
+The rows marked * are not on the form; they are code defaults.
 
 | Key | Default | |
 |---|---|---|
@@ -39,16 +44,15 @@ Bot settings keys come from the workflow. Everything else goes in **one repo var
 | `PLAN40L_WITHDRAW_FROM_MONTH` | 7 | |
 | `PLAN40L_RESERVE_MONTHS` | 3 | months of withdrawals to keep spare above the margin need |
 | `PLAN40L_LIQUID_VALUE` | 900000 | used when no liquid fund is found in the AngelOne holdings |
-| `PLAN40L_LIQUID_SYMBOLS` | LIQUIDBEES,LIQUIDCASE,LIQUIDIETF,LIQUID1,LIQUIDADD,LIQUIDSBI,LIQUIDSHRI | holdings counted as the liquid fund; in `PLAN40L_SETTINGS` separate them with `+` (no commas there), e.g. `LIQUIDBEES+LIQUIDCASE` |
-| `PLAN40L_LIQUID_HAIRCUT` | 0.10 | |
-| `PLAN40L_LIQUID_IS_CASH` | 1 | pledged liquid fund counts as cash for the 50% rule (confirm with AngelOne) |
+| `PLAN40L_LIQUID_SYMBOLS` * | LIQUIDBEES,LIQUIDCASE,LIQUIDIETF,LIQUID1,LIQUIDADD,LIQUIDSBI,LIQUIDSHRI | holdings counted as the liquid fund |
+| `PLAN40L_LIQUID_HAIRCUT` * | 0.10 | |
+| `PLAN40L_LIQUID_IS_CASH` * | 1 | pledged liquid fund counts as cash for the 50% rule (confirm with AngelOne) |
 | `PLAN40L_CASH_KEEP` | 0 | cash never used for a withdrawal |
-| `PLAN40L_OTHER_VALUE` | 0 | ₹ held outside AngelOne that belongs to the plan |
-| `PLAN40L_MARGIN_<id>` | backtest peaks | per-lot margin / premium: s45 2,19,954, orb 81,508, mha 70,000, v4 1.6L, v3/sns/adaptive 1.5L, ce3 17,872, pe3 14,619, ce5 17,810, b62 13,387, sb_nifty 16,262, sb_banknifty 15,914, sb_sensex 12,000 |
-| `HM_PAPER_CAPITAL`, `HM_PAPER_SLOTS` | 4000000, 15 | Hilega-Milega pot (Plan B: 1450000) |
+| `PLAN40L_OTHER_VALUE` * | 0 | ₹ held outside AngelOne that belongs to the plan |
+| `PLAN40L_MARGIN_<id>` * | backtest peaks | per-lot margin / premium: s45 2,19,954, orb 81,508, mha 70,000, v4 1.6L, v3/sns/adaptive 1.5L, ce3 17,872, pe3 14,619, ce5 17,810, b62 13,387, sb_nifty 16,262, sb_banknifty 15,914, sb_sensex 12,000 |
+| `HM_PAPER_CAPITAL`, `HM_PAPER_SLOTS` | 4000000, 15 | Hilega-Milega pot (Plan B: 1450000); can change until the paper account's first trade |
 | `EKD_WITHDRAWAL` | 15000 | ETF bot's own withdrawal (Plan B: 0) |
-
-Example: `PLAN40L_START_DATE=2027-01-01;HM_PAPER_CAPITAL=1450000;EKD_WITHDRAWAL=0`
+| `EKD_CAPITAL`, `EKD_START_DATE` | 4000000, that day | used only when new ETF records are created (Plan B: 1450000) |
 
 Pot values: ETF = the ETF bot's ledger (cash + holdings at last price, paper or live as the bot runs), HM = the
 Hilega-Milega paper ledger, liquid = holdings in `PLAN40L_LIQUID_SYMBOLS` (else `PLAN40L_LIQUID_VALUE`), cash and open
@@ -57,10 +61,10 @@ MTM = AngelOne funds.
 ## Going live with the controller (later, only when you decide)
 
 1. Do the checklist in RULEBOOK.md section 8.
-2. Repo variable `PLAN40L_MODE` = `live`.
-3. Bot settings with `plan` = "₹40L Plan B: Start lots (mix as chosen)" and `confirm` = `LIVE`.
+2. Dashboard → Live desk → ₹40L Plan B → **Switch to LIVE** (PIN + LIVE).
+3. After the Telegram confirmation, **Apply Start lots** (PIN + LIVE).
 
-Delete the variable or set it to `paper` to go back to report-only.
+**Switch to report only** stops further changes; it does not undo bots already changed.
 
 ## Commands
 

@@ -18,7 +18,7 @@ Four parts:
     target_settings() = the strategy mix ON with that plan's lots (mix12.target_settings: 45-21 / ORB / MACD / SAHI
     live, option buyers keep their own paper/live, Adaptive / v3 / v4 / SnS paper) + ETF ₹14,500 per buy. The ETF
     bot's paper/live is never changed. The controller starts in PAPER: the workflow only REPORTS what it would
-    change. It applies only when the repo variable PLAN40L_MODE is "live" AND confirm is LIVE.
+    change. It applies only when the controller is switched to LIVE (dashboard Live desk) AND confirm is LIVE.
  2. MORNING COVER CHECK (cron 08:32 IST Mon-Fri, tag # PLAN40L, read-only):
         python3 plan40l/plan40l.py check
     AngelOne funds (rmsLimit: cash + pledged collateral) against the margin of the bots live now, Plan B Start and
@@ -105,8 +105,8 @@ POT_NAME = {"etf": "ETF ki Dukan", "hm": "Hilega-Milega NIFTY 500", "liquid": "L
 ETF_BUY = str(POTS["etf"] // 100)          # 14,500: the ETF pot is 100 parts (new and averaging buys)
 PRESETS = {"start": "base", "full": "1l"}  # Plan B preset -> mix12 plan id
 PRESET_NAME = {"start": "Start: Plan A lots (mix as chosen)", "full": "Full: about ₹1 lakh a month"}
-# Settings the plan wants outside bot-settings (repo variables / config.env). Reported, never changed here.
-SETUP = [  # (file, key, wanted, what); set through the repo variable PLAN40L_SETTINGS (see README)
+# Settings the plan wants outside the mix lots (config.env). Reported, never changed here.
+SETUP = [  # (file, key, wanted, what); set on the dashboard: Live desk, Plan B settings
     ("conf", "EKD_WITHDRAWAL", "0", "ETF bot's own monthly withdrawal (the plan takes ₹1L for the whole account)"),
     ("conf", "HM_PAPER_CAPITAL", "1450000", "Hilega-Milega capital"),
 ]

@@ -4,8 +4,8 @@ The whole setup in one place: where the ₹40 lakh sits, what each strategy does
 how the ₹1 lakh a month comes out, and the daily, monthly and yearly routine. Agreed 19 Dec 2026. The code that
 watches it is `plan40l/plan40l.py` (see `plan40l/README.md`).
 
-**Status: PAPER.** The controller only reports. Nothing changes in the bots until you set the repo variable
-`PLAN40L_MODE` = `live` and run Bot settings with `confirm` = `LIVE`.
+**Status: PAPER.** The controller only reports. Nothing changes in the bots until you switch the
+controller to LIVE and apply the lots, both on the dashboard (Live desk → ₹40L Plan B).
 
 ---
 
@@ -170,13 +170,12 @@ Step back to Start (same workflow) if: two losing months in a row beyond −₹8
 1. DDPI active at AngelOne (needed for the bots to sell holdings).
 2. Buy the liquid fund (₹9L) and **pledge** it with the ETF/HM holdings; ask AngelOne to confirm it counts as cash for
    the 50% rule.
-3. Repo variable **`PLAN40L_SETTINGS`** (Settings → Secrets and variables → Actions → Variables), one line, `;` between items:
-   `PLAN40L_START_DATE=2027-01-01;HM_PAPER_CAPITAL=1450000;EKD_WITHDRAWAL=0;PLAN40L_LIQUID_VALUE=900000`
-   then **Deploy to VM** after 15:45.
-4. ETF bot: repo variables `EKD_CAPITAL=1450000`, `EKD_START_DATE`, start its ledger again (`init --capital 1450000`),
-   then `EKD_PAPER_MODE=0` (`etf_dukan/README.md` step 7).
+3. Dashboard → Live desk → **₹40L Plan B → Plan B settings**: **Fill in the Plan B amounts**, set the plan start date, the
+   ETF start date and your real liquid fund value, then **Save settings** (after 3:35 pm).
+4. ETF bot: its live records are created with the ETF capital and start date saved in step 3, so save those first. Then
+   Live desk → Bots today → ETF ki Dukan → **Change** → Live (`etf_dukan/README.md` step 7).
 5. Hilega-Milega: live trading for it is a separate step (today it is a paper bot); until then buy its signals by hand.
-6. Repo variable `PLAN40L_MODE=live`, then Bot settings `plan` = "₹40L Plan B: Start lots (mix as chosen)", `confirm` = LIVE.
+6. Same panel: **Switch to LIVE**, wait for the Telegram confirmation, then **Apply Start lots** (type LIVE).
 7. Watch the 08:32 check for a week. Switch the option buyers live one at a time.
 
 To stop everything new at once: the **Strategy mix OFF** switch (dashboard Live desk or Bot settings `mix`). Open

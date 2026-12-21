@@ -66,6 +66,34 @@ check("over 20 lots refused by the script", not r["ok"] and "1 to 20" in r["erro
 r = ld.check(ld.to_inputs({"bot": "v4", "size": "3"}), SAVED, "")
 check("same value = no change", r["ok"] and not r["changed"])
 
+# 2b. ₹40L Plan B: controller switch, lot sets and settings (they were repo variables before)
+i = ld.to_inputs({"bot": "plan_settings", "values": {"HM_PAPER_CAPITAL": "1450000", "PLAN40L_START_DATE": ""}})
+check("plan settings -> workflow input", i["plan_settings"] == "HM_PAPER_CAPITAL=1450000;PLAN40L_START_DATE=", i)
+r = ld.check(i, SAVED, "")
+check("... passes the workflow's check, no LIVE", r["ok"] and r["changed"] and "₹1,450,000" in r["summary"], r["error"])
+r = ld.check(ld.to_inputs({"bot": "plan_settings", "values": {"PLAN40L_MODE": "live"}}), SAVED, "")
+check("Plan B controller to LIVE needs LIVE", not r["ok"] and r["needs_live"], r["error"])
+r = ld.check(ld.to_inputs({"bot": "plan40", "preset": "start"}), SAVED, "")
+check("report only: preview, nothing to apply", r["ok"] and not r["changed"] and "It would change" in r["summary"], r["error"])
+live_saved = SAVED + "PLAN40L_MODE=live\n"
+r = ld.check(ld.to_inputs({"bot": "plan40", "preset": "start"}), live_saved, "")
+check("controller live: applying lots needs LIVE", not r["ok"] and r["needs_live"], r["error"])
+r = ld.check(ld.to_inputs({"bot": "plan40", "preset": "start", "confirm": "LIVE"}), live_saved, "")
+check("... and passes with LIVE", r["ok"] and r["changed"])
+for bad in ({"bot": "plan40", "preset": "huge"}, {"bot": "plan_settings", "values": {}},
+            {"bot": "plan_settings", "values": {"API_KEY": "1"}}, {"bot": "plan_settings", "values": {"HM_PAPER_SLOTS": "3;PLAN40L_MODE=live"}}):
+    try:
+        ld.to_inputs(bad)
+        check(f"bad plan request refused {bad}", False)
+    except ValueError:
+        check(f"bad plan request refused {bad}", True)
+fv = {f["key"]: f for f in ld.plan_fields(SAVED + "HM_PAPER_SLOTS=10\n", "1450000", "auto")}
+check("form shows saved value, metadata fallback, default", fv["HM_PAPER_SLOTS"]["value"] == "10"
+      and fv["EKD_CAPITAL"]["value"] == "1450000" and fv["EKD_START_DATE"]["value"] == "" and fv["PLAN40L_MODE"]["value"] == "paper")
+wf = open(os.path.join(_REPO, ".github", "workflows", "bot-settings.yml"), encoding="utf-8").read()
+check("workflow offers every input the page sends", all(f"      {k}:" in wf for k in ("plan", "plan_settings", "mix", "mix_plan"))
+      and all(c in wf for c in ld.PLAN40_CHOICES.values()))
+
 # 3. PIN lock-out
 g = ld.PinGuard("1111")
 ok, _ = g.check("1111")

@@ -41,11 +41,12 @@ START = "₹40L Plan B: Start lots (mix as chosen)"
 FULL = "₹40L Plan B: Full lots (about ₹1L a month)"
 
 
-def run_script(plan, mode="", confirm="", current=LIVE_NOW):
+def run_script(plan, mode="", confirm="", current=LIVE_NOW, settings=""):
+    current += f"PLAN40L_MODE={mode}\n" if mode else ""
     out, summ, gh = (os.path.join(TMP, n) for n in ("new.txt", "summary.txt", "gh.txt"))
     open(gh, "w").close()
     env = dict(os.environ, CURRENT=current, EKD_META="", STRATEGY="All strategies", MODE="keep as is", LOTS="",
-               ETF_AMOUNT="", SB_INDICES="keep as is", CONFIRM=confirm, PLAN=plan, PLAN40L_MODE=mode,
+               ETF_AMOUNT="", SB_INDICES="keep as is", CONFIRM=confirm, PLAN=plan, PLAN_SETTINGS=settings,
                GITHUB_OUTPUT=gh)
     p = subprocess.run([sys.executable, SCRIPT, "--out", out, "--summary", summ], env=env, capture_output=True,
                        text=True, timeout=60)
@@ -53,6 +54,7 @@ def run_script(plan, mode="", confirm="", current=LIVE_NOW):
     if p.returncode == 0:
         res["new"] = BS.parse(open(out).read())
         res["summary"] = open(summ).read()
+        res["plan"] = BS.parse_plan(open(out).read())
         res["gh"] = dict(l.split("=", 1) for l in open(gh).read().split())
     return res
 
@@ -82,7 +84,7 @@ class Switch(unittest.TestCase):
         r = run_script(FULL)
         self.assertEqual(r["code"], 0, r["stdout"])
         self.assertIn("₹40L PLAN B", r["summary"])
-        self.assertIn("PLAN40L_MODE", r["summary"])
+        self.assertIn("switch the Plan B controller to LIVE", r["summary"])
         self.assertEqual(r["gh"]["changed"], "false")
         self.assertEqual(r["new"]["PAPER_MODE"], "0")                              # Adaptive still live
 
@@ -94,6 +96,44 @@ class Switch(unittest.TestCase):
         self.assertEqual(r["gh"]["changed"], "true")
         self.assertEqual((r["new"]["MIX12_ON"], r["new"]["S45_LOTS"], r["new"]["PAPER_MODE"]), ("1", "2", "1"))
         self.assertIn("₹40L Plan B", r["summary"])
+
+    def test_plan_settings_saved_and_kept(self):
+        r = run_script("none", settings="HM_PAPER_CAPITAL=14,50,000;PLAN40L_START_DATE=2027-01-01;EKD_WITHDRAWAL=0")
+        self.assertEqual(r["code"], 0, r["stdout"])
+        self.assertEqual(r["plan"], {"HM_PAPER_CAPITAL": "1450000", "PLAN40L_START_DATE": "2027-01-01", "EKD_WITHDRAWAL": "0"})
+        self.assertEqual((r["gh"]["changed"], r["gh"]["runtime_changed"], r["gh"]["sb_index_only"]), ("true", "false", "false"))
+        self.assertEqual(r["new"], {**r["new"], **BS.parse(LIVE_NOW)})              # no bot setting moved
+        self.assertIn("Hilega-Milega paper capital: ₹4,000,000 → ₹1,450,000", r["summary"])
+        saved = LIVE_NOW + "HM_PAPER_CAPITAL=1450000\nPLAN40L_START_DATE=2027-01-01\n"
+        for kw in ({"plan": FULL}, {"plan": START, "mode": "live", "confirm": "LIVE"}):     # report and apply keep them
+            self.assertEqual(run_script(current=saved, **kw)["plan"]["HM_PAPER_CAPITAL"], "1450000")
+        r = run_script("none", current=saved, settings="PLAN40L_START_DATE=")               # empty = back to default
+        self.assertEqual(r["plan"], {"HM_PAPER_CAPITAL": "1450000"})
+
+    def test_plan_settings_refused(self):
+        for bad in ("HM_PAPER_CAPITAL=5", "HM_PAPER_CAPITAL=1450000|x", "PLAN40L_START_DATE=2027-02-30", "API_KEY=x",
+                    "PLAN40L_MODE=on", "HM_PAPER_CAPITAL"):
+            self.assertNotEqual(run_script("none", settings=bad)["code"], 0, bad)
+        self.assertNotEqual(run_script(START, settings="HM_PAPER_SLOTS=10")["code"], 0)
+
+    def test_controller_live_needs_confirm(self):
+        r = run_script("none", settings="PLAN40L_MODE=live")
+        self.assertNotEqual(r["code"], 0)
+        self.assertIn("Type LIVE", r["stdout"])
+        r = run_script("none", settings="PLAN40L_MODE=live", confirm="LIVE")
+        self.assertEqual((r["code"], r["plan"]["PLAN40L_MODE"]), (0, "live"))
+        self.assertEqual(run_script("none", mode="live", settings="PLAN40L_MODE=paper")["plan"]["PLAN40L_MODE"], "paper")
+
+    def test_vm_scripts_take_the_same_keys(self):
+        sh = open(os.path.join(REPO, "setup_vm_extras.sh"), encoding="utf-8").read()
+        etf = open(os.path.join(REPO, "etf_dukan", "setup_etf_dukan.sh"), encoding="utf-8").read()
+        block = sh[sh.index('echo "1t0.'):]
+        loop = block[block.index("for K in"):block.index("; do")].split()
+        for k in BS.PLAN_KEYS:
+            if k in ("EKD_CAPITAL", "EKD_START_DATE"):
+                self.assertIn(k, etf)
+            else:
+                self.assertIn(k, loop)
 
     def test_30l_plan_still_works(self):
         r = run_script("₹30L plan: Start lots")

@@ -72,6 +72,8 @@ BOT_BY_ID = {b[0]: b for b in BOTS}
 MIX_IDS = ("s45", "orb", "mha", "sb", "ce3", "pe3", "ce5", "b62")
 MIX_ON = "Strategy mix ON (set all bots as the mix says)"
 MIX_OFF = "Strategy mix OFF (no new trades)"
+# ₹40L Plan B lots: preset -> the workflow's 'plan' choice.
+PLAN40_CHOICES = {"start": "₹40L Plan B: Start lots (mix as chosen)", "full": "₹40L Plan B: Full lots (about ₹1L a month)"}
 SB_CHOICES = {7: "All three", 1: "NIFTY only", 2: "BANKNIFTY only", 4: "SENSEX only", 3: "NIFTY + BANKNIFTY",
               5: "NIFTY + SENSEX", 6: "BANKNIFTY + SENSEX", 0: "None (no new buys)"}
 
@@ -365,6 +367,21 @@ def _view(eff):
     return out
 
 
+def plan_fields(text, ekd_capital="", ekd_start=""):
+    """The ₹40L Plan B settings saved for the next start, for the page's form. The ETF capital / start date fall back
+    to the values the Deploy workflow put in the metadata."""
+    bs = _bs()
+    stored, base = bs.parse_plan(text), {}
+    for key, v in (("EKD_CAPITAL", ekd_capital), ("EKD_START_DATE", ekd_start)):
+        try:
+            base[key] = bs.plan_value(key, v)
+        except ValueError:
+            pass
+    return [{"key": k, "label": label, "kind": kind, "min": lo, "max": hi, "want": want, "saved": k in stored,
+             "value": stored.get(k, base.get(k, default))}
+            for k, (label, kind, lo, hi, default, want) in bs.PLAN_KEYS.items()]
+
+
 def current_settings(demo=False):
     """{"running": per bot (today's config files), "saved": per bot (next start), "saved_known": bool}"""
     bs = _bs()
@@ -373,19 +390,23 @@ def current_settings(demo=False):
                 "SNS_PAPER_MODE=0\nSNS_LOTS=3\nMHA_PAPER_MODE=0\nMHA_LOTS=3\nSB_PAPER_MODE=0\nSB_LOTS=1\n"
                 "S45_PAPER_MODE=0\nS45_LOTS=1\nORB_PAPER_MODE=1\nORB_LOTS=3\nMIX12_ON=1\n")
         eff = bs.effective(bs.parse(text), "")
-        return {"running": _view(eff), "saved": _view(eff), "saved_known": True, "_saved_text": text, "_ekd": ""}
+        return {"running": _view(eff), "saved": _view(eff), "saved_known": True, "_saved_text": text, "_ekd": "",
+                "plan": plan_fields(text)}
     run = dict(bs.DEFAULTS)
     run.update({k: v for k, v in _read_env("/etc/trade-config/config.env").items() if k in bs.DEFAULTS})
     run.update({k: v for k, v in _read_env("/etc/trade-config/etf_dukan.env").items() if k in bs.DEFAULTS})
     saved_text, ekd = metadata("bot-settings"), metadata("ekd-paper-mode")
     saved = bs.effective(bs.parse(saved_text or ""), ekd or "") if saved_text is not None else None
     return {"running": _view(run), "saved": _view(saved) if saved else None, "saved_known": saved is not None,
-            "_saved_text": saved_text or "", "_ekd": ekd or ""}
+            "_saved_text": saved_text or "", "_ekd": ekd or "",
+            "plan": plan_fields(saved_text, metadata("ekd-capital") or "", metadata("ekd-start-date") or "")
+            if saved_text is not None else None}
 
 
 # ---------------------------------------------------------------- 3. changing a setting
 def to_inputs(req):
     """Page request -> the workflow's inputs. req: {bot, mode ("live"/"paper"/""), size, indices, confirm}
+    or {bot: "plan40", preset: "start"/"full"} (₹40L Plan B lots), {bot: "plan_settings", values: {KEY: value}} ("" = default)
     or, for the strategy mix switch, {bot: "mix", on: true/false, plan: {s45: 3, ..., sbix: 1} (ON only), confirm}."""
     confirm = "LIVE" if str(req.get("confirm") or "").strip() == "LIVE" else ""
     if req.get("bot") == "mix":
@@ -412,6 +433,23 @@ def to_inputs(req):
         return {"strategy": "All strategies", "mode": "keep as is", "lots": "", "etf_buy_amount": "",
                 "sahi_indices": "keep as is", "mix": MIX_ON if req["on"] else MIX_OFF, "mix_plan": text,
                 "confirm": confirm}
+    if req.get("bot") in ("plan40", "plan_settings"):
+        base = {"strategy": "All strategies", "mode": "keep as is", "lots": "", "etf_buy_amount": "",
+                "sahi_indices": "keep as is", "confirm": confirm}
+        if req["bot"] == "plan40":
+            if req.get("preset") not in PLAN40_CHOICES:
+                raise ValueError("Choose Start or Full lots.")
+            return {**base, "plan": PLAN40_CHOICES[req["preset"]]}
+        vals = req.get("values")
+        if not isinstance(vals, dict) or not vals:
+            raise ValueError("No plan setting was changed.")
+        bs, parts = _bs(), []
+        for k, v in vals.items():
+            v = "" if v is None else str(v).strip()
+            if k not in bs.PLAN_KEYS:
+                raise ValueError(f"Unknown plan setting '{k}'.")
+            parts.append(f"{k}={bs.plan_value(k, v) if v else ''}")
+        return {**base, "plan_settings": ";".join(parts)}
     bot = BOT_BY_ID.get(req.get("bot"))
     if not bot:
         raise ValueError("Unknown bot.")
@@ -436,7 +474,8 @@ def check(inputs, saved_text, ekd):
     """Run the workflow's script on the saved settings. -> {"ok", "needs_live", "summary", "changed", "error"}"""
     env = dict(os.environ, CURRENT=saved_text, EKD_META=ekd, STRATEGY=inputs["strategy"], MODE=inputs["mode"],
                LOTS=inputs["lots"], ETF_AMOUNT=inputs["etf_buy_amount"], SB_INDICES=inputs["sahi_indices"],
-               CONFIRM=inputs["confirm"], MIX=inputs.get("mix", "none"), MIX_PLAN=inputs.get("mix_plan", ""))
+               CONFIRM=inputs["confirm"], MIX=inputs.get("mix", "none"), MIX_PLAN=inputs.get("mix_plan", ""),
+               PLAN=inputs.get("plan", "none"), PLAN_SETTINGS=inputs.get("plan_settings", ""))
     env.pop("GITHUB_OUTPUT", None)
     with tempfile.TemporaryDirectory() as d:
         r = subprocess.run([sys.executable, SETTINGS_SCRIPT, "--out", os.path.join(d, "o"),

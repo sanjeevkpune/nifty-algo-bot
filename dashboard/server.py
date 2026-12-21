@@ -1494,7 +1494,7 @@ def hm_daily():
         return None
 
 
-def plan40l_info():
+def plan40l_info(fields=None):
     """₹40L Plan B (plan40l/plan40l.py): the plan itself + what its 08:32 check and 15:57 snapshot last wrote
     (state/plan40l_status.json) + the last 90 day-end pot values. Demo mode makes up a believable status."""
     try:
@@ -1502,7 +1502,12 @@ def plan40l_info():
         spec = importlib.util.spec_from_file_location("plan40l", os.path.join(REPO, "plan40l", "plan40l.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        out = {"plan": mod.static_info()}
+        out = {"plan": mod.static_info(), "settings": fields}
+        v = {f["key"]: f["value"] for f in fields or []}      # the saved settings, not this process's environment
+        if v:
+            out["plan"].update(mode=v["PLAN40L_MODE"], start_date=v["PLAN40L_START_DATE"],
+                               withdraw=int(v["PLAN40L_WITHDRAW"]), from_month=int(v["PLAN40L_WITHDRAW_FROM_MONTH"]),
+                               reserve_months=int(v["PLAN40L_RESERVE_MONTHS"]))
         if DEMO:
             pots = {"etf": 1462000, "hm": 1438000, "liquid": 900000, "cash": 215000, "mtm": 0, "other": 0}
             pots["total"] = sum(pots.values())
@@ -1560,7 +1565,7 @@ def live_data():
            "ids": list(live_desk.MIX_IDS)}
     return {"day": today.isoformat(), "points": pts, "bots": bots, "mix": mix,
             "saved_known": st["saved_known"], "switches_off": switches_off_reason(),
-            "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(), "plan40l": plan40l_info(),
+            "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(), "plan40l": plan40l_info(st.get("plan")),
             "headline": data.get("headline"), "sample_secs": SAMPLE_SECS}
 
 
@@ -1595,7 +1600,8 @@ def settings_change(req, apply, ip):
             return {"ok": False, "error": f"Could not start the Bot settings workflow: {e}"}
     _runs["at"] = 0.0
     print(f"settings change sent from {ip}: {inputs['strategy']} {inputs['mode']} {inputs['lots'] or inputs['etf_buy_amount']}"
-          f" {inputs['sahi_indices']} {inputs.get('mix', '')} {inputs.get('mix_plan', '')}", flush=True)
+          f" {inputs['sahi_indices']} {inputs.get('mix', '')} {inputs.get('mix_plan', '')} {inputs.get('plan', '')}"
+          f" {inputs.get('plan_settings', '')}", flush=True)
     return {**res, "dispatched": True}
 
 

@@ -50,7 +50,9 @@ The tables still list every row with its marker.
 - **₹40L Plan B (19 Dec 2026).** Below the mix: the four pots (plan vs now), the margin cover and spare months of
   withdrawals for live now / Plan B Start / Full, whether Full lots are ready on the money side, the plan month and the
   last withdrawal plan, and settings still to match the plan. Reads `state/plan40l_status.json` and
-  `state/plan40l_values.csv` (written by `plan40l/plan40l.py`); read-only.
+  `state/plan40l_values.csv` (written by `plan40l/plan40l.py`). The panel also
+  has the controller switch (report only / LIVE), Preview / Apply for Start and Full lots, and the **Plan B settings** form
+  (22 Dec 2026, instead of repo variables): same PIN, LIVE and Bot settings workflow as the other switches.
 - **Strategy mix (18 Dec 2026, lots editor 19 Dec).** One switch for the user's chosen combination (`mix12/`, see its
   README). For each mix strategy: what runs now, a tick "in the mix" and the lots to use when ON (SAHI also its
   indices). Ready-made lots: **Mix as chosen (18 Dec)** and **About ₹1 lakh a month (19 Dec)**, each shown with its

@@ -188,18 +188,18 @@ SA_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a &&
 echo "1r. ₹30L plan crons retired (replaced by the ₹40L Plan B controller, 19 Dec 2026; plan30l/ kept for the record)..."
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PLAN30L" ) | crontab -u "${USER_NAME}" -
 
-echo "1t0. ₹40L Plan B settings (repo variable PLAN40L_SETTINGS -> metadata plan40l-settings -> config.env)..."
-# "KEY=VALUE;KEY=VALUE" (no commas). Only these keys are taken: PLAN40L_* (start date, liquid fund, withdrawal ...),
-# HM_PAPER_CAPITAL / HM_PAPER_SLOTS (Hilega-Milega pot) and EKD_WITHDRAWAL (0 under Plan B: the plan takes the ₹1L).
-P4_SET=$(curl -sf -H "Metadata-Flavor: Google" \
-    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/plan40l-settings" 2>/dev/null || true)
+echo "1t0. ₹40L Plan B settings (dashboard Live desk -> Bot settings workflow -> metadata bot-settings -> config.env)..."
+# The same metadata text as the bot settings, checked by .github/scripts/bot_settings.py (PLAN_KEYS) before it is saved.
+# A key that is not saved is removed from config.env, so each bot falls back to its own default. If the metadata cannot
+# be read, nothing is touched. EKD_CAPITAL / EKD_START_DATE are used by etf_dukan/setup_etf_dukan.sh instead.
 P4_CONF=/etc/trade-config/config.env
-if [ -n "${P4_SET}" ] && [ -f "${P4_CONF}" ]; then
-    printf '%s\n' "${P4_SET}" | tr ';' '\n' | tr -d '\r ' | while IFS='=' read -r K V; do
-        case "${K}" in PLAN40L_[A-Z_]*|HM_PAPER_CAPITAL|HM_PAPER_SLOTS|EKD_WITHDRAWAL) ;; *) continue;; esac
-        printf '%s' "${V}" | grep -Eq '^[A-Za-z0-9._+-]+$' || { echo "  skipped ${K} (bad value)"; continue; }
-        if grep -q "^${K}=" "${P4_CONF}"; then sed -i "s|^${K}=.*|${K}=${V}|" "${P4_CONF}"; else echo "${K}=${V}" >> "${P4_CONF}"; fi
-        echo "  ${K}=${V}"
+if [ -f "${P4_CONF}" ] && P4_SET=$(curl -sf -H "Metadata-Flavor: Google" \
+    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/bot-settings" 2>/dev/null); then
+    for K in PLAN40L_MODE PLAN40L_START_DATE PLAN40L_WITHDRAW PLAN40L_WITHDRAW_FROM_MONTH PLAN40L_RESERVE_MONTHS \
+             PLAN40L_LIQUID_VALUE PLAN40L_CASH_KEEP HM_PAPER_CAPITAL HM_PAPER_SLOTS EKD_WITHDRAWAL; do
+        V=$(printf '%s\n' "${P4_SET}" | tr -d '\r ' | grep -E "^${K}=[0-9a-z-]+$" | tail -1 | cut -d= -f2)
+        sed -i "/^${K}=/d" "${P4_CONF}"
+        if [ -n "${V}" ]; then echo "${K}=${V}" >> "${P4_CONF}"; echo "  ${K}=${V}"; fi
     done
 fi
 
