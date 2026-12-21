@@ -80,12 +80,13 @@ SUITES = [
     ("62.5 BTST option buying (SAHI engine)", "btst625/test_btst625.py", 120),
     ("Strategy mix switch (preset + runtime ON/OFF)", "mix12/test_mix12.py", 60),
     ("₹30L plan: switch (paper report), margin cover, salary", "plan30l/test_plan30l.py", 120),
+    ("₹40L Plan B: switch (paper report), margin cover, reserve, ₹1L withdrawal order", "plan40l/test_plan40l.py", 120),
     ("Shopping list: day-end auto-record of your AngelOne trades", "tests/test_shop_autorecord.py", 120),
 ]
 # Cron tags every VM must have (setup_vm_extras.sh / setup_etf_dukan.sh / startup.sh)
 CRON_TAGS = ["adaptive_strangle_v2.py", "# ADAPTIVE-START", "# AO-SESSION", "# AO-LEMONN-V4", "# AO-LEMONN-V3", "# ADAPTIVE-WATCHDOG",
              "# SNS-PAPER", "# HM-PAPER", "# VM-DAILY-SUMMARY", "# HOURLY-PNL", "# MARKET-CALENDAR",
-             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK", "# FILL-REPORT", "# PLAN30L", "# SHOP-AUTOREC"]
+             "# PNL-BY-MODE", "# LIVE-LEDGER-CHECK", "# FILL-REPORT", "# PLAN40L", "# SHOP-AUTOREC"]
 RETIRED = ["lemonn_nifty_sideways_v4_dhan.py", "dhan_improved_with_filters.py"]
 
 

@@ -1486,6 +1486,38 @@ def hm_daily():
         return None
 
 
+def plan40l_info():
+    """₹40L Plan B (plan40l/plan40l.py): the plan itself + what its 08:32 check and 15:57 snapshot last wrote
+    (state/plan40l_status.json) + the last 90 day-end pot values. Demo mode makes up a believable status."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("plan40l", os.path.join(REPO, "plan40l", "plan40l.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        out = {"plan": mod.static_info()}
+        if DEMO:
+            pots = {"etf": 1462000, "hm": 1438000, "liquid": 900000, "cash": 215000, "mtm": 0, "other": 0}
+            pots["total"] = sum(pots.values())
+            out["status"] = {"updated": "demo", "month": 0, "pots": pots, "liquid_src": "PLAN40L_LIQUID_VALUE",
+                             "cover": {"now": {"ok": True, "sell": 743000, "prem": 32176, "spare": 606362,
+                                               "reserve_months": 6.1, "problems": []},
+                                       "start": {"ok": True, "sell": 743000, "prem": 146000, "spare": 492000,
+                                                 "reserve_months": 4.9, "problems": []},
+                                       "full": {"ok": False, "sell": 1196000, "prem": 324190, "spare": 102810,
+                                                "reserve_months": 1.0,
+                                                "problems": ["option premium needs ₹324,190 cash, have ₹215,000"]},
+                                       "full_ready": False},
+                             "gaps": [{"what": "Hilega-Milega capital", "now": "4000000", "want": "1450000"}]}
+            out["values"] = []
+            return out
+        out["status"] = mod._json(os.path.join(mod.state_dir(), "plan40l_status.json")) or {}
+        out["values"] = mod.read_csv("plan40l_values.csv")[-90:]
+        out["withdrawals"] = mod.read_csv("plan40l_withdrawals.csv")[-24:]
+        return out
+    except Exception as e:
+        return {"error": str(e)[:200]}
+
+
 def hand_closed_today(day):
     """Legs the user closed by hand in the AngelOne app today, as the bots booked them (hand_close.py)."""
     try:
@@ -1520,7 +1552,7 @@ def live_data():
            "ids": list(live_desk.MIX_IDS)}
     return {"day": today.isoformat(), "points": pts, "bots": bots, "mix": mix,
             "saved_known": st["saved_known"], "switches_off": switches_off_reason(),
-            "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(),
+            "runs": [] if DEMO else settings_runs(), "hm_daily": hm_daily(), "plan40l": plan40l_info(),
             "headline": data.get("headline"), "sample_secs": SAMPLE_SECS}
 
 

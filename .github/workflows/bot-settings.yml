@@ -16,6 +16,9 @@ name: Bot settings (paper/live, lots)
 #                 the other inputs on keep / empty. The plan controller starts in PAPER: it only reports what it
 #                 would change. It applies only when the repo variable PLAN30L_MODE is "live" (Settings > Secrets
 #                 and variables > Actions > Variables) AND confirm is LIVE.
+#                 "₹40L Plan B: Start lots / Full lots" (plan40l/plan40l.py, 19 Dec 2026): the strategy mix ON with the
+#                 "mix as chosen" (Start) or "about ₹1L a month" (Full) lots + ETF ₹14,500 per buy. Same paper rule,
+#                 with its own repo variable PLAN40L_MODE.
 #   mix           "Strategy mix ON" sets EVERY bot as the user's strategy mix says (mix12/mix12.py: four intraday sellers
 #                 paper, 45-21 / ORB / MACD 2 lots live, SAHI NIFTY + BANKNIFTY 1 lot live, the 4 new option buyers in
 #                 paper until switched) and allows new trades; "Strategy mix OFF" only stops NEW trades of the mix bots
@@ -103,7 +106,7 @@ on:
         default: ''
         type: string
       plan:
-        description: '₹30L plan: set every bot at once (paper controller = report only)'
+        description: 'Plan: set every bot at once (₹30L plan or ₹40L Plan B; paper controller = report only)'
         required: true
         default: 'none'
         type: choice
@@ -111,6 +114,8 @@ on:
           - none
           - '₹30L plan: Start lots'
           - '₹30L plan: Full lots'
+          - '₹40L Plan B: Start lots (mix as chosen)'
+          - '₹40L Plan B: Full lots (about ₹1L a month)'
       mix:
         description: 'Strategy mix switch (ON = set all bots as the mix says; OFF = no new trades)'
         required: false
@@ -173,6 +178,7 @@ jobs:
           MIX: ${{ github.event.inputs.mix }}
           MIX_PLAN: ${{ github.event.inputs.mix_plan }}
           PLAN30L_MODE: ${{ vars.PLAN30L_MODE }}
+          PLAN40L_MODE: ${{ vars.PLAN40L_MODE }}
         run: |
           export CURRENT="$(cat current.txt)" EKD_META="$(cat ekd_meta.txt)"
           python3 .github/scripts/bot_settings.py --out new.txt --summary summary.txt

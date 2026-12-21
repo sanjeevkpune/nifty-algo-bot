@@ -37,7 +37,9 @@
 #   1q. Crontab line: fill_report.py at 15:52 IST Mon-Fri: every live order's price at order time (fill_log.py, logged by
 #       ao_session for all bots) against its fill from the order book -> V2 tab "Fills" + one Telegram line per bot
 #       (tag "# FILL-REPORT")
-#   1r. Crontab lines: ₹30L plan (plan30l/plan30l.py, read-only): 08:30 margin cover check (pledged reserve + cash vs
+#   1t. Crontab lines: ₹40L Plan B (plan40l/plan40l.py, read-only): 08:32 margin cover + withdrawal reserve check,
+#       15:57 pot values (ETF / HM / liquid / cash) + month-end ₹1L withdrawal plan (tag "# PLAN40L").
+#   1r. (retired 19 Dec 2026, lines removed) ₹30L plan (plan30l/plan30l.py, read-only): 08:30 margin cover check (pledged reserve + cash vs
 #       the live bots' and the plan's option margin, 50% cash rule; Telegram alert when short) and 15:55 account
 #       value record + month-end salary reminder (tag "# PLAN30L")
 #   1s. Crontab lines: dashboard/shop_autorecord.py at 15:54 IST Mon-Fri (back-up 16:15, flock): the user's own AngelOne
@@ -183,11 +185,29 @@ SA_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a &&
   echo "54 15 * * 1-5 ${SA_CMD} # SHOP-AUTOREC" ; \
   echo "15 16 * * 1-5 ${SA_CMD} # SHOP-AUTOREC" ) | crontab -u "${USER_NAME}" -
 
-echo "1r. ₹30L plan: margin cover check 08:30 + account value / month-end salary reminder 15:55 IST Mon-Fri (tag # PLAN30L)..."
-PL_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/plan30l.lock /usr/bin/timeout 300 /usr/bin/python3 plan30l/plan30l.py"
-( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PLAN30L" ; \
-  echo "30 8 * * 1-5 ${PL_CMD} check >> ${TARGET_DIR}/plan30l.log 2>&1' # PLAN30L" ; \
-  echo "55 15 * * 1-5 ${PL_CMD} snapshot >> ${TARGET_DIR}/plan30l.log 2>&1' # PLAN30L" ) | crontab -u "${USER_NAME}" -
+echo "1r. ₹30L plan crons retired (replaced by the ₹40L Plan B controller, 19 Dec 2026; plan30l/ kept for the record)..."
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PLAN30L" ) | crontab -u "${USER_NAME}" -
+
+echo "1t0. ₹40L Plan B settings (repo variable PLAN40L_SETTINGS -> metadata plan40l-settings -> config.env)..."
+# "KEY=VALUE;KEY=VALUE" (no commas). Only these keys are taken: PLAN40L_* (start date, liquid fund, withdrawal ...),
+# HM_PAPER_CAPITAL / HM_PAPER_SLOTS (Hilega-Milega pot) and EKD_WITHDRAWAL (0 under Plan B: the plan takes the ₹1L).
+P4_SET=$(curl -sf -H "Metadata-Flavor: Google" \
+    "http://metadata.google.internal/computeMetadata/v1/instance/attributes/plan40l-settings" 2>/dev/null || true)
+P4_CONF=/etc/trade-config/config.env
+if [ -n "${P4_SET}" ] && [ -f "${P4_CONF}" ]; then
+    printf '%s\n' "${P4_SET}" | tr ';' '\n' | tr -d '\r ' | while IFS='=' read -r K V; do
+        case "${K}" in PLAN40L_[A-Z_]*|HM_PAPER_CAPITAL|HM_PAPER_SLOTS|EKD_WITHDRAWAL) ;; *) continue;; esac
+        printf '%s' "${V}" | grep -Eq '^[A-Za-z0-9._+-]+$' || { echo "  skipped ${K} (bad value)"; continue; }
+        if grep -q "^${K}=" "${P4_CONF}"; then sed -i "s|^${K}=.*|${K}=${V}|" "${P4_CONF}"; else echo "${K}=${V}" >> "${P4_CONF}"; fi
+        echo "  ${K}=${V}"
+    done
+fi
+
+echo "1t. ₹40L Plan B: margin cover + reserve check 08:32, pot values / month-end ₹1L withdrawal plan 15:57 IST Mon-Fri (tag # PLAN40L)..."
+P4_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/plan40l.lock /usr/bin/timeout 300 /usr/bin/python3 plan40l/plan40l.py"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PLAN40L" ; \
+  echo "32 8 * * 1-5 ${P4_CMD} check >> ${TARGET_DIR}/plan40l.log 2>&1' # PLAN40L" ; \
+  echo "57 15 * * 1-5 ${P4_CMD} snapshot >> ${TARGET_DIR}/plan40l.log 2>&1' # PLAN40L" ) | crontab -u "${USER_NAME}" -
 
 echo "1f. Dhan bots (Lemonn v4 / v3 on Dhan) kept out of the crontab (user, 2 Dec 2026: everything on AngelOne)..."
 # startup.sh no longer writes their lines and their files were deleted on 8 Dec 2026 (git history has them); this only
