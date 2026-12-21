@@ -94,9 +94,14 @@ def cell(v):
     s = str(v).strip()
     if s in ("", "-"):
         return None
-    if NUM_RE.match(s):
+    sign = 1
+    if s.startswith("(") and s.endswith(")"):   # accounting format: "(₹15,493)" is minus 15,493
+        sign, num_s = -1, s[1:-1].strip()
+    else:
+        num_s = s
+    if NUM_RE.match(num_s):
         try:
-            return float(re.sub(r"[₹,%\s]", "", s))
+            return sign * float(re.sub(r"[₹,%\s]", "", num_s))
         except ValueError:
             return s
     return s
@@ -628,6 +633,11 @@ def realised_book(R):
         for (d, mode), p in last.items():
             if isinstance(p, float) and p:
                 add(d, bot, mode, p, count.get((d, mode), 1))
+        # closed while the bot was in the other mode (parked position): no Daily row carries it, the trade does
+        for mode in ("Live", "Paper"):
+            for d, v in closed_trades_of(R.get(trades, []), mode.upper(), closed_key):
+                if (d, mode) not in last:
+                    add(d, bot, mode, v)
     # option buyers (one OB_Daily row a day and strategy; intraday, so "Realised today" is the day's booked P&L)
     for sid, name in OB_STRATS:
         last, count = {}, {}
@@ -652,6 +662,56 @@ def realised_book(R):
     return {"rows": rows, "bots": [{"id": i, "name": n, "basis": b} for i, n, b in REALISED_BOTS]}
 
 
+def closed_trades_of(trades, mode, exit_key):
+    """[(exit date, net P&L)] of the closed trades of one mode ("LIVE" / "PAPER")."""
+    out = []
+    for t in trades:
+        if t.get("status") == "CLOSED" and str(t.get("mode") or "PAPER").upper() == mode:
+            d = iso_date(t.get(exit_key) or t.get("closed") or t.get("date"))
+            if d:
+                out.append((d, num(t.get("net_p_l"))))
+    return out
+
+
+def opening_book(rows, closed, tday):
+    """A positional bot's book of one mode as it stood before today: (running total, booked total).
+    rows: that mode's Daily rows, oldest first; closed: closed_trades_of(). A trade booked while the bot was in the
+    other mode (e.g. a parked LIVE position closed by hand) is in no row of this mode until the bot is back in it,
+    so it is taken from the Trades tab; otherwise it would drop out of the total during the day."""
+    prev = [r for r in rows if str(r.get("date")) < tday]
+    p = prev[-1] if prev else {}
+    gap = [v for d, v in closed if str(p.get("date") or "") < d < tday]
+    now = next((r for r in reversed(rows) if str(r.get("date")) == tday), {})
+    if isinstance(now.get("realised_total"), float):
+        booked = now["realised_total"] - num(now.get("realised_today"))
+    else:
+        booked = num(p.get("realised_total")) + sum(gap)
+    still_open = 0.0 if gap else num(p.get("total_p_l")) - num(p.get("realised_total"))
+    return booked + still_open, booked
+
+
+def book_changes(rows, closed):
+    """[(date, change, row or None)] of one mode's running total: each Daily row's own move, with trades booked while
+    the bot was in the other mode on the day they closed (row None)."""
+    out, date, total, still_open = [], "", 0.0, 0.0
+    for r in rows:
+        v = r.get("total_p_l")
+        if not isinstance(v, (int, float)):
+            continue
+        d = str(r.get("date"))
+        gap = [(x, n) for x, n in closed if date and date < x < d]
+        if gap:
+            out.append((max(x for x, _ in gap), sum(n for _, n in gap) - still_open, None))
+        if isinstance(r.get("realised_total"), float):
+            base = r["realised_total"] - num(r.get("realised_today")) + (0.0 if gap else still_open)
+            still_open = v - r["realised_total"]
+        else:
+            base = total
+        out.append((d, v - base, r))
+        date, total = d, v
+    return out
+
+
 def btst_section(R, key, name, tday, intraday, cap_per_lot):
     """A BTST option-buying bot on the SAHI engine (tabs <KEY>_Trades / _Daily / _Picks, same columns as SAHI BTST).
     -> (section for its tab, its strategies entry, its % rows, intraday with today's figure fixed)."""
@@ -659,11 +719,9 @@ def btst_section(R, key, name, tday, intraday, cap_per_lot):
     last = bd[-1] if bd else {}
     mode = str(last.get("mode") or "PAPER").upper()
     by_mode = {mm: [r for r in bd if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
-    prev = [r for r in by_mode.get(mode, []) if str(r.get("date")) < tday]
-    prev_total = num(prev[-1].get("total_p_l")) if prev else 0.0
-    real_before = num(prev[-1].get("realised_total")) if prev else 0.0
+    prev_total, real_before = opening_book(by_mode.get(mode, []), closed_trades_of(bt_, mode, "exit_ist"), tday)
     closed = [r for r in bt_ if r.get("status") == "CLOSED" and str(r.get("mode") or "PAPER").upper() == mode]
-    opn = [r for r in bt_ if r.get("status") == "OPEN"]
+    opn = [r for r in bt_ if r.get("status") == "OPEN" and str(r.get("mode") or "PAPER").upper() in (mode, "LIVE")]
     days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))}
             for r in by_mode.get(mode, [])]
     reasons = {}
@@ -694,15 +752,12 @@ def btst_section(R, key, name, tday, intraday, cap_per_lot):
         b = dict(b)
         b["today"] = round(real_before + b["realised"] + b["open"] - prev_total, 2)
         intraday = {**intraday, key: b}
-    rows, prev_v = [], {"LIVE": 0.0, "PAPER": 0.0}
+    rows = []
     for mm in ("LIVE", "PAPER"):
-        for r in by_mode[mm]:
-            v = r.get("total_p_l")
-            if not isinstance(v, (int, float)):
-                continue
-            ch, prev_v[mm] = v - prev_v[mm], v
-            if ch or num(r.get("triggered_today")) or num(r.get("open_now")):
-                rows.append((str(r.get("date")), ch, (num(r.get("lots")) or 1) * cap_per_lot, mm == "LIVE"))
+        for d, ch, r in book_changes(by_mode[mm], closed_trades_of(bt_, mm, "exit_ist")):
+            if r is None or ch or num(r.get("triggered_today")) or num(r.get("open_now")):
+                rows.append((d, ch, (num((r or {}).get("lots")) or num(last.get("lots")) or 1) * cap_per_lot,
+                             mm == "LIVE"))
     return sec, strat, rows, intraday
 
 
@@ -924,10 +979,8 @@ def build(raw, errors):
     m_last = md[-1] if md else {}
     m_mode = str(m_last.get("mode") or "PAPER").upper()
     m_by_mode = {mm: [r for r in md if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
-    m_prev = [r for r in m_by_mode.get(m_mode, []) if str(r.get("date")) < tday]   # same mode: each mode has its own book
-    prev_total = num(m_prev[-1].get("total_p_l")) if m_prev else 0.0
-    realised_before = num(m_prev[-1].get("realised_total")) if m_prev else 0.0
-    m_closed = [r for r in mt if r.get("status") == "CLOSED"]
+    prev_total, realised_before = opening_book(m_by_mode.get(m_mode, []), closed_trades_of(mt, m_mode, "closed"), tday)
+    m_closed = [r for r in mt if r.get("status") == "CLOSED" and str(r.get("mode") or "PAPER").upper() == m_mode]
     m_open = [r for r in mt if r.get("status") == "OPEN"]
     m_days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))} for r in md]
     mha = {"days": m_days, "daily": list(reversed(md)),
@@ -965,11 +1018,9 @@ def build(raw, errors):
     b_last = bd[-1] if bd else {}
     b_mode = str(b_last.get("mode") or "PAPER").upper()
     b_by_mode = {mm: [r for r in bd if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
-    b_prev = [r for r in b_by_mode.get(b_mode, []) if str(r.get("date")) < tday]
-    b_prev_total = num(b_prev[-1].get("total_p_l")) if b_prev else 0.0
-    b_real_before = num(b_prev[-1].get("realised_total")) if b_prev else 0.0
+    b_prev_total, b_real_before = opening_book(b_by_mode.get(b_mode, []), closed_trades_of(bt_, b_mode, "exit_ist"), tday)
     b_closed = [r for r in bt_ if r.get("status") == "CLOSED" and str(r.get("mode") or "PAPER").upper() == b_mode]
-    b_open = [r for r in bt_ if r.get("status") == "OPEN"]
+    b_open = [r for r in bt_ if r.get("status") == "OPEN" and str(r.get("mode") or "PAPER").upper() in (b_mode, "LIVE")]
     b_days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))}
               for r in b_by_mode.get(b_mode, [])]
     reasons = {}
@@ -1013,9 +1064,7 @@ def build(raw, errors):
     q_last = sd5[-1] if sd5 else {}
     q_mode = str(q_last.get("mode") or "PAPER").upper()
     q_by_mode = {mm: [r for r in sd5 if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
-    q_prev = [r for r in q_by_mode.get(q_mode, []) if str(r.get("date")) < tday]
-    q_prev_total = num(q_prev[-1].get("total_p_l")) if q_prev else 0.0
-    q_real_before = num(q_prev[-1].get("realised_total")) if q_prev else 0.0
+    q_prev_total, q_real_before = opening_book(q_by_mode.get(q_mode, []), closed_trades_of(st5, q_mode, "closed"), tday)
     q_closed = [r for r in st5 if r.get("status") == "CLOSED" and str(r.get("mode") or "PAPER").upper() == q_mode]
     q_open = [r for r in st5 if r.get("status") in ("OPEN", "OPENING", "CLOSING")]
     q_days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))}
@@ -1053,9 +1102,7 @@ def build(raw, errors):
     o_last = odl[-1] if odl else {}
     o_mode = str(o_last.get("mode") or "PAPER").upper()
     o_by_mode = {mm: [r for r in odl if str(r.get("mode") or "PAPER").upper() == mm] for mm in ("LIVE", "PAPER")}
-    o_prev = [r for r in o_by_mode.get(o_mode, []) if str(r.get("date")) < tday]
-    o_prev_total = num(o_prev[-1].get("total_p_l")) if o_prev else 0.0
-    o_real_before = num(o_prev[-1].get("realised_total")) if o_prev else 0.0
+    o_prev_total, o_real_before = opening_book(o_by_mode.get(o_mode, []), closed_trades_of(otr, o_mode, "date"), tday)
     o_closed = [r for r in otr if r.get("status") == "CLOSED" and str(r.get("mode") or "PAPER").upper() == o_mode]
     o_open = [r for r in otr if r.get("status") in ("OPEN", "OPENING", "CLOSING")]
     o_days = [{"date": str(r.get("date")), "pnl": num(r.get("realised_today")), "cum": num(r.get("total_p_l"))}
@@ -1114,21 +1161,21 @@ def build(raw, errors):
     hmp_cap = num(p_last.get("capital")) or 4000000.0
     mha_rows = []
     for mm in ("LIVE", "PAPER"):
-        for r, ch in diffs(m_by_mode[mm], "total_p_l", 0.0):
-            if r.get("position") not in (None, "", "Flat", "FLAT") or ch:
-                mha_rows.append((str(r.get("date")), ch, r.get("margin"), mm == "LIVE"))
+        for d, ch, r in book_changes(m_by_mode[mm], closed_trades_of(mt, mm, "closed")):
+            if r is None or r.get("position") not in (None, "", "Flat", "FLAT") or ch:
+                mha_rows.append((d, ch, (r or {}).get("margin"), mm == "LIVE"))
     sb_rows = []
     for mm in ("LIVE", "PAPER"):
-        for r, ch in diffs(b_by_mode[mm], "total_p_l", 0.0):
+        for d, ch, r in book_changes(b_by_mode[mm], closed_trades_of(bt_, mm, "exit_ist")):
             # basis: the capital the strategy needs, about ₹50k per lot per index (3 indices), not the premium held
-            cap_ = (num(r.get("lots")) or 1) * SB_CAPITAL_PER_LOT
-            if ch or num(r.get("triggered_today")) or num(r.get("open_now")):
-                sb_rows.append((str(r.get("date")), ch, cap_, mm == "LIVE"))
+            cap_ = (num((r or {}).get("lots")) or num(b_last.get("lots")) or 1) * SB_CAPITAL_PER_LOT
+            if r is None or ch or num(r.get("triggered_today")) or num(r.get("open_now")):
+                sb_rows.append((d, ch, cap_, mm == "LIVE"))
     s45_rows = []
     for mm in ("LIVE", "PAPER"):
-        for r, ch in diffs(q_by_mode[mm], "total_p_l", 0.0):
-            if r.get("position") not in (None, "", "Flat", "FLAT") or ch:
-                s45_rows.append((str(r.get("date")), ch, r.get("margin"), mm == "LIVE"))
+        for d, ch, r in book_changes(q_by_mode[mm], closed_trades_of(st5, mm, "closed")):
+            if r is None or r.get("position") not in (None, "", "Flat", "FLAT") or ch:
+                s45_rows.append((d, ch, (r or {}).get("margin"), mm == "LIVE"))
     orb_rows = [(str(r.get("date")), num(r.get("net_p_l")), r.get("margin"), str(r.get("mode") or "").upper() == "LIVE")
                 for r in otr if r.get("status") == "CLOSED"]
     pct_src = {

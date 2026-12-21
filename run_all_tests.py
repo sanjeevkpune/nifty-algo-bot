@@ -60,6 +60,7 @@ SUITES = [
     ("Dashboard: live desk (P&L line, bot switches)", "tests/test_dashboard_live.py", 120),
     ("Dashboard: RSI shopping list (check, ideas, trade record)", "tests/test_dashboard_shopping.py", 120),
     ("Dashboard: realised P&L tab (day / month / year book)", "tests/test_dashboard_realised.py", 60),
+    ("Dashboard: live trade closed while on paper stays in the live total", "tests/test_dashboard_offmode.py", 60),
     ("Live P&L ledger (live trades only)", "tests/test_live_ledger.py", 120),
     ("Live P&L day-end check (lost rows added)", "tests/test_live_ledger_check.py", 120),
     ("Google Sheets quota retry + dashboard reads", "tests/test_gsheet_client.py", 120),
