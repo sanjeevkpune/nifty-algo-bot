@@ -47,6 +47,10 @@ The tables still list every row with its marker.
   Protection (user's choice, 9 Dec 2026): HTTPS, a separate **settings PIN** (5 wrong = locked 30 min + Telegram),
   and typing **LIVE** whenever a bot goes live or a live bot's size goes up. Posts must come from the page itself
   (custom header + same origin), on top of the password and `DASH_ALLOW_IPS`.
+- **₹40L Plan B (19 Dec 2026).** Below the mix: the four pots (plan vs now), the margin cover and spare months of
+  withdrawals for live now / Plan B Start / Full, whether Full lots are ready on the money side, the plan month and the
+  last withdrawal plan, and settings still to match the plan. Reads `state/plan40l_status.json` and
+  `state/plan40l_values.csv` (written by `plan40l/plan40l.py`); read-only.
 - **Strategy mix (18 Dec 2026, lots editor 19 Dec).** One switch for the user's chosen combination (`mix12/`, see its
   README). For each mix strategy: what runs now, a tick "in the mix" and the lots to use when ON (SAHI also its
   indices). Ready-made lots: **Mix as chosen (18 Dec)** and **About ₹1 lakh a month (19 Dec)**, each shown with its

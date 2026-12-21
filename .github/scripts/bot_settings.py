@@ -9,14 +9,17 @@ Reads (environment):  CURRENT     the current bot-settings text ("" if never set
                       EKD_META    the ekd-paper-mode metadata value (from the EKD_PAPER_MODE repo variable)
                       STRATEGY, MODE, LOTS, ETF_AMOUNT, SB_INDICES, CONFIRM   the workflow inputs
                       ORB_TOL     opening-range tolerance in % (whole number 0-25, "" = keep), stored as ORB_TOL_PCT
-                      PLAN        "none" or a ₹30L plan preset (plan30l/plan30l.py): every bot set as the plan says
+                      PLAN        "none" or a plan preset: ₹30L plan (plan30l/plan30l.py) or ₹40L Plan B
+                                  (plan40l/plan40l.py: strategy mix ON with its lots + ETF ₹14,500 buys): every bot set
+                                  as the plan says
                       MIX         "none" / MIX_ON / MIX_OFF: the strategy mix switch (mix12/mix12.py). ON sets every bot
                                   as the mix says (paper/live, lots) and MIX12_ON=1; OFF only MIX12_ON=0 (the mix bots open
                                   no new trades; open positions keep their exits). MIX12_ON is applied on a running VM at
                                   any time (the bots re-read it before each new trade).
                       MIX_PLAN    with MIX_ON only: lots per mix strategy, "s45=3,orb=4,mha=3,sb=2,ce3=5,pe3=5,ce5=5,
                                   b62=3,sbix=1" (0 = left out of the mix: MIX12_PAUSED bit, no new trades; "" = base plan)
-                      PLAN30L_MODE   repo variable: only "live" lets the plan change anything; otherwise ("paper",
+                      PLAN30L_MODE / PLAN40L_MODE   repo variables (₹30L plan / ₹40L Plan B): only "live" lets that
+                                  plan change anything; otherwise ("paper",
                                   the default) the plan is a REPORT: what it would change, nothing saved
                       (SB_INDICES: the SAHI BTST index choice, stored as SB_INDEX_SET = 1 NIFTY + 2 BANKNIFTY + 4 SENSEX)
 Writes: --out FILE    the new bot-settings text
@@ -78,7 +81,12 @@ SB_CHOICES = {"All three": 7, "NIFTY only": 1, "BANKNIFTY only": 2, "SENSEX only
               "NIFTY + SENSEX": 5, "BANKNIFTY + SENSEX": 6, "None (no new buys)": 0}
 
 
-PLAN_CHOICES = {"none": None, "₹30L plan: Start lots": "start", "₹30L plan: Full lots": "full"}
+# plan choice -> (controller folder, preset). Each controller has its own repo variable (PLAN30L_MODE / PLAN40L_MODE):
+# only "live" lets it change anything; otherwise the plan is a report.
+PLAN_CHOICES = {"none": None, "₹30L plan: Start lots": ("plan30l", "start"), "₹30L plan: Full lots": ("plan30l", "full"),
+                "₹40L Plan B: Start lots (mix as chosen)": ("plan40l", "start"),
+                "₹40L Plan B: Full lots (about ₹1L a month)": ("plan40l", "full")}
+PLAN_TITLE = {"plan30l": "₹30L plan", "plan40l": "₹40L Plan B"}
 MIX_ON, MIX_OFF = "Strategy mix ON (set all bots as the mix says)", "Strategy mix OFF (no new trades)"
 MIX_CHOICES = {"none": None, MIX_ON: True, MIX_OFF: False}
 
@@ -91,9 +99,9 @@ def mix_module():
     return mod
 
 
-def plan_module():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plan30l", "plan30l.py")
-    spec = importlib.util.spec_from_file_location("plan30l", path)
+def plan_module(name="plan30l"):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", name, f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -171,13 +179,14 @@ def main():
     plan_choice = os.environ.get("PLAN", "none").strip() or "none"
     if plan_choice not in PLAN_CHOICES:
         fail(f"Unknown plan '{plan_choice}'.")
-    preset = PLAN_CHOICES[plan_choice]
+    plan_ctl, preset = PLAN_CHOICES[plan_choice] or (None, None)
     plan_report = False
     if preset:
         if mode != "keep as is" or lots or etf_amount or sb_choice != "keep as is" or orb_tol:
             fail("With a plan chosen, leave mode, lots, ETF amount, SAHI indices and ORB tolerance on keep / empty.")
-        new = plan_module().target_settings(old, preset)
-        plan_report = os.environ.get("PLAN30L_MODE", "").strip().lower() != "live"
+        new = plan_module(plan_ctl).target_settings(old, preset)
+        mode_var = f"{plan_ctl.upper()}_MODE"
+        plan_report = os.environ.get(mode_var, "").strip().lower() != "live"
         strategy, mode = ALL, "keep as is"
 
     mix_choice = os.environ.get("MIX", "none").strip() or "none"
@@ -272,12 +281,13 @@ def main():
         changes.append(f"Strategy mix switch: {'ON' if old['MIX12_ON'] != '0' else 'OFF'} → "
                        f"{'ON' if new['MIX12_ON'] != '0' else 'OFF (no new trades; open positions keep their exits)'}")
     if plan_report:            # paper controller: show the difference, save nothing
-        lines = [f"📋 ₹30L PLAN ({preset.title()} lots), controller in PAPER: report only, nothing changed."]
+        lines = [f"📋 {PLAN_TITLE[plan_ctl].upper()} ({preset.title()} lots), controller in PAPER: report only, "
+                 "nothing changed."]
         lines += (["It would change:"] + [f"• {c}" for c in changes] if changes else
                   ["Bot settings already match the plan."])
         if risky:
             lines += ["", "Real orders it would start or grow: " + "; ".join(risky) + "."]
-        lines += ["", "To apply: set the repo variable PLAN30L_MODE to live, then run again with confirm LIVE.",
+        lines += ["", f"To apply: set the repo variable {mode_var} to live, then run again with confirm LIVE.",
                   "", "Now (unchanged):", describe(old)]
         with open(a.out, "w") as f:
             f.write("".join(f"{k}={old[k]}\n" for k in OPTION_KEYS + (ETF_KEYS if any(k in stored for k in ETF_KEYS)
@@ -302,7 +312,7 @@ def main():
     with open(a.out, "w") as f:
         f.write("".join(f"{k}={new[k]}\n" for k in keep))
 
-    lines = [f"📋 ₹30L plan ({preset.title()} lots) applied."] if preset and changed else []
+    lines = [f"📋 {PLAN_TITLE[plan_ctl]} ({preset.title()} lots) applied."] if preset and changed else []
     if mix_on is not None and changed:
         lines = ["🧩 STRATEGY MIX " + ("ON: every bot set as the mix says; new trades allowed." if mix_on else
                                        "OFF: the mix bots open no new trades (open positions keep their exits).")]
