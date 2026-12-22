@@ -99,7 +99,7 @@ The ETF and Hilega-Milega numbers come from their own Python backtests (daily cl
 comparable rupee for rupee with the option strategies. Hilega-Milega's paper book uses the same 15 slots (net worth / 15)
 as its NIFTY 500 backtest.
 
-### Adaptive Strangle (live)
+### Adaptive Strangle
 
 * **What:** **hedged** short strangle on NIFTY's **next-week** expiry. Each short strike is (ATM CE + ATM PE premium)
   × 1.25 points away from ATM.
@@ -458,7 +458,7 @@ for the 15:45 summary, the shared AngelOne session, the Hilega-Milega, Sunshine 
 
 ### Many bots on one AngelOne account
 
-The Adaptive Strangle (live), Sunshine & Sunset, MACD HA spread, SAHI BTST, 45-21 strangle, ORB Retest, ETF ki Dukan, Hilega-Milega paper and the two Lemonn AngelOne bots all
+The Adaptive Strangle, Sunshine & Sunset, MACD HA spread, SAHI BTST, 45-21 strangle, ORB Retest, ETF ki Dukan, Hilega-Milega paper and the two Lemonn AngelOne bots all
 use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` for the Lemonn bots):
 
 * **One session:** `ao_session.py` logs in once at 08:10 and saves the session to `state/ao_session.json` (owner-only,

@@ -581,7 +581,7 @@
         "kind": "size",
         "title": "Sizing",
         "items": [
-          "5 lots, MIS (NIFTY 325 qty, SENSEX 100 qty), plus the same quantity of hedges.",
+          "Lots set by the Bot settings workflow (NIFTY 65 / SENSEX 20 per lot), plus the same quantity of hedges.",
           "Margin check before each session on the hedged position (live: skip if free funds are below margin x 1.10). AO_V3_HEDGE=0 turns hedging off; AO_V3_EXPIRY_DAY=skip skips expiry days, =same trades the expiring contracts."
         ]
       }
@@ -1199,7 +1199,7 @@
         "kind": "size",
         "title": "Sizing and costs",
         "items": [
-          "5 lots plus hedges. Margin from AngelOne's calculator at entry.",
+          "Lots set by the Bot settings workflow, plus hedges. Margin from AngelOne's calculator at entry.",
           "Fills at the best bid or ask; P&L after ₹20 per order and taxes."
         ]
       },

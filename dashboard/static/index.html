@@ -348,11 +348,11 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
   <div class="strip" id="strip">
     <div><span class="lab">Today, live money</span><b class="v" id="live-today">…</b><span class="sm" id="live-note"></span></div>
     <div><span class="lab">AngelOne account today</span><b class="v" id="acct">—</b><span class="sm" id="acct-note">no reading yet today</span></div>
-    <div><span class="lab">Live money, all time</span><b class="v" id="total">…</b><span class="sm">real trades</span></div>
+    <div><span class="lab">Live money, all time</span><b class="v" id="total">…</b><span class="sm" id="total-note">real trades</span></div>
     <div><span class="lab">Paper, today</span><b class="v" id="paper-today">…</b><span class="sm" id="paper-note"></span></div>
     <div><span class="lab">Paper, all time</span><b class="v" id="paper-total">…</b><span class="sm">not real money</span></div>
     <div><span class="sm">Updated <span id="updated">…</span></span>
-      <details><summary>How totals are counted</summary><p>Refreshes every minute. Each total keeps every trade of that kind, so a bot that goes live keeps its paper record. Today = booked + open now (Lemonn v3 and v4 after charges, other bots before) for bots trading right now.</p></details></div>
+      <details><summary>How totals are counted</summary><p>Refreshes every minute. Each total keeps every trade of that kind, so a bot that goes live keeps its paper record. All-time figures include open positions at their last price; "booked" is the closed part. Today = booked + open now (Lemonn v3 and v4 after charges, other bots before) for bots trading right now.</p></details></div>
   </div>
   <p class="err" id="errors" hidden></p>
   <p class="health" id="health" role="status">Checking the bots…</p>
@@ -1017,7 +1017,7 @@ function overview(d) {
     c.append(el('span', 'lp', 'Live ' + fmt(s.live_pnl ?? 0, 'rs') + ' · Paper ' + fmt(s.paper_pnl ?? 0, 'rs')
       + (isN(s.today) ? ' · today ' + fmt(s.today, 'rs') : '')));
     c.append(spark(SERIES[s.id] ? SERIES[s.id](d) : [], meta.c));
-    const f = el('div', 'f'); f.append(el('span', '', (s.trade_days ?? 0) + ((s.trade_days === 1) ? ' day traded' : ' days traded') + (isN(s.wins) ? ' · ' + s.wins + ' winning' : '')), el('span', 'go', 'Open →'));
+    const f = el('div', 'f'); f.append(el('span', '', (s.trade_days ?? 0) + (['mha', 's45', 'sb', 'b62'].includes(s.id) ? (s.trade_days === 1 ? ' day tracked' : ' days tracked') : (s.trade_days === 1 ? ' day traded' : ' days traded')) + (isN(s.wins) ? ' · ' + s.wins + ' winning' : '')), el('span', 'go', 'Open →'));
     c.append(f); c.addEventListener('click', () => show(s.id)); return c; }));
   stagger($('ov-cards'));
   table('ov-table', d.strategies, [['name', 'Strategy'], ['broker', 'Broker'], ['mode', 'Mode'], ['trade_days', 'Days traded', 'n'], ['wins', 'Winning days', 'n'], ['pnl', 'Current mode P&L (₹)', 'r'], ['live_pnl', 'Live P&L (₹)', 'r'], ['paper_pnl', 'Paper P&L (₹)', 'r'], ['today', 'Today (₹)', 'r'], ['last', 'Last row']]);
@@ -1185,6 +1185,10 @@ function strip() {
   put('acct', last.account);
   put('total', (L.headline || {}).live_total ?? d.live_total ?? d.total_pnl);
   put('paper-total', d.paper_total);
+  // how much of the all-time figure is booked; the rest is open positions at their last price
+  const tot = (L.headline || {}).live_total ?? d.live_total, rr = (d.realised || {}).rows;
+  const booked = (rr || []).filter((r) => r.mode === 'Live').reduce((a, r) => a + r.pnl, 0);
+  $('total-note').textContent = !rr || !isN(tot) || Math.abs(tot - booked) < 1 ? 'real trades' : 'booked ' + fmt(booked, 'rs') + ' · open ' + fmt(tot - booked, 'rs');
   $('live-note').textContent = count(bots.length ? lv.length : d.live_count ?? 0, 'live');
   $('paper-note').textContent = count(bots.length ? pp.length : d.paper_count ?? 0, 'paper');
   health();
@@ -1331,7 +1335,7 @@ function render() {
     banner('mha', S.mha ? S.mha.mode : 'Paper', ['AngelOne', 'NRML (positional)', 'mode and lots: Bot settings workflow']); playbook('mha');
     cards('mha-cards', [['Total P&L, net of charges', ms.total, 'rs', 1], ['Realised', ms.realised, 'rs', 1], ['Open spread P&L', ms.open_pnl, 'rs', 1],
       ['Position now', ms.position], ['Expiry · days left', ms.expiry ? String(ms.expiry).slice(5) + ' · ' + ms.dte + 'd' : null], ['Signal now', ms.signal],
-      ['Spreads closed / winning', (ms.closed ?? 0) + ' / ' + (ms.wins ?? 0)], ['Average credit per unit', ms.avg_credit, 'p'], ['Margin, 5 lots', ms.margin, 'rs']]);
+      ['Spreads closed / winning', (ms.closed ?? 0) + ' / ' + (ms.wins ?? 0)], ['Average credit per unit', ms.avg_credit, 'p'], ['Margin', ms.margin, 'rs']]);
     chart('mha-chart', m.days, {x: 'date', y: 'pnl', line: 'cum', label: 'MACD HA spread P&L', empty: 'No days logged yet. The bot checks every 5 minutes from 9:15.'});
     pctChart(d, 'mha');
     table('mha-trades', m.trades, [['opened', 'Opened'], ['side', 'Side'], ['spread', 'Spread'], ['expiry', 'Expiry'], ['short', 'Short'], ['short_sell', 'Sold', 'p'],
@@ -1991,6 +1995,7 @@ function shopItem(s) {
   const sc = el('div', 'score'); const bar = el('div', 'meter'), fill = el('i'); fill.style.width = Math.min(100, (a.score || 0) / (a.max_score || 10) * 100) + '%'; bar.append(fill);
   const vd = el('span', 'vd', a.score === undefined ? (noChart ? '⚠ No chart data' : 'Checking chart…') : v + ' · ' + a.score + '/' + (a.max_score || 10));
   if (noChart) { vd.style.color = 'var(--bad)'; vd.title = fail || 'no candles'; }
+  if (a.behind) { vd.textContent = '⚠ Chart only to ' + a.day; vd.style.color = 'var(--bad)'; fill.style.width = '0'; }
   sc.append(vd, bar);
   sm.append(nm, kv('CMP', s.cmp, 'p'), kv('RSI(14)', s.rsi ?? a.rsi, 'p'), kv('vs 20 DMA', s.vs20_pct, 'pct', 1), sc, el('div', 'act', idea.action || '—'), spark(a.spark));
   d.append(sm);
@@ -2040,9 +2045,10 @@ function shopRender() {
   const S = SHOP; if (!S || !DATA) return;
   banner('shop', null, ['Your Google Sheet, read-only', 'AngelOne charts (Yahoo backup)', S.news_src ? 'News: ' + S.news_src : 'News', 'AngelOne prices']); playbook('shop');
   $('shop-err').hidden = !S.list_error; $('shop-err').textContent = S.list_error || '';
-  const b = S.bottom || [], cnt = (v) => b.filter((x) => (x.analysis || {}).verdict === v).length, ts = S.trade_summary || {};
+  const b = S.bottom || [], cnt = (v) => b.filter((x) => (x.analysis || {}).verdict === v && !x.analysis.behind).length, ts = S.trade_summary || {};
+  const np = ts.unpriced ? ' (' + ts.unpriced + ' without a price)' : '';
   cards('shop-cards', [['Strong reversal signs', cnt('Strong reversal signs'), 'n'], ['Early signs', cnt('Early signs'), 'n'], ['Still falling', cnt('Still falling'), 'n'],
-    ['F&O stocks in bottom 15', b.filter((x) => (x.idea || {}).fno).length, 'n'], ['My open P&L', ts.open_pnl ?? 0, 'rs', 1], ['My booked P&L', ts.booked ?? 0, 'rs', 1]]);
+    ['F&O stocks in bottom 15', b.filter((x) => (x.idea || {}).fno).length, 'n'], ['My open P&L' + np, ts.open_pnl ?? 0, 'rs', 1], ['My booked P&L', ts.booked ?? 0, 'rs', 1]]);
   $('shop-asof').textContent = S.list_at ? '· sheet synced ' + S.list_at.slice(11, 16) : '';
   const A = S.alerts || {};
   $('shop-src').textContent = [A.on ? 'Telegram alerts on (' + A.level + ' signs, ' + A.window + ')' : 'Telegram alerts off', S.candles_note ? '⚠ ' + S.candles_note : '', S.candles_src ? 'charts from ' + S.candles_src : '', 'Charts ' + (S.candles_at || '—') + (S.candles_tried && S.candles_tried !== S.candles_at ? ' (last try ' + S.candles_tried.slice(11) + ')' : ''), 'news ' + (S.news_at || '—'), 'OI ' + (S.oi_at || '—'), 'premiums ' + (S.ltp_at || '—'), 'margin ' + (S.margin_at || '—'), S.ao_note].filter(Boolean).join(' · ');
@@ -2050,7 +2056,7 @@ function shopRender() {
   box.replaceChildren(...b.filter((x) => SHOP_F === 'all' || (x.analysis || {}).verdict === SHOP_F).map((x) => { const d = shopItem(x); d.dataset.n = x.name; if (open.has(x.name)) d.open = true; return d; }));
   if (!b.length) box.append(el('p', 'muted', S.list_error ? 'The sheet could not be read yet.' : 'Reading your sheet…'));
   const tr = S.trades || [];
-  cards('shop-tcards', [['Open trades', ts.open ?? 0, 'n'], ['Open P&L (last price)', ts.open_pnl ?? 0, 'rs', 1], ['Closed / winners', (ts.closed ?? 0) + ' / ' + (ts.wins ?? 0)], ['Booked P&L, after charges', ts.booked ?? 0, 'rs', 1], ['Total', ts.total ?? 0, 'rs', 1]]);
+  cards('shop-tcards', [['Open trades', ts.open ?? 0, 'n'], ['Open P&L (last price)' + np, ts.open_pnl ?? 0, 'rs', 1], ['Closed / winners', (ts.closed ?? 0) + ' / ' + (ts.wins ?? 0)], ['Booked P&L, after charges', ts.booked ?? 0, 'rs', 1], ['Total' + np, ts.total ?? 0, 'rs', 1]]);
   ROWHOOK['shop-open'] = (r, row) => { const td = r.lastChild; const bt = el('button', 'btn', 'Close…'); bt.type = 'button'; bt.addEventListener('click', () => openShopClose(row)); td.append(bt); };
   table('shop-open', tr.filter((t) => t.status === 'OPEN'), [['entered', 'Entered'], ['stock', 'Stock'], ['side', 'Side'], ['instrument', 'Type'], ['strike', 'Strike', 'p'], ['expiry', 'Expiry'], ['lots', 'Lots', 'n'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['ltp', 'Last', 'p'], ['open_pnl', 'Open P&L ₹', 'r'], ['idea', 'Idea'], ['note', 'Note'], ['_act', '']], 'No open trades. Use "Record a trade" or the button on an idea.');
   table('shop-closed', tr.filter((t) => t.status !== 'OPEN').reverse(), [['entered', 'Entered'], ['stock', 'Stock'], ['side', 'Side'], ['instrument', 'Type'], ['strike', 'Strike', 'p'], ['expiry', 'Expiry'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['exit_date', 'Closed'], ['exit', 'Exit', 'p'], ['charges', 'Charges ₹', 'r'], ['pnl', 'P&L ₹', 'r'], ['status', 'Status'], ['note', 'Note']], 'No closed trades yet.');

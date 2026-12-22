@@ -330,15 +330,28 @@ def candles_from_json(j):
         return None
 
 
+def quote_day(q):
+    """The session a FULL quote is for (today when the quote does not say)."""
+    try:
+        return dt.datetime.strptime(str(q.get("exchTradeTime") or q.get("exchFeedTime"))[:11], "%d-%b-%Y").date()
+    except Exception:
+        return now_ist().date()
+
+
+def previous_session(today, holidays=()):
+    """The last trading day before today: every chart should reach at least this far."""
+    d = today - dt.timedelta(days=1)
+    while d.weekday() >= 5 or d.isoformat() in holidays:
+        d -= dt.timedelta(days=1)
+    return d
+
+
 def with_today(hist, q):
     """History + today's candle from a FULL quote {open, high, low, ltp, tradeVolume, exchTradeTime}, if the quote
     is for a day after the last finished candle (on a holiday the quote is the last session's, already in history)."""
     if not hist or not q:
         return hist
-    try:
-        day = dt.datetime.strptime(str(q.get("exchTradeTime") or q.get("exchFeedTime"))[:11], "%d-%b-%Y").date()
-    except Exception:
-        day = now_ist().date()
+    day = quote_day(q)
     o, h, l, c = (_f(q.get(k)) for k in ("open", "high", "low", "ltp"))
     if not (o and h and l and c) or day <= hist["t"][-1]:
         return hist
@@ -804,6 +817,9 @@ def suggest(stock, an, scrip, today, min_dte=12):
     exp = pick_expiry(rows, today, min_dte)
     if not an or not exp:
         return {"fno": True, "lot": lot, "action": "Waiting for the chart check", "legs": []}
+    if an.get("behind"):
+        return {"fno": True, "lot": lot, "action": "No idea: the chart is out of date", "legs": [],
+                "why": f"The daily candles stop at {an.get('day')}. No strikes until they refresh."}
     spot, hv = an["close"], an.get("hv20") or 0.3
     dte = (dt.date.fromisoformat(exp) - today).days
     move = spot * hv * math.sqrt(max(dte, 1) / 365)
@@ -954,6 +970,7 @@ def mark_trades(trades, ltp):
             booked += t["pnl"]
     return {"open_pnl": round(open_pnl, 2), "booked": round(booked, 2), "total": round(open_pnl + booked, 2),
             "open": sum(1 for t in trades if t["status"] == "OPEN"),
+            "unpriced": sum(1 for t in trades if t["status"] == "OPEN" and "open_pnl" not in t),
             "closed": sum(1 for t in trades if t["status"] == "CLOSED"),
             "wins": sum(1 for t in trades if t["status"] == "CLOSED" and (t.get("pnl") or 0) > 0)}
 
@@ -1070,6 +1087,7 @@ class ShopDesk:
         self.client_factory, self.v2_sheet, self.sa_file, self.demo = client_factory, v2_sheet, sa_file, demo
         self.lock = threading.Lock()
         self.viewed = 0.0
+        self.holidays = lambda: ()    # server.py plugs in the NSE holiday list
         self.at = {"list": 0.0, "candles": 0.0, "news": 0.0, "prices": 0.0, "margin": 0.0, "scrip": 0.0, "oi": 0.0}
         self.st = {"list": None, "master": {}, "list_src": "", "list_error": "", "list_at": "",
                    "analysis": {}, "news": {}, "news_src": "", "news_at": "", "candles_at": "",
@@ -1265,8 +1283,13 @@ class ShopDesk:
             if fails_n:
                 print(f"shopping: no NIFTY candles: {fails_n}", flush=True)
         res = {}
+        prev = previous_session(today, set(self.holidays()))
         for sym, _ in want[1:]:
-            c = with_today(hist.get(sym), quotes.get(sym))
+            h, q = hist.get(sym), quotes.get(sym)
+            # saved history that stops before the last session: today's candle on top would hide the missing day
+            if sym in stale and q and h["t"][-1] < prev and quote_day(q) != prev:
+                q = None
+            c = with_today(h, q)
             if not c:
                 fails.append(sym)
                 continue
@@ -1277,7 +1300,19 @@ class ShopDesk:
                 errs[sym] = f"chart check failed: {str(e)[:90]}"
                 print(f"shopping: analyse {sym}: {e}", flush=True)
         now = now_ist()
+        if now.strftime("%H:%M") >= "15:45":    # the day is over: keep its candle, in case tomorrow's download fails
+            kept = False
+            for sym, _ in want:
+                q = quotes.get(sym)
+                if sym in cache and sym in hist and sym not in stale and q and quote_day(q) == today:
+                    cache[sym] = {**cache[sym], "candles": candles_to_json(with_today(hist[sym], q))}
+                    kept = True
+            if kept:
+                self._save_candle_cache(cache)
         with self.lock:
+            # a failed download must not replace a newer chart with an older one
+            res = {k: v for k, v in res.items()
+                   if str(v.get("day")) >= str((self.st["analysis"].get(k) or {}).get("day") or "")}
             if res:
                 self.st["analysis"].update(res)
                 self.st["candles_at"] = now.strftime("%Y-%m-%d %H:%M")
@@ -1320,7 +1355,10 @@ class ShopDesk:
 
     def merged(self, sym, st=None):
         st = st or self.st
-        return merge_oi(st["analysis"].get(sym), (st.get("oi") or {}).get(sym))
+        an = merge_oi(st["analysis"].get(sym), (st.get("oi") or {}).get(sym))
+        if an and an.get("day") and str(an["day"]) < previous_session(now_ist().date(), set(self.holidays())).isoformat():
+            an = {**an, "behind": True}     # a whole session is missing: not a signal about the price now
+        return an
 
     def refresh_oi(self):
         """Futures + option-chain open interest for the F&O stocks in the bottom 15 (AngelOne, saved session only):
@@ -1606,12 +1644,16 @@ class ShopDesk:
         day = now.date().isoformat()
         if now.strftime("%H:%M") < self.digest_at or self.st.get("digest_day") == day or now.weekday() >= 5:
             return False
-        rows = []
+        rows, days = [], []
         ideas = self.ideas() if self.scrip else {}
         for s in self.bottom():
             an = self.merged(s["symbol"])
             if not an:
                 continue
+            if an.get("behind"):
+                rows.append((-1, f"⚪ {s['name']}: no view, chart only to {an.get('day')}"))
+                continue
+            days.append(str(an.get("day") or ""))
             idea = ideas.get(s["name"]) or {}
             rows.append((an["score"] / an.get("max_score", 10),
                          f"{'🟢' if an['verdict'].startswith('Strong') else '🟡' if an['verdict'].startswith('Early') else '🔴'} "
@@ -1620,7 +1662,7 @@ class ShopDesk:
         if not rows:
             return False
         rows.sort(key=lambda r: -r[0])
-        text = (f"🛒 RSI shopping list, morning view {now:%d %b} (bottom 15, charts to {self.st.get('candles_at', '')[:10]})\n"
+        text = (f"🛒 RSI shopping list, morning view {now:%d %b} (bottom 15, charts to {max(days, default='n/a')})\n"
                 + "\n".join(r[1] for r in rows)
                 + "\nDuring the day you get an alert when a stock turns to strong reversal signs. Details: dashboard → RSI shopping list.")
         if self.send(text):
