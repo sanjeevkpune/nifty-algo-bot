@@ -198,7 +198,8 @@ python etf_dukan_bot.py refresh-universe --dry-run   # preview the 6-monthly ETF
 ## Assumptions in v1 (tell me if any is wrong)
 
 1. **Bot cash.** The bot uses its own cash ledger (₹40L + realised − withdrawals), not the whole AngelOne balance,
-   because the option bot's ₹5L buffer sits in the same account. Charges are estimated with the tracker's rates,
+   because the option bot's ₹5L buffer sits in the same account. Charges are estimated with the tracker's rates
+   plus the ₹20 + GST DP charge on each sell (the tracker leaves DP out, so the two differ by that much),
    so expect the ledger to drift by a few rupees a month from AngelOne's contract notes.
 2. **Withdrawal reserve.** The ₹15k is kept back from 1 month before withdrawals start, as in the backtest.
    The tracker starts it at the withdrawal date.

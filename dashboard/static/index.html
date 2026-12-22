@@ -344,7 +344,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
           <div class="total" id="paper-total">…</div>
           <div class="today">Today so far <b id="paper-today">…</b> <span id="paper-note"></span></div>
         </div>
-        <div class="sub">Updated <span id="updated">…</span> · refreshes every minute · each total keeps every trade of that kind, so a bot that goes live keeps its paper record · today = booked + open now (before charges) for bots trading right now</div>
+        <div class="sub">Updated <span id="updated">…</span> · refreshes every minute · each total keeps every trade of that kind, so a bot that goes live keeps its paper record · today = booked + open now (Lemonn v3 and v4 after charges, other bots before) for bots trading right now</div>
       </div>
       <div class="kpis" id="kpis"></div>
     </div>
@@ -386,7 +386,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="panel"><h3>Today's P&amp;L, minute by minute <span class="muted" id="ld-asof"></span></h3>
       <div class="ld-legend" id="ld-legend"></div>
       <div id="ld-chart"></div>
-      <p class="muted" id="ld-note">AngelOne account = what AngelOne's positions page shows for today (real money, every product, also anything placed by hand, before charges). Live bots = the sum of what each live bot holds by its own records (booked + open at the last price, before charges). Read every minute from 9:15 to 3:45 pm through the session the 8:10 login saved; the dashboard never logs in itself. Every day is kept: see P&amp;L history below.</p></div>
+      <p class="muted" id="ld-note">AngelOne account = what AngelOne's positions page shows for today (real money, every product, also anything placed by hand, before charges). Live bots = the sum of what each live bot holds by its own records (booked + open at the last price; Lemonn v3 and v4 after charges, others before). Read every minute from 9:15 to 3:45 pm through the session the 8:10 login saved; the dashboard never logs in itself. Every day is kept: see P&amp;L history below.</p></div>
     <div class="panel" id="ph"><h3>P&amp;L history <span class="muted" id="ph-asof"></span></h3>
       <div class="ph-bar">
         <div class="seg ph-seg" id="ph-tf" role="group" aria-label="Timeframe"><button type="button" data-v="1m">1m</button><button type="button" data-v="5m">5m</button><button type="button" data-v="15m">15m</button><button type="button" data-v="1h">1h</button><button type="button" data-v="1D">1D</button></div>
@@ -400,7 +400,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       </div>
       <div class="ph-stats" id="ph-stats"></div>
       <div class="ph-chart" id="ph-chart"><canvas id="ph-canvas"></canvas><div class="tip" id="ph-tip" hidden></div></div>
-      <p class="muted" id="ph-note">Each candle is one bar of the day's running P&amp;L: open, high, low and close over that 1, 5, 15 or 60 minutes (bars start at 9:15 like NSE charts). 1D = one candle per day; its close is that day's P&amp;L at 3:45 pm (before charges). With Both, the account is drawn as candles and Live bots as a dashed line. Scroll or pinch to zoom, drag to move, double-click or Fit to see the whole range. Nights, weekends and holidays are skipped, like a trading chart. Finished days are gzipped on the VM (about 10-25 KB a day).</p></div>
+      <p class="muted" id="ph-note">Each candle is one bar of the day's running P&amp;L: open, high, low and close over that 1, 5, 15 or 60 minutes (bars start at 9:15 like NSE charts). 1D = one candle per day; its close is that day's P&amp;L at 3:45 pm. With Both, the account is drawn as candles and Live bots as a dashed line. Scroll or pinch to zoom, drag to move, double-click or Fit to see the whole range. Nights, weekends and holidays are skipped, like a trading chart. Finished days are gzipped on the VM (about 10-25 KB a day).</p></div>
     <div class="panel mixp" id="ld-mix-p"><h3>Strategy mix <span id="ld-mix-pill"></span></h3><div id="ld-mix"></div></div>
     <div class="panel mixp" id="ld-p40-p"><h3>₹40L Plan B <span class="muted" id="p40-asof"></span></h3><div id="ld-p40"></div></div>
     <div class="panel"><h3>Bots today</h3><div class="tw"><table class="bots" id="ld-bots"></table></div>
@@ -430,7 +430,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="panel"><h3>Holidays and key event days</h3><div class="tw"><table id="ov-cal"></table></div>
       <p class="muted">On an NSE holiday no bot trades. On a key event day (RBI rate decision, Union Budget, election results, US Fed decision) the option bots do not trade and send one Telegram note; ETF ki Dukan and Hilega-Milega carry on. From etf_dukan/nse_holidays.txt and market_events.txt in the repo (also copied to the "Market Calendar" tab of the V2 sheet every morning).</p></div>
     <div class="panel"><h3>All strategies</h3><div class="tw"><table id="ov-table"></table></div>
-      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. v3 and v4 are before charges; the adaptive strangle and Sunshine &amp; Sunset are net of charges; the MACD HA spread, SAHI BTST and the 45-21 strangle are realised plus their open positions, net of charges. Click a card to open its tab, and any column header to sort.</p></div>
+      <p class="muted">ETF P&amp;L is realised plus unrealised from the tracker's Capital tab. Lemonn v3 and v4, the adaptive strangle and Sunshine &amp; Sunset are net of charges; the MACD HA spread, SAHI BTST and the 45-21 strangle are realised plus their open positions, net of charges. Click a card to open its tab, and any column header to sort.</p></div>
   </section>
 
   <section id="realised" hidden>
@@ -447,7 +447,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <div class="grid" id="rz-cards"></div>
     <div class="panel"><h3 id="rz-chart-h">Realised P&amp;L</h3><div class="chart" id="rz-chart"></div></div>
     <div class="panel"><h3 id="rz-table-h">By day, newest first</h3><div class="tw"><table id="rz-table"></table></div>
-      <p class="muted">Every day with a booked trade is listed, paper-only days too, so day, month and year rows add up to the same totals. Real money = live bots + your own RSI shopping list option trades; Running follows the Real money / Paper / All choice. Paper bots are counted apart and never added to real money. Only booked P&amp;L counts: a position still open shows up on the day it is closed. Lemonn v4 and v3 are before charges (their tabs record it that way); every other bot and your own trades are net of charges. From each bot's own sheet tab and the V2 'Shopping Trades' tab (CLOSED rows, by exit date).</p></div>
+      <p class="muted">Every day with a booked trade is listed, paper-only days too, so day, month and year rows add up to the same totals. Real money = live bots + your own RSI shopping list option trades; Running follows the Real money / Paper / All choice. Paper bots are counted apart and never added to real money. Only booked P&amp;L counts: a position still open shows up on the day it is closed. Every bot and your own trades are net of charges (Lemonn v3 and v4 charges are estimated here; their sheet tabs record P&amp;L before charges). From each bot's own sheet tab and the V2 'Shopping Trades' tab (CLOSED rows, by exit date).</p></div>
     <div class="panel"><h3 id="rz-bots-h">By strategy</h3><div class="tw"><table id="rz-bots"></table></div></div>
   </section>
 
@@ -1188,14 +1188,14 @@ function render() {
   }
   if (vis('v4')) {
     banner('v4', S.v4.mode, ['AngelOne']); playbook('v4');
-    cards('v4-cards', [['Running P&L, before charges', S.v4.pnl, 'rs', 1], ['Days traded / logged', S.v4.traded + ' / ' + S.v4.days_logged], ['Latest decision', S.v4.last_decision]]);
+    cards('v4-cards', [['Running P&L, net of charges', S.v4.pnl, 'rs', 1], ['Days traded / logged', S.v4.traded + ' / ' + S.v4.days_logged], ['Latest decision', S.v4.last_decision]]);
     chart('v4-chart', d.v4.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v4 daily P&L', empty: 'No days logged yet.'});
     pctChart(d, 'v4');
     table('v4-log', d.v4.log, [['date', 'Date'], ['decision', 'Decision'], ['gap', 'Gap %', 'p'], ['vix', 'VIX', 'p'], ['score', 'Score', 'n'], ['strike', 'Strike', 'n'], ['combined_entry', 'Entry', 'p'], ['exit_reason', 'Exit reason'], ['day_p_l_before_charges', 'Day P&L', 'r'], ['lots', 'Lots', 'n'], ['paper', 'Paper'], ['source', 'Source']], 'No days logged yet.');
   }
   if (vis('v3')) {
     banner('v3', S.v3.mode, ['AngelOne']); playbook('v3');
-    cards('v3-cards', [['Running P&L, before charges', S.v3.pnl, 'rs', 1], ['Days traded', S.v3.trade_days, 'n'], ['Winning days', S.v3.wins, 'n']]);
+    cards('v3-cards', [['Running P&L, net of charges', S.v3.pnl, 'rs', 1], ['Days traded', S.v3.trade_days, 'n'], ['Winning days', S.v3.wins, 'n']]);
     chart('v3-chart', d.v3.days, {x: 'date', y: 'pnl', line: 'cum', label: 'v3 daily P&L', empty: 'No traded days yet.'});
     pctChart(d, 'v3');
     table('v3-legs', d.v3.legs, [['date', 'Date'], ['index', 'Index'], ['session', 'Session'], ['leg', 'Leg'], ['side', 'Side'], ['symbol', 'Symbol'], ['qty', 'Qty', 'n'], ['entry', 'Entry', 'p'], ['exit', 'Exit', 'p'], ['reason', 'Reason'], ['leg_pnl', 'Leg P&L', 'r'], ['paper', 'Paper'], ['source', 'Source']], 'No legs logged yet.');

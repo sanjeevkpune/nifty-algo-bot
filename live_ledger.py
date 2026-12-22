@@ -28,7 +28,8 @@ IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 # AngelOne F&O option charges (same rates as the bots): Rs 20/order, STT on sell premium, exchange, SEBI, stamp, GST
 BROKERAGE = float(os.environ.get("BROKERAGE_PER_ORDER", "20"))
 STT_SELL = float(os.environ.get("STT_SELL_PCT", "0.0015"))
-EXCH_PCT = {"NFO": 0.0003503, "BFO": 0.000325}
+# BSE raises its Sensex option fee from 0.0325% to 0.0355% on 1 Jan 2027
+EXCH_PCT = {"NFO": 0.0003553, "BFO": 0.000355 if dt.date.today() >= dt.date(2027, 1, 1) else 0.000325}
 SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
 
 
@@ -49,6 +50,12 @@ def option_charges(side, qty, entry, exit_px, exch="NFO"):
         total += BROKERAGE + fee + sebi + GST * (BROKERAGE + fee + sebi)
         total += value * STT_SELL if s.upper() == "SELL" else value * STAMP_BUY
     return round(total, 2)
+
+
+def legs_charges(legs, exch="NFO"):
+    """Estimated charges of a bot state file's legs (side, qty, entry_px, exit_px, active)."""
+    return round(sum(option_charges(l.get("side") or "SELL", l.get("qty") or 0, l.get("entry_px") or 0,
+                                    None if l.get("active") else l.get("exit_px"), exch) for l in legs), 2)
 
 
 def _config(key):

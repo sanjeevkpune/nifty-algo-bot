@@ -124,7 +124,7 @@ PRODUCT = "CARRYFORWARD"
 # charges (AngelOne F&O options): Rs 20 per order, STT on sell premium, exchange, SEBI, stamp on buy, GST
 BROKERAGE = float(env("S45_BROKERAGE_PER_ORDER", "20"))
 STT_SELL = float(env("S45_STT_SELL_PCT", env("STT_SELL_PCT", "0.0015")))
-EXCH_PCT = float(env("S45_EXCHANGE_PCT", "0.0003503"))
+EXCH_PCT = float(env("S45_EXCHANGE_PCT", "0.0003553"))
 SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
 
 

@@ -95,7 +95,7 @@ F&O state on that branch is moved into `archive` and tracking restarts. To start
 * **Sell** the whole position at the open after green closes below red, or at **+50%**: each run checks
   AngelOne daily highs since the last check (fill at the target, or the open if it opened above); during
   market hours an LTP at or above the target sells at the LTP. No stop-loss.
-* Charges: AngelOne delivery estimate (₹20 or 0.1% brokerage, STT, stamp, exchange, SEBI, GST), the same
+* Charges: AngelOne delivery estimate (₹20 or 0.1% brokerage, STT, stamp, exchange, SEBI, GST, DP on a sell), the same
   formula as the ETF bot. Open positions are marked at AngelOne LTP, after the charges a sell would cost.
 * Google Sheet "V2-Algo Trade Logs": `HM_Paper_Trades` (open, closed with exit reason, skipped),
   `HM_Paper_Daily` (one row per day: cash, invested, open and booked P&L, net worth, slots, target exits),

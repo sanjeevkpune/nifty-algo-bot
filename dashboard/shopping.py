@@ -904,18 +904,19 @@ def _basket_key(legs):
 
 # ---------------------------------------------------------------- trades (V2 sheet, tab "Shopping Trades")
 def est_charges(instrument, side, entry, exit_, qty):
-    """Rough AngelOne charges for a round trip (₹20/order, STT, exchange, GST, stamp). An estimate only."""
+    """Rough AngelOne charges for a round trip (₹20/order, STT, exchange, GST, stamp, DP on a delivery sell)."""
     buy_px, sell_px = (entry, exit_) if side == "BUY" else (exit_, entry)
     bv, sv = (buy_px or 0) * qty, (sell_px or 0) * qty
+    dp = 0.0
     if instrument in ("PE", "CE"):
-        brok, stt, exch = 40.0, 0.001 * sv, 0.0003503 * (bv + sv)
+        brok, stt, exch, stamp = 40.0, 0.0015 * sv, 0.0003553 * (bv + sv), 0.00003 * bv
     elif instrument == "FUT":
-        brok, stt, exch = 40.0, 0.0002 * sv, 0.0000173 * (bv + sv)
+        brok, stt, exch, stamp = 40.0, 0.0005 * sv, 0.0000183 * (bv + sv), 0.00002 * bv
     else:   # delivery
-        brok, stt, exch = 40.0, 0.001 * (bv + sv), 0.0000297 * (bv + sv)
+        brok, stt, exch, stamp = 40.0, 0.001 * (bv + sv), 0.0000307 * (bv + sv), 0.00015 * bv
+        dp = 20.0 * 1.18 if sv else 0.0
     gst = 0.18 * (brok + exch)
-    stamp = 0.00003 * bv if instrument in ("PE", "CE") else 0.00015 * bv
-    return round(brok + stt + exch + gst + stamp + 0.000001 * (bv + sv), 2)   # last term: SEBI fee ₹10/crore
+    return round(brok + stt + exch + gst + stamp + dp + 0.000001 * (bv + sv), 2)   # last term: SEBI fee ₹10/crore
 
 
 def trade_pnl(side, entry, price, qty):
