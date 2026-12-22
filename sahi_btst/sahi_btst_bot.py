@@ -156,7 +156,7 @@ FNO = {"NIFTY": "NFO", "BANKNIFTY": "NFO", "SENSEX": "BFO"}
 # charges (AngelOne options): Rs 20 per order, STT on sell premium, exchange fee, SEBI, stamp on buy, GST
 BROKERAGE = float(env("SB_BROKERAGE_PER_ORDER", "20"))
 STT_SELL = float(env("SB_STT_SELL_PCT", env("STT_SELL_PCT", "0.0015")))
-EXCH_PCT = {"NFO": float(env("SB_EXCHANGE_PCT_NFO", "0.0003503")), "BFO": float(env("SB_EXCHANGE_PCT_BFO", "0.000325"))}
+EXCH_PCT = {"NFO": float(env("SB_EXCHANGE_PCT_NFO", "0.0003553")), "BFO": float(env("SB_EXCHANGE_PCT_BFO", "0.000355" if dt.date.today() >= dt.date(2027, 1, 1) else "0.000325"))}
 SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
 
 

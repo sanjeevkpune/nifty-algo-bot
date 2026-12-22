@@ -125,7 +125,7 @@ ME = "orb_retest"
 
 BROKERAGE = float(env("ORB_BROKERAGE_PER_ORDER", "20"))
 STT_SELL = float(env("ORB_STT_SELL_PCT", env("STT_SELL_PCT", "0.0015")))
-EXCH_PCT = float(env("ORB_EXCHANGE_PCT", "0.0003503"))
+EXCH_PCT = float(env("ORB_EXCHANGE_PCT", "0.0003553"))
 SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
 
 

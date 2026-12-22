@@ -72,10 +72,11 @@ class ChargeRates:
     brokerage_pct_cap: float = 0.001      # AngelOne delivery: Rs 20 or 0.1%, whichever is lower
     stt_stock: float = 0.001              # delivery, both sides
     stt_etf_sell: float = 0.00001         # equity ETF, sell only
-    exchange: float = 0.0000297
+    exchange: float = 0.0000307
     sebi: float = 0.000001
     stamp_buy: float = 0.00015
     gst: float = 0.18
+    dp_sell: float = 20.0                  # DP charge per delivery sell (+ GST)
 
 
 def charges(side: str, kind: str, value: float, r: ChargeRates = ChargeRates()) -> float:
@@ -90,7 +91,8 @@ def charges(side: str, kind: str, value: float, r: ChargeRates = ChargeRates()) 
     sebi = value * r.sebi
     stamp = value * r.stamp_buy if side == "BUY" else 0.0
     gst = r.gst * (br + ex + sebi)
-    return br + stt + ex + sebi + stamp + gst
+    dp = r.dp_sell * (1 + r.gst) if side == "SELL" else 0.0
+    return br + stt + ex + sebi + stamp + gst + dp
 
 
 # ---------------------------------------------------------------------------

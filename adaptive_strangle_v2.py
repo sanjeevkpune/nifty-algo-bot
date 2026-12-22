@@ -793,6 +793,26 @@ class Bot:
             time.sleep(0.7 * (i + 1))
         return None
 
+    def others_net(self, token) -> int:
+        """Net quantity of this token the OTHER intraday bots' state files say they hold (+ long, - short)."""
+        try:
+            import angelone_broker as ab
+            here = os.path.dirname(os.path.abspath(__file__))
+            return ab.others_expected(now_ist().date(), "NFO", "adaptive", os.path.join(here, "state"),
+                                      root=here).get(str(token), 0)
+        except Exception as e:
+            print(f"other bots' positions unreadable: {e}")
+            return 0
+
+    @staticmethod
+    def own_share(net, others, side, qty) -> int:
+        """This bot's part of AngelOne's net, signed like `net`, when other bots hold the same symbol
+        (others != 0). Never more than its own `qty`. Only the others' OPPOSITE positions are added back: a
+        same-side claim is not trusted to shrink it, so a stale state file can't leave our short open."""
+        if side == "SELL":
+            return -min(qty, max(0, max(others, 0) - net))
+        return min(qty, max(0, net + max(-others, 0)))
+
     def open_orders(self) -> Optional[List[Dict]]:
         try:
             ob = self.smart.orderBook()
@@ -893,11 +913,22 @@ class Bot:
             px = max(px, q["lower"])
         return max(TICK, round(math.floor(round(px / TICK, 6)) * TICK, 2))
 
-    def flatten_symbol(self, sym, token, target=0, attempts=None):
+    def flatten_symbol(self, sym, token, target=0, attempts=None, own=None):
         """Bring the broker's net position in `sym` to `target` (0 = flat, the exit; +qty = buy a hedge).
         Returns (ok, fills, last_problem); fills = [(side, qty, avg_px), ...] of what actually traded.
-        The broker's position is re-read before every order, so partial fills are never doubled."""
+        The broker's position is re-read before every order, so partial fills are never doubled.
+        own=(side, qty) of the leg being exited: if other bots hold this symbol too, only this bot's part is
+        traded (own_share) instead of taking the whole account to `target`."""
         fills, problem, use_market = [], "", False
+
+        def to_trade(net):
+            others = self.others_net(token) if own else 0
+            if not others:
+                return net - target
+            side, qty = own
+            done = sum(f[1] for f in fills if f[0] == ("BUY" if side == "SELL" else "SELL"))
+            return self.own_share(net, others, side, qty - done) if qty > done else 0
+
         for attempt in range(attempts or EXIT_MAX_ATTEMPTS):
             if not self._cancel_confirm(symbols={sym}, reason=f"before exit attempt {attempt + 1} on {sym}"):
                 problem = "an earlier order could not be cancelled"
@@ -906,7 +937,7 @@ class Bot:
             if net is None:
                 problem = "broker positions unreadable"
                 continue
-            n = net.get(sym, 0) - target
+            n = to_trade(net.get(sym, 0))
             if n == 0:
                 return True, fills, ""
             side = "BUY" if n < 0 else "SELL"
@@ -943,7 +974,7 @@ class Bot:
             elif st != "complete":
                 problem = f"{otype} order not filled in {EXIT_WAIT_SECS}s (status {st or 'unknown'})"
         net = self.get_net_positions()
-        if net is not None and net.get(sym, 0) == target and self._cancel_confirm(symbols={sym}, reason="(final check)"):
+        if net is not None and to_trade(net.get(sym, 0)) == 0 and self._cancel_confirm(symbols={sym}, reason="(final check)"):
             return True, fills, ""
         return False, fills, problem or "not flat after all attempts"
 
@@ -964,6 +995,10 @@ class Bot:
                 tg("⚠️ EXIT_BLIND_IF_POSITIONS_UNAVAILABLE=1: trading on the bot's own records.")
             else:
                 actual = net.get(leg.symbol, 0)
+                others = self.others_net(leg.token)
+                if others:
+                    # a fired backup stop already closed our leg: what is left at AngelOne is the other bot's
+                    actual = 0 if self.backup_stop_fill(leg) else self.own_share(actual, others, leg.side, leg.qty)
                 if actual == 0:
                     leg.active, status = False, "already_flat"
                     sl_px = self.backup_stop_fill(leg)
@@ -989,7 +1024,7 @@ class Bot:
             px = self.execute(leg.symbol, leg.token, close_side, qty_to_close, ref_ltp, force_market)
             self.ledger.record(close_side, px, qty_to_close)
         else:
-            ok, fills, problem = self.flatten_symbol(leg.symbol, leg.token)
+            ok, fills, problem = self.flatten_symbol(leg.symbol, leg.token, own=(leg.side, qty_to_close))
             for f_side, f_qty, f_px in fills:
                 self.ledger.record(f_side, f_px, f_qty)
             if not ok:
@@ -1056,6 +1091,15 @@ class Bot:
         self.save_state()
         return pnl
 
+    def leftovers(self, net):
+        """Symbols still open that are this bot's to close (None if positions are unreadable)."""
+        if net is None:
+            return None
+        tokens = {l.symbol: l.token for l in self.legs}
+        active = {l.symbol for l in self.legs if l.active}
+        return {s: q for s, q in net.items()
+                if q != 0 and (s in active or not self.others_net(tokens.get(s)))}
+
     def verify_flat(self) -> bool:
         if PAPER_MODE:
             return True
@@ -1063,7 +1107,7 @@ class Bot:
             time.sleep(2)
             self.cancel_pending_orders(f"(post-exit check, round {rnd})")
             net = self.get_net_positions()
-            leftover = None if net is None else {s: q for s, q in net.items() if q != 0}
+            leftover = self.leftovers(net)
             pend = self.open_orders()
             if leftover == {} and pend == []:
                 tg("✅ VERIFIED FLAT: no open positions or pending orders on the bot's symbols.")
@@ -1078,7 +1122,7 @@ class Bot:
                 print(f"verify_flat round {rnd}: {len(pend)} order(s) still pending after cancel")
         net = self.get_net_positions()
         pend = self.open_orders()
-        leftover = None if net is None else {s: q for s, q in net.items() if q != 0}
+        leftover = self.leftovers(net)
         tg(f"🚨🚨 NOT VERIFIED FLAT after {FLAT_VERIFY_ROUNDS} rounds.\nPositions: {leftover if leftover is not None else 'UNREADABLE'}\nPending orders: {len(pend) if pend is not None else 'UNREADABLE'}\nOPEN ANGEL ONE AND CLOSE / CANCEL MANUALLY NOW.")
         return False
 
@@ -1111,14 +1155,22 @@ class Bot:
             if str(p.get("producttype") or "INTRADAY").upper() != "INTRADAY":
                 continue
             net = int(float(p.get("netqty", 0) or 0))
+            own = None
+            if net != 0 and self.others_net(p.get("symboltoken")):
+                # shared with another bot: close only our own open leg, and nothing if we have none
+                mine = [l for l in self.legs if l.active and l.symbol == p["tradingsymbol"]]
+                if not mine:
+                    continue
+                own = (mine[0].side, sum(l.qty for l in mine))
+                net = self.own_share(net, self.others_net(p.get("symboltoken")), *own)
             if net != 0:
-                todo.append((0 if net < 0 else 1, p["tradingsymbol"], str(p["symboltoken"]), net))
+                todo.append((0 if net < 0 else 1, p["tradingsymbol"], str(p["symboltoken"]), net, own))
         todo.sort()
         failed = []
-        for _, sym, tok, net in todo:
+        for _, sym, tok, net, own in todo:
             side = "BUY" if net < 0 else "SELL"
             try:
-                ok, fills, problem = self.flatten_symbol(sym, tok)
+                ok, fills, problem = self.flatten_symbol(sym, tok, own=own)
             except Exception as e:
                 ok, fills, problem = False, [], f"error: {e}"
             for f_side, f_qty, f_px in fills:
@@ -1458,6 +1510,7 @@ class Bot:
         try:
             self.login()
             self.traded_symbols = {l["symbol"] for l in st.get("legs", []) if l.get("symbol")}
+            self.legs = [Leg(**l) for l in open_legs]
             self.emergency_square_off("orphaned positions from a dead bot process")
             self.verify_flat()
             st["status"] = "flat"

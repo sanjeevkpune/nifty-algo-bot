@@ -128,7 +128,7 @@ PRODUCT = "INTRADAY"
 
 BROKERAGE = float(env("OB_BROKERAGE_PER_ORDER", "20"))
 STT_SELL = float(env("OB_STT_SELL_PCT", env("STT_SELL_PCT", "0.0015")))
-EXCH_PCT = float(env("OB_EXCHANGE_PCT", "0.0003503"))
+EXCH_PCT = float(env("OB_EXCHANGE_PCT", "0.0003553"))
 SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
 
 # ------------------------------------------------------------------ the three strategies

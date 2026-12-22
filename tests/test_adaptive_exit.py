@@ -437,5 +437,45 @@ b.ensure_backup_stops()
 f.orderBook = lambda: {"status": False, "message": "Access denied because of exceeding access rate"}
 check("9h order book unreadable -> DATA_FAIL_EXIT_SECS", b.feed_loss_limit(20, {}) == bot_mod.DATA_FAIL_EXIT_SECS)
 
+# ---- 10. a strike another bot also holds (22 Dec 2026): only this bot's part is closed ----
+def shared(net_ce, others, name, want_net, want_orders):
+    f = FakeAngel({CE: net_ce, PE: 0}, market_fills=False)
+    b = make_bot(f); b.legs = legs_for(f)[:1]
+    b.others_net = lambda tok: others if tok == f.tokens[CE] else 0
+    b.close_leg(b.legs[0], 70.0)
+    flat = b.verify_flat()
+    check(name, f.net[CE] == want_net and len(f.orders) == want_orders and flat and not b.legs[0].active, f"net={f.net[CE]}")
+shared(-455, -195, "10a other bot short too: buys only own 260, the other's short stays", -195, 1)
+shared(-195, 65, "10b other bot long: buys own 260, the other's long stays", 65, 1)
+shared(-260, -195, "10c stale claim of a same-side short: own short is still fully closed", 0, 1)
+shared(-195, -195, "10d own leg already gone: at most the broker's short is bought, never more than own", 0, 1)
+
+f = FakeAngel({CE: -455, PE: -195}, market_fills=False)
+b = make_bot(f); b.legs = legs_for(f)[:1]
+b.others_net = lambda tok: -195
+b.emergency_square_off("test")
+check("10e emergency square-off: own leg closed, shared strike with no own leg untouched",
+      f.net == {CE: -195, PE: -195} and not b.legs[0].active, f"net={f.net}")
+
+f = FakeAngel({CE: -455, PE: 0}, market_fills=False)
+b = make_bot(f); b.legs = legs_for(f)[:1]
+b.others_net = lambda tok: -195
+b.ensure_backup_stops()
+f.fire_stops()
+n = len(f.orders)
+_, status = b.close_leg(b.legs[0], 300.0)
+check("10f own backup stop had fired: the other bot's short is not bought back",
+      status == "backup_stop" and len(f.orders) == n and f.net[CE] == -195, f"status={status} net={f.net[CE]}")
+
+import json as _json, tempfile as _tf, datetime as _dt
+import angelone_broker as _ab
+with _tf.TemporaryDirectory() as d:
+    day = _dt.date(2026, 12, 22)
+    with open(os.path.join(d, f"run_lock_{day}_live.json"), "w") as fh:
+        _json.dump({"legs": [{"token": "1", "side": "SELL", "qty": 260, "active": True}]}, fh)
+    check("10g Adaptive's own lock file is not counted as another bot",
+          _ab.others_expected(day, "NFO", "adaptive", d, root=d) == {} and
+          _ab.others_expected(day, "NFO", "sns", d, root=d) == {"1": -260})
+
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

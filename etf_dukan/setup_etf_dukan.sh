@@ -32,7 +32,7 @@ META_URL="http://metadata.google.internal/computeMetadata/v1/instance/attributes
 meta() { curl -sf -H "Metadata-Flavor: Google" "${META_URL}/$1" 2>/dev/null || true; }
 
 # Paper/live and lots from the "Bot settings" workflow. Only known keys with whole-number values are used.
-BOT_SETTINGS=$(meta bot-settings)
+for _ in 1 2 3; do BOT_SETTINGS=$(meta bot-settings); [ -n "${BOT_SETTINGS}" ] && break; sleep 2; done
 setting() { printf '%s\n' "${BOT_SETTINGS}" | tr -d '\r ' | grep -E "^$1=[0-9]+$" | tail -1 | cut -d= -f2; }
 
 echo "=== Bot settings (paper/live, lots) from the workflow ==="
@@ -55,6 +55,16 @@ elif [ -f "${CONF}" ]; then
         fi
         echo "  ${KEY}=${VAL}"
     done
+fi
+# 22 Dec 2026: if the saved settings do not say whether the Adaptive Strangle is live or paper (not read, or never
+# saved), it runs on PAPER and the phone rings. It used to fall back to LIVE with startup.sh's 4 lots.
+if [ -f "${CONF}" ] && ! printf '%s\n' "${BOT_SETTINGS}" | tr -d '\r ' | grep -qE '^PAPER_MODE=[0-9]+$'; then
+    sed -i '/^PAPER_MODE=/d' "${CONF}"
+    echo "PAPER_MODE=1" >> "${CONF}"
+    MSG="🚨 Saved Bot settings could not be read at boot: Adaptive Strangle is on PAPER. Check the Bot settings, and check AngelOne for open positions."
+    echo "${MSG}"
+    ( set -a; . "${CONF}"; set +a; cd "${TARGET_DIR}" && timeout 30 python3 -c 'import sys, notify; notify.send("BOOT", sys.argv[1])' "${MSG}" ) \
+        || echo "Warning: Telegram alert not sent."
 fi
 # 8 Dec 2026 review: config.env holds the AngelOne PIN and TOTP secret. startup.sh writes it world-readable (644);
 # here it becomes readable by the bot user only (every bot, cron line, the dashboard and the test workflow run as

@@ -47,10 +47,10 @@ class HourlyPnlTest(unittest.TestCase):
         self.assertEqual(len(bks), 4)
         msg = hp.build_message(dt.datetime(2026, 12, 3, 11, 15), bks, {"1": 80.0, "3": 60.0})
         self.assertIn("Adaptive Strangle [LIVE]: +₹4,700", msg)        # -500 + (100-80)*260
-        self.assertIn("Lemonn v4 Sideways [PAPER]: -₹3,250", msg)      # (50-60)*325
+        self.assertIn("Lemonn v4 Sideways [PAPER]: -₹3,305", msg)      # (50-60)*325, less the entry order's charges
         self.assertIn("Sunshine & Sunset [PAPER]: +₹4,800", msg)       # 5000 booked - 200 open (hedge at 'last')
         self.assertIn("MACD Heikin-Ashi v2 [PAPER]: +₹1,234", msg)
-        self.assertIn("LIVE +₹4,700 | PAPER +₹2,784", msg)
+        self.assertIn("LIVE +₹4,700 | PAPER +₹2,729", msg)
 
     def test_nothing_today_is_quiet(self):
         self.assertEqual(hp.books(self.day), [])

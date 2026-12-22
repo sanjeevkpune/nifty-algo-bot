@@ -56,7 +56,7 @@ BOTS = {
 ETF = "ETF ki Dukan (AngelOne)"
 # The Dhan keys stay below only so settings saved before 2 Dec 2026 still parse; the Dhan bots are retired.
 # What startup.sh / setup_etf_dukan.sh use when the workflow has never set a value.
-DEFAULTS = {"PAPER_MODE": "0", "NUM_LOTS": "4", "DHAN_PAPER_MODE": "1", "DHAN_NUM_LOTS": "5",
+DEFAULTS = {"PAPER_MODE": "1", "NUM_LOTS": "4", "DHAN_PAPER_MODE": "1", "DHAN_NUM_LOTS": "5",
             "DHAN_V4_LIVE": "0", "DHAN_V4_NUM_LOTS": "5", "EKD_PAPER_MODE": "1",
             "EKD_BUY_AMOUNT": "40000", "EKD_AVG_AMOUNT": "40000", "SNS_PAPER_MODE": "1", "SNS_LOTS": "5",
             "AO_V3_PAPER_MODE": "1", "AO_V3_NUM_LOTS": "5", "AO_V4_PAPER_MODE": "1", "AO_V4_NUM_LOTS": "5",
