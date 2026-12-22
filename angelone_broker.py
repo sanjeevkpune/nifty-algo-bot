@@ -208,7 +208,7 @@ def others_expected(today: datetime.date, exch: str, me: str, state_dir: str,
         for d in st.get("legs") or []:
             if d.get("active"):
                 add(d.get("token"), d.get("side"), d.get("qty") or 0)
-    if exch == "NFO":
+    if exch == "NFO" and me != "adaptive":
         st = _read(os.path.join(root, f"run_lock_{today}_live.json"))
         if st and not st.get("paper", False):
             for d in st.get("legs") or []:

@@ -5,3 +5,5 @@
 # 2026 (remaining). Add the 2027 list when NSE publishes its holiday circular (usually mid-December).
 # Sunshine & Sunset and Hilega-Milega paper use only this file; the other bots also check pandas_market_calendars.
 2026-12-25  # Christmas
+# 2027: only the fixed national holiday for now; the rest once NSE publishes the circular.
+2027-01-26  # Republic Day

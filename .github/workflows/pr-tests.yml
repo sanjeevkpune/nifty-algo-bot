@@ -1,0 +1,27 @@
+name: Tests on pull requests
+
+# Runs the offline tests (no logins, no orders, no secrets) on every pull request into main, because the VM
+# pulls main at every boot.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install packages
+        run: |
+          python -m pip install --quiet pandas numpy requests gspread pyotp pandas_market_calendars \
+              smartapi-python==1.5.5 logzero websocket-client
+      - name: Sanity + regression
+        run: python run_all_tests.py
