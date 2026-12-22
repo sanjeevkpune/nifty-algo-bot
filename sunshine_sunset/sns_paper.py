@@ -117,8 +117,8 @@ TOTP_SECRET = env("SNS_TOTP_SECRET", env("TOTP_SECRET"))
 # charges (AngelOne F&O options): Rs 20 per order, STT on sell premium, exchange, SEBI, stamp on buy, GST
 BROKERAGE = float(env("SNS_BROKERAGE_PER_ORDER", "20"))
 STT_SELL = float(env("SNS_STT_SELL_PCT", env("STT_SELL_PCT", "0.0015")))
-EXCH_PCT = {"NFO": float(env("SNS_EXCHANGE_PCT_NSE", "0.0003503")),
-            "BFO": float(env("SNS_EXCHANGE_PCT_BSE", "0.000325"))}
+EXCH_PCT = {"NFO": float(env("SNS_EXCHANGE_PCT_NSE", "0.0003553")),
+            "BFO": float(env("SNS_EXCHANGE_PCT_BSE", "0.000355" if dt.date.today() >= dt.date(2027, 1, 1) else "0.000325"))}
 SEBI_PCT, STAMP_BUY, GST = 0.000001, 0.00003, 0.18
 
 INDICES = {

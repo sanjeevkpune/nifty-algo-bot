@@ -15,7 +15,8 @@ open legs, so it can never disturb a bot:
   Option buyers CE3 / PE3 / CE5 state/ob_ce3_<yyyymmdd>.json ... (intraday; option_buy/option_buy_bot.py)
   62.5 BTST option buying      state/btst625_<yyyymmdd>.json (positional; btst625/btst625_bot.py)
 
-Per strategy: realised today + open (mark-to-market at the last price) = total, before charges.
+Per strategy: realised today + open (mark-to-market at the last price) = total, before charges
+(Lemonn v3 and v4: after estimated charges).
 Nothing is sent when no strategy has a trade today (quiet hours stay quiet).
 
 Usage:  python3 hourly_pnl.py            send now
@@ -28,6 +29,8 @@ import json
 import os
 import sys
 from zoneinfo import ZoneInfo
+
+import live_ledger
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IST = ZoneInfo("Asia/Kolkata")
@@ -70,7 +73,8 @@ def lemonn_book(day, fname, name):
              "qty": int(l.get("qty") or 0), "entry": float(l.get("entry_px") or 0), "last": None}
             for l in st["legs"] if l.get("active")]
     return {"name": name, "mode": "PAPER" if st.get("paper", True) else "LIVE",
-            "realised": float(st.get("realized_pnl") or 0), "legs": legs}
+            "realised": float(st.get("realized_pnl") or 0), "legs": legs,
+            "charges": live_ledger.legs_charges(st["legs"], exch)}   # reports deduct this; pm_gate.py does not
 
 
 def sns_book(day):
@@ -230,7 +234,7 @@ def angel_ltp(legs):
 
 # ------------------------------------------------------------------ message
 def build_message(now, bks, prices):
-    lines = [f"⏱️ HOURLY P&L · {now:%a %d-%b %H:%M} (before charges)", ""]
+    lines = [f"⏱️ HOURLY P&L · {now:%a %d-%b %H:%M} (v3 and v4 after charges, others before)", ""]
     totals = {"LIVE": 0.0, "PAPER": 0.0}
     for b in bks:
         if "open_pnl" in b:
@@ -243,10 +247,11 @@ def build_message(now, bks, prices):
                     unpriced += 1
                     continue
                 open_pnl += (px - l["entry"]) * l["qty"] * (1 if l["side"] == "BUY" else -1)
-        total = b["realised"] + open_pnl
+        realised = b["realised"] - b.get("charges", 0.0)          # v3 / v4 carry their charges
+        total = realised + open_pnl
         totals[b["mode"] if b["mode"] in totals else "PAPER"] += total
         state = f"{len(b['legs'])} open leg{'s' if len(b['legs']) != 1 else ''}" if b["legs"] else "flat"
-        lines.append(f"{b['name']} [{b['mode']}]: {inr(total)}  ({state}; booked {inr(b['realised'])}"
+        lines.append(f"{b['name']} [{b['mode']}]: {inr(total)}  ({state}; booked {inr(realised)}"
                      + (f", open {inr(open_pnl)}" if b["legs"] else "") + ")"
                      + (f"\n   ⚠️ no price for {unpriced} leg(s): open P&L incomplete" if unpriced else ""))
     lines += ["", f"Total now: LIVE {inr(totals['LIVE'])} | PAPER {inr(totals['PAPER'])}"]

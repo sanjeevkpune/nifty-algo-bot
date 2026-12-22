@@ -18,7 +18,7 @@ never disturb a bot:
 plus the VM's disk use.
 
 Totals are REALISED P&L only, live and paper kept apart (never mixed with unrealised gains).
-The Dhan and Lemonn AngelOne bots report P&L before charges; the adaptive strangle and the ETF bot report it after charges.
+Lemonn v3/v4 (after estimated charges), the adaptive strangle and the ETF bot report P&L after charges.
 
 Usage:  python3 daily_summary.py              send today's summary
         python3 daily_summary.py --print      print only, no Telegram
@@ -32,6 +32,8 @@ import os
 import shutil
 import sys
 from zoneinfo import ZoneInfo
+
+import live_ledger
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IST = ZoneInfo("Asia/Kolkata")
@@ -161,6 +163,10 @@ class Summary:
         sells = [l for l in legs if l.get("side") == "SELL"]
         open_legs = [l for l in legs if l.get("active")]
         pnl = num(st.get("realized_pnl"))
+        basis = "before charges"
+        if "lemonn_ao_" in fname:
+            pnl -= live_ledger.legs_charges(legs, st.get("exch", "NFO"))
+            basis = "after charges"
         decision = (st.get("info") or {}).get("decision", "")
         if open_legs:
             self.add(f"{head} [{mode}]: ⚠️ {len(open_legs)} leg(s) still open · realised {inr(pnl)}")
@@ -173,7 +179,7 @@ class Summary:
         sessions = list(dict.fromkeys(l.get("session", "") for l in sells if l.get("session")))
         reasons = sorted({l.get("exit_reason", "") for l in sells if l.get("exit_reason")})
         self.add(f"{head} [{mode}]: traded {', '.join(s.split('_')[0].title() for s in sessions) or ''}"
-                 f" · {inr(pnl)} before charges\n   exits: {', '.join(reasons) or 'n/a'}", pnl, mode)
+                 f" · {inr(pnl)} {basis}\n   exits: {', '.join(reasons) or 'n/a'}", pnl, mode)
         if st.get("phase") != done_phase:
             self.issues.append(f"{head.split(' ', 1)[1]} did not finish its day (phase {st.get('phase')}).")
 

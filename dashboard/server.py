@@ -173,6 +173,7 @@ RANGES = {  # name: (sheet, range)
     "adaptive_log": ("v2", "Sheet1!A1:S3000"),        # S = Margin_Used (from 3 Dec 2026)
     "v3_legs": ("v2", "AO_Dual_v3!A1:N5000"),         # M = Source, N = Margin ₹ (from 3 Dec 2026)        # AngelOne copy (Dhan bots off since 2 Dec 2026)
     "v4_daily": ("v2", "AO_v4_Daily!A1:AB3000"),        # AngelOne copy
+    "v4_legs": ("v2", "AO_v4_Trades!A1:N5000"),         # for v4's charges
     "tt_backtests": ("v2", "'Tradetron Backtests'!A1:M100"),
     "tt_v4_monthly": ("v2", "'Tradetron v4 Monthly'!A1:C200"),
     "etf_bt": ("v2", "'ETF Backtest'!A1:E30"),
@@ -381,7 +382,7 @@ def _ltp_readonly(legs):
 
 
 def intraday_books(day, fresh=False):
-    """{strategy id: {"mode": "Live"/"Paper", "today": booked + open (before charges), "open_legs": n,
+    """{strategy id: {"mode": "Live"/"Paper", "today": booked + open, "open_legs": n,   (v3 / v4 after charges, others before)
     "unpriced": n}} from the state files the bots write during the day (same files as the hourly
     Telegram P&L). Empty when the files are not there (demo, or a PC). Cached DASH_INTRADAY_SECS."""
     now = time.time()
@@ -414,8 +415,9 @@ def intraday_books(day, fresh=False):
                         unpriced += 1
                         continue
                     open_pnl += (float(px) - l["entry"]) * l["qty"] * (1 if l["side"] == "BUY" else -1)
-            books[k] = {"mode": "Live" if b["mode"] == "LIVE" else "Paper", "realised": round(b["realised"], 2),
-                        "open": round(open_pnl, 2), "today": round(b["realised"] + open_pnl, 2),
+            realised = b["realised"] - b.get("charges", 0.0)          # v3 / v4 carry their charges
+            books[k] = {"mode": "Live" if b["mode"] == "LIVE" else "Paper", "realised": round(realised, 2),
+                        "open": round(open_pnl, 2), "today": round(realised + open_pnl, 2),
                         "open_legs": len(b["legs"]), "unpriced": unpriced}
     except Exception as e:
         print(f"intraday books not read: {e}", flush=True)
@@ -435,7 +437,7 @@ def today_ist():
 
 def split_today(strategies, intraday, today):  # noqa: C901
     """Give every strategy "today" (P&L so far today) and "pnl_total" (all of its current mode, incl. today).
-    For a bot with a state file today, today's figure is booked + open from that file (before charges) and
+    For a bot with a state file today, today's figure is booked + open from that file (v3 / v4 after charges) and
     replaces whatever the sheet has for today, until the bot is flat and has written its row for today; otherwise
     the sheet's row for today is used (None if none)."""
     for s in strategies:
@@ -560,8 +562,8 @@ def iso_date(v):
 
 REALISED_BOTS = [  # id, name, basis (what the number is), group: Live/Paper from the row's own marker, Own = user's trades
     ("etf", "ETF ki Dukan", "net of charges (Bot Log SELL rows)"),
-    ("v4", "Lemonn v4 straddle", "before charges"),
-    ("v3", "Lemonn v3 dual session", "before charges"),
+    ("v4", "Lemonn v4 straddle", "net of charges"),
+    ("v3", "Lemonn v3 dual session", "net of charges"),
     ("adaptive", "Adaptive strangle", "net of charges"),
     ("sns", "Sunshine & Sunset", "net of charges"),
     ("mha", "MACD HA credit spread", "net of charges"),
@@ -818,8 +820,37 @@ def mix_info():
         return {"on": None, "error": str(e)[:200]}
 
 
+def deduct_lemonn_charges(R):
+    """Lemonn v3 and v4 tabs record P&L before charges: take the estimated charges of their closed legs off, so
+    every figure shown is after charges. The sheet itself is not changed."""
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    import live_ledger
+
+    def charges(r):
+        if not num(r.get("qty")):
+            return 0.0
+        exch = "BFO" if str(r.get("index") or "").upper() == "SENSEX" else "NFO"
+        return live_ledger.option_charges(str(r.get("side") or "SELL"), num(r.get("qty")), num(r.get("entry")),
+                                          num(r.get("exit")), exch)
+
+    for r in R.get("v3_legs", []):
+        if isinstance(r.get("leg_pnl"), float):
+            r["leg_pnl"] = round(r["leg_pnl"] - charges(r), 2)
+    v4 = {}
+    for r in R.get("v4_legs", []):
+        if isinstance(r.get("leg_pnl"), float):
+            k = (iso_date(r.get("date")), paper_flag_live(r))
+            v4[k] = v4.get(k, 0.0) + charges(r)
+    for r in R.get("v4_daily", []):
+        if isinstance(r.get("day_p_l_before_charges"), float):
+            ch = v4.pop((iso_date(r.get("date")), paper_flag_live(r)), 0.0)
+            r["day_p_l_before_charges"] = round(r["day_p_l_before_charges"] - ch, 2)
+
+
 def build(raw, errors):
     R = {k: to_rows(v) for k, v in raw.items() if k != "etf_capital"}
+    deduct_lemonn_charges(R)
     cap = capital_row(raw.get("etf_capital"))
     botlog = R.get("etf_botlog", [])
 
@@ -885,12 +916,12 @@ def build(raw, errors):
          "live_pnl": 0.0, "paper_pnl": 0.0, "_whole": True,
          "_sheet_today": day_change([{"date": r["date"], "nw": r["net_worth"]} for r in etf_nav], "nw", tday,
                                     num(cap.get("total_capital_added")) or 4000000.0)},
-        dict(id="v4", name="Lemonn v4 straddle", broker="AngelOne", basis="before charges",
+        dict(id="v4", name="Lemonn v4 straddle", broker="AngelOne", basis="net of charges",
              **summ(((str(r.get("date")), num(r.get("day_p_l_before_charges")), paper_flag_live(r)) for r in v4),
                     "Live" if str(last_v4.get("paper", "TRUE")).upper() == "FALSE" else "Paper",
                     str(last_v4.get("date") or "")), days_logged=len(v4), traded=len(v4_traded),
              last_decision=str(last_v4.get("decision") or "none yet")),
-        dict(id="v3", name="Lemonn v3 dual session", broker="AngelOne", basis="before charges",
+        dict(id="v3", name="Lemonn v3 dual session", broker="AngelOne", basis="net of charges",
              **summ(((str(r.get("date")), r["leg_pnl"], paper_flag_live(r)) for r in legs
                      if isinstance(r.get("leg_pnl"), float)),
                     "Live" if legs and str(legs[-1].get("paper")).upper() == "FALSE" else "Paper",

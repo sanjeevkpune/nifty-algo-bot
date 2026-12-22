@@ -58,6 +58,24 @@ def raw():
     }
 
 
+# 0. Lemonn v3 / v4 sheet rows are before charges: their closed legs' charges come off (ETF DP charge too)
+R = {"v3_legs": [{"date": "2026-12-02", "index": "NIFTY", "side": "SELL", "qty": 325, "entry": 100.0, "exit": 50.0,
+                  "leg_pnl": 16250.0, "paper": "TRUE"}],
+     "v4_legs": [{"date": "2026-12-01", "side": "SELL", "qty": 325, "entry": 100.0, "exit": 50.0, "leg_pnl": 16250.0,
+                  "paper": "TRUE"}],
+     "v4_daily": [{"date": "2026-12-01", "day_p_l_before_charges": 16250.0, "paper": "TRUE"}]}
+server.deduct_lemonn_charges(R)
+check("0 v3 leg and v4 day are net of the leg's charges",
+      R["v3_legs"][0]["leg_pnl"] == R["v4_daily"][0]["day_p_l_before_charges"] == 16133.07,
+      f'{R["v3_legs"][0]["leg_pnl"]} {R["v4_daily"][0]["day_p_l_before_charges"]}')
+sys.path.insert(0, os.path.join(server.REPO, "etf_dukan"))
+import strategy as etf_strategy  # noqa: E402
+check("0b a delivery sell carries the DP charge (Rs 20 + GST), a buy does not",
+      round(etf_strategy.charges("SELL", "STOCK", 40000) - etf_strategy.charges("SELL", "STOCK", 40000,
+            etf_strategy.ChargeRates(dp_sell=0)), 2) == 23.6
+      and etf_strategy.charges("BUY", "STOCK", 40000) == etf_strategy.charges("BUY", "STOCK", 40000,
+            etf_strategy.ChargeRates(dp_sell=0)))
+
 # 1. sheet only (no state files)
 server.intraday_books = lambda day: {}
 d = server.build(raw(), {})

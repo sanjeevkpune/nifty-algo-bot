@@ -133,7 +133,7 @@ class LiveLedgerTest(unittest.TestCase):
     def test_option_charges(self):
         ch = L.option_charges("SELL", 325, 100.0, 50.0)
         # two orders: brokerage 40 + GST, STT on the 32,500 sell, stamp on the 16,250 buy, exchange on both
-        self.assertAlmostEqual(ch, 40 * 1.18 + 32500 * 0.0015 + 16250 * 0.00003 + 48750 * 0.0003503 * 1.18
+        self.assertAlmostEqual(ch, 40 * 1.18 + 32500 * 0.0015 + 16250 * 0.00003 + 48750 * 0.0003553 * 1.18
                                + 48750 * 0.000001 * 1.18, places=1)
 
 

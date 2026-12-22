@@ -7,7 +7,7 @@ Live and paper P&L are kept apart and both kept for good (user's choice, 3 Dec 2
 - The header shows two totals: **Live money** (every live trade of every bot) and **Paper** (every paper trade,
   including the paper history of bots that are live now), each with "today so far".
 - Each card shows the P&L of the bot's current mode, then "Live ₹x · Paper ₹y · today ₹z".
-- "Today" for a bot that is trading right now = booked + open legs at the last price (before charges), read from
+- "Today" for a bot that is trading right now = booked + open legs at the last price (Lemonn v3 / v4 after charges, others before), read from
   the same state files as the hourly Telegram P&L (`hourly_pnl.py`), refreshed every 2 minutes. Open-leg prices come
   from the shared AngelOne session only if one is already saved; the dashboard never logs in. Once the bot is flat
   and has written its row for today, the sheet's figure is used.
@@ -209,8 +209,8 @@ Where each number comes from (no new sheet tab, nothing written; `server.realise
 | Strategy | Source | Basis |
 |---|---|---|
 | ETF ki Dukan | Bot Log SELL / CORE_SELL rows, Net P&L | net |
-| Lemonn v4 | AO_v4_Daily, Day P&L (traded days) | before charges |
-| Lemonn v3 | AO_Dual_v3 legs summed per day | before charges |
+| Lemonn v4 | AO_v4_Daily, Day P&L (traded days), less the charges of its AO_v4_Trades legs | net of charges (estimated) |
+| Lemonn v3 | AO_Dual_v3 legs summed per day, less each leg's charges | net of charges (estimated) |
 | Adaptive | Sheet1 TRADED rows, Net_PnL | net |
 | Sunshine & Sunset | SnS_Paper_Daily, Day net | net |
 | MACD HA, SAHI BTST, 45-21, ORB Retest, 62.5 BTST | their Daily tab, Realised today (last row of the day) | net |
