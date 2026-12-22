@@ -7,7 +7,7 @@
 <style>
 :root{
   --bg:#f3f5fa;--bg2:#e9edf6;--panel:#ffffff;--panel2:#f7f9fc;--fg:#141b2d;--muted:#5d6a82;--line:#dfe4ee;
-  --accent:#3b6cf6;--accent2:#0891b2;--ok:#0f8a52;--bad:#c62f2f;--gold:#b7791f;--violet:#7c3aed;--orange:#c2560c;--teal:#0d9488;
+  --accent:#3b6cf6;--accent2:#0891b2;--ok:#0b7444;--bad:#c62f2f;--gold:#8f5c10;--violet:#7c3aed;--orange:#c2560c;--teal:#0d9488;
   --tip:#ffffff;--shadow:0 1px 2px rgba(20,27,45,.06),0 8px 24px rgba(20,27,45,.06);--glow:rgba(59,108,246,.18);
   --sans:"Inter","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;--mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,monospace;
   color-scheme:light}
@@ -23,20 +23,16 @@
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased;min-height:100vh}
 body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-  background:radial-gradient(900px 500px at 10% -10%,var(--glow),transparent 60%),radial-gradient(700px 400px at 100% 0%,rgba(34,211,238,.10),transparent 60%);
-  animation:drift 22s ease-in-out infinite alternate}
-@keyframes drift{from{transform:translate3d(0,0,0)}to{transform:translate3d(-3%,2%,0)}}
+  background:radial-gradient(900px 500px at 10% -10%,var(--glow),transparent 60%),radial-gradient(700px 400px at 100% 0%,rgba(34,211,238,.10),transparent 60%)}
 .wrap{--gut:clamp(16px,2.4vw,44px);max-width:2200px;margin:0 auto;padding:0 max(var(--gut),env(safe-area-inset-left)) 56px max(var(--gut),env(safe-area-inset-right))}
 h1,h2,h3{margin:0;letter-spacing:-.01em}h2{font-size:20px;font-weight:650}h3{font-size:14.5px;font-weight:650;letter-spacing:-.005em}
-p{margin:0;max-width:96ch}.muted{color:var(--muted);font-size:12px}a{color:var(--accent)}
+p{margin:0;max-width:96ch}.muted{color:var(--muted);font-size:13px}a{color:var(--accent)}
 .num{font-variant-numeric:tabular-nums}
 
 /* top bar */
 .top{display:flex;align-items:center;gap:14px;padding:20px 0 16px;flex-wrap:wrap}
 .mark{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff;flex:none;
   background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 18px var(--glow);position:relative;overflow:hidden}
-.mark::after{content:"";position:absolute;inset:-40%;background:linear-gradient(120deg,transparent 40%,rgba(255,255,255,.45) 50%,transparent 60%);animation:shine 6s ease-in-out infinite}
-@keyframes shine{0%,70%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
 .brand{display:flex;flex-direction:column;min-width:0}
 .brand h1{font-size:20px;font-weight:750;letter-spacing:-.02em}.brand .hello{color:var(--muted);font-size:13px}
 .spacer{flex:1}
@@ -56,24 +52,30 @@ p{margin:0;max-width:96ch}.muted{color:var(--muted);font-size:12px}a{color:var(-
 .strip{display:grid;grid-template-columns:repeat(5,minmax(0,auto)) 1fr;margin-bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
 .strip>div{padding:12px clamp(14px,1.6vw,26px);border-right:1px solid var(--line);min-width:0}
 .strip>div:last-child{border:0;align-self:center;justify-self:end;text-align:right}
-.strip .lab{display:block;font-size:12px;color:var(--muted)}
+.strip .lab{display:block;font-size:13px;color:var(--muted)}
 .strip b.v{display:block;font-size:24px;font-weight:750;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.strip .sm{display:block;font-size:12px;color:var(--muted)}
+.strip .sm{display:block;font-size:12.5px;color:var(--muted)}
 .strip summary{cursor:pointer;font-size:12px;color:var(--muted)}.strip details p{font-size:12px;color:var(--muted);max-width:46ch;margin-left:auto}
-.err{color:var(--bad);font-size:12px;margin:-8px 0 12px}
+.err{color:var(--bad);font-size:13px;margin:-8px 0 12px}
+.health{margin:-6px 0 14px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-size:13.5px;font-weight:600;color:var(--muted);max-width:none}
+.health.ok{color:var(--ok)}.health.bad{color:var(--bad);border:2px solid var(--bad);background:color-mix(in srgb,var(--bad) 9%,var(--panel));font-size:15px}
+.beat{display:block;font-size:12.5px;font-weight:500;color:var(--muted);margin-left:16px}.beat.bad{color:var(--bad);font-weight:700}
+details.info>summary{cursor:pointer;font-size:13px;color:var(--muted);width:max-content;max-width:100%;padding:2px 0}details.info>p{margin-top:6px}
+#ph:not(.opts) :is(#ph-tf,#ph-type,.ph-dates,.ph-zoom){display:none}
+#ld-chart.empty{min-height:0}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;z-index:30;padding:10px 14px;border-radius:10px;background:var(--panel);border:2px solid var(--accent);color:var(--fg)}
+:where(button,a,summary,select,input,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:1250px){.strip{grid-template-columns:repeat(3,1fr)}.strip>div:nth-child(3){border-right:0}.strip>div:nth-child(-n+3){border-bottom:1px solid var(--line)}}
 @media (max-width:640px){.strip{grid-template-columns:1fr 1fr}.strip>div{padding:9px 14px;border:0!important}.strip b.v{font-size:19px}.strip>div:last-child{grid-column:1/-1;justify-self:start;text-align:left}.strip details p{margin-left:0}}
 .pctnote{font-size:12.5px;margin:-4px 0 6px}
 .scard .lp{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .kpis{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
-.kpi{padding:12px 16px;border-radius:14px;background:color-mix(in srgb,var(--panel) 75%,transparent);border:1px solid var(--line);min-width:120px;backdrop-filter:blur(6px)}
-.kpi b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.kpi span{font-size:11px;color:var(--muted)}
 .err{color:var(--bad);font-size:12px;margin-top:8px}
 
 /* menu: a sidebar on wide screens; on phones and tablets a bottom bar that opens the same list as a sheet */
 .side{position:fixed;left:0;top:0;bottom:0;width:224px;z-index:20;overflow-y:auto;overscroll-behavior:contain;background:var(--panel);border-right:1px solid var(--line);padding:12px 10px 24px}
-.side h4{margin:14px 10px 4px;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
-.side .grp:first-child h4{margin-top:4px}
+.side h2{margin:14px 10px 4px;font-size:12px;color:var(--muted)}
+.side .grp:first-child h2{margin-top:4px}
 .tab{width:100%;text-align:left;font:inherit;font-size:13.5px;font-weight:550;background:none;border:0;border-radius:9px;padding:7px 10px;color:var(--muted);cursor:pointer;display:flex;align-items:center;gap:9px}
 .tab i{width:8px;height:8px;border-radius:3px;background:var(--c,var(--muted));flex:none;transition:transform .3s}
 .tab:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 5%,transparent)}
@@ -99,20 +101,19 @@ section{display:flex;flex-direction:column;gap:16px;scroll-margin-top:100vh} /* 
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .banner{position:relative;overflow:hidden;border-radius:18px;padding:20px 24px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow)}
 .banner::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c)}
-.banner::after{content:"";position:absolute;right:-80px;top:-80px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--c) 28%,transparent),transparent 70%);animation:float 9s ease-in-out infinite alternate}
-@keyframes float{to{transform:translate(-30px,25px) scale(1.1)}}
+.banner::after{content:"";position:absolute;right:-80px;top:-80px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--c) 28%,transparent),transparent 70%)}
 .banner .t{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
 .banner .ico{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--c)}
 .banner .ico svg{width:20px;height:20px}
 .banner p{color:var(--muted);margin-top:8px;position:relative;z-index:1;font-size:13.5px}
-.pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--muted);background:var(--panel2)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--muted);background:var(--panel2)}
 .pill.Live{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 50%,var(--line))}
 .pill.Paper{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
 .card{position:relative;background:linear-gradient(180deg,color-mix(in srgb,var(--fg) 2.5%,var(--panel)),var(--panel));border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:5px;min-width:0;box-shadow:var(--shadow);transition:transform .25s,border-color .25s,box-shadow .25s}
 .card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
 .big{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
-.label{color:var(--muted);font-size:12px;font-weight:550;letter-spacing:.01em}
+.label{color:var(--muted);font-size:13px;font-weight:550;letter-spacing:.01em}
 .pos{color:var(--ok)}.neg{color:var(--bad)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px;min-width:0}
 .panel>h3{display:flex;align-items:center;gap:8px}
@@ -143,7 +144,7 @@ section{display:flex;flex-direction:column;gap:16px;scroll-margin-top:100vh} /* 
 .day li.next .bd{background:var(--c);color:var(--c);position:relative}
 .day li.next .bd::after{content:"";position:absolute;inset:-2px;border-radius:50%;background:currentColor;animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
 .day li.next .tm{color:var(--fg)}
-.tag{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--c);margin-left:6px}
+.tag{font-size:12px;font-weight:700;color:color-mix(in srgb,var(--c) 55%,var(--fg));margin-left:6px}
 
 /* playbook */
 .pb{border-radius:16px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow);overflow:hidden}
@@ -152,11 +153,11 @@ section{display:flex;flex-direction:column;gap:16px;scroll-margin-top:100vh} /* 
 .pb>summary .chev{margin-left:auto;transition:transform .3s;color:var(--muted)}
 .pb[open]>summary .chev{transform:rotate(180deg)}
 .pb>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.pb .sty{font-size:12px;font-weight:600;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);padding:2px 10px;border-radius:999px}
+.pb .sty{font-size:12px;font-weight:600;color:color-mix(in srgb,var(--c) 55%,var(--fg));background:color-mix(in srgb,var(--c) 12%,transparent);padding:2px 10px;border-radius:999px}
 .pbody{padding:0 18px 18px;display:flex;flex-direction:column;gap:16px}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
 .fact{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--panel2);min-width:0}
-.fact span{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.fact span{display:block;font-size:11px;color:var(--muted);font-weight:600}
 .fact b{font-weight:600;font-size:13px;overflow-wrap:anywhere}
 .tl{display:flex;flex-direction:column;gap:6px}
 .tl .tll{font-size:12px;font-weight:600;color:var(--muted)}
@@ -165,7 +166,7 @@ section{display:flex;flex-direction:column;gap:16px;scroll-margin-top:100vh} /* 
 .step::before{content:"";position:absolute;top:9px;left:12px;right:0;height:2px;background:linear-gradient(90deg,var(--c),color-mix(in srgb,var(--c) 25%,var(--line)))}
 .step:last-child::before{display:none}
 .step i{position:absolute;top:3px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--panel);border:3px solid var(--c)}
-.step b{display:block;font:700 12.5px/1.2 var(--mono);color:var(--c)}
+.step b{display:block;font:700 12.5px/1.2 var(--mono);color:color-mix(in srgb,var(--c) 55%,var(--fg))}
 .step span{display:block;font-size:12.5px;line-height:1.35;margin-top:3px}
 .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
 .rule{position:relative;border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 60px;background:var(--panel2);min-width:0;transition:transform .25s,border-color .25s}
@@ -173,16 +174,16 @@ section{display:flex;flex-direction:column;gap:16px;scroll-margin-top:100vh} /* 
 .rule .ri{position:absolute;left:14px;top:14px;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--k);background:color-mix(in srgb,var(--k) 15%,transparent)}
 .rule .ri svg{width:18px;height:18px}
 .rule h4{margin:0 0 6px;font-size:13.5px;font-weight:650;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
-.rule h4 small{font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--k)}
+.rule h4 small{font-size:12px;font-weight:700;letter-spacing:.07em;color:color-mix(in srgb,var(--k) 55%,var(--fg))}
 .rule ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px}
 .rule li{font-size:13px;line-height:1.45}.rule li::marker{color:var(--k)}
 .rule.wide{grid-column:1/-1}
 
 /* tables + charts */
 .tw{overflow:auto;max-height:620px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
-table{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;position:sticky;top:0;background:var(--panel2);z-index:1}
+th{color:var(--muted);font-weight:600;font-size:12px;position:sticky;top:0;background:var(--panel2);z-index:1}
 td.n,th.n{text-align:right}tbody tr{transition:background .15s}tbody tr:hover td{background:color-mix(in srgb,var(--accent) 6%,transparent)}
 tbody tr:last-child td{border-bottom:0}:where(tbody tr:nth-child(even)) td{background:color-mix(in srgb,var(--fg) 1.8%,transparent)}
 th button.sort{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit;white-space:nowrap}
@@ -239,10 +240,10 @@ tr.pick{cursor:pointer}tr.sel td{background:color-mix(in srgb,var(--accent) 10%,
 .ld-legend span{display:inline-flex;align-items:center;gap:6px}
 .ld-legend i{width:16px;height:0;border-top:2px solid var(--k)}.ld-legend i.dash{border-top-style:dashed}
 #ld-chart{position:relative;min-height:260px}
-#ld-chart svg text{fill:var(--muted);font-size:11px}
+#ld-chart svg text{fill:var(--muted);font-size:12px}
 .ld-end{font-size:11px;font-weight:650;fill:var(--fg)!important}
 table.bots td,table.bots th{white-space:nowrap}
-table.bots tr.paper td{opacity:.7}
+table.bots tr.paper td:not(.pos,.neg){color:var(--muted)}
 table.bots tr.sum td{font-weight:700;border-top:2px solid var(--line)}
 .bots-tw{max-height:none!important}
 @media (max-width:700px){ /* each bot is one compact block: name and today, then mode, size, all-time, Change */
@@ -291,14 +292,14 @@ details.si[open]{border-color:color-mix(in srgb,var(--v,var(--accent)) 45%,var(-
 details.si>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(150px,1.4fr) repeat(3,minmax(64px,.5fr)) minmax(120px,.9fr) minmax(150px,1.3fr) 110px;gap:12px;align-items:center;padding:12px 14px}
 details.si>summary::-webkit-details-marker{display:none}
 .si .nm b{display:block;font-size:14px}.si .nm small{color:var(--muted);font-size:11.5px}
-.si .kv{display:flex;flex-direction:column;font-size:12.5px;font-variant-numeric:tabular-nums}.si .kv small{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.04em}
+.si .kv{display:flex;flex-direction:column;font-size:12.5px;font-variant-numeric:tabular-nums}.si .kv small{color:var(--muted);font-size:10.5px}
 .si .score{display:flex;flex-direction:column;gap:4px}
 .si .meter{height:7px;border-radius:5px;background:var(--panel2);overflow:hidden}.si .meter i{display:block;height:100%;background:var(--v);border-radius:5px}
 .si .vd{font-size:11.5px;font-weight:700;color:var(--v)}
 .si .act{font-size:12.5px;font-weight:600}
 .si .spark{width:110px;height:34px}
 .si .body{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;padding:4px 14px 16px}
-.si .body h4{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:6px 0}
+.si .body h4{font-size:12px;color:var(--muted);margin:6px 0}
 .si ul.sg{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
 .si ul.sg li{display:grid;grid-template-columns:18px 1fr;gap:6px}.si ul.sg li span.d{color:var(--muted);font-size:11.5px;display:block}
 .si ul.sg li.ok>i{color:var(--ok)}.si ul.sg li.no>i{color:var(--muted)}.si ul.sg li.bad>i{color:var(--bad)}
@@ -310,7 +311,7 @@ details.si>summary::-webkit-details-marker{display:none}
 .si .idea .big{font-size:14px;font-weight:700}
 .si .idea table{font-size:12px}.si .idea td,.si .idea th{padding:5px 8px}
 .si .idea .nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px}
-.si .idea .nums div{display:flex;flex-direction:column}.si .idea .nums small{color:var(--muted);font-size:10.5px}
+.si .idea .nums div{display:flex;flex-direction:column}.si .idea .nums small{color:var(--muted);font-size:12px}
 .shop-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
 dialog.sw .legs{display:flex;flex-direction:column;gap:8px}
 dialog.sw .leg{display:grid;grid-template-columns:70px 74px 1fr 80px 60px 80px 24px;gap:6px;align-items:end}
@@ -331,6 +332,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
 </head>
 <body>
 <div class="wrap">
+<a class="skip" href="#strip" id="skip">Skip to today's numbers</a>
   <header class="top">
     <div class="mark" id="mark" aria-hidden="true">S</div>
     <div class="brand"><h1 id="brand">Strategy Desk</h1><span class="hello" id="hello">Hello</span></div>
@@ -342,6 +344,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     </div>
   </header>
 
+  <main>
   <div class="strip" id="strip">
     <div><span class="lab">Today, live money</span><b class="v" id="live-today">…</b><span class="sm" id="live-note"></span></div>
     <div><span class="lab">AngelOne account today</span><b class="v" id="acct">—</b><span class="sm" id="acct-note">no reading yet today</span></div>
@@ -352,16 +355,17 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <details><summary>How totals are counted</summary><p>Refreshes every minute. Each total keeps every trade of that kind, so a bot that goes live keeps its paper record. Today = booked + open now (before charges) for bots trading right now.</p></details></div>
   </div>
   <p class="err" id="errors" hidden></p>
+  <p class="health" id="health" role="status">Checking the bots…</p>
 
   <nav class="side" id="tabs" aria-label="Pages">
-    <div class="grp" data-g="now"><h4>Now</h4>
+    <div class="grp" data-g="now"><h2>Now</h2>
       <button class="tab" data-t="live">Live desk</button>
       <button class="tab" data-t="overview">Overview</button>
     </div>
-    <div class="grp" data-g="money"><h4>Money</h4>
+    <div class="grp" data-g="money"><h2>Money</h2>
       <button class="tab" data-t="realised">Realised P&amp;L</button>
     </div>
-    <div class="grp" data-g="bots"><h4>Bots</h4>
+    <div class="grp" data-g="bots"><h2>Bots</h2>
       <button class="tab" data-t="etf">ETF ki Dukan</button>
       <button class="tab" data-t="v4">Lemonn v4 straddle</button>
       <button class="tab" data-t="v3">Lemonn v3 dual session</button>
@@ -374,17 +378,17 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <button class="tab" data-t="ob">Option buyers</button>
       <button class="tab" data-t="b62">62.5 BTST</button>
     </div>
-    <div class="grp" data-g="live" hidden><h4>Live bots</h4>
+    <div class="grp" data-g="live" hidden><h2>Live bots</h2>
     </div>
-    <div class="grp" data-g="paper" hidden><h4>Paper bots</h4>
+    <div class="grp" data-g="paper" hidden><h2>Paper bots</h2>
     </div>
-    <div class="grp" data-g="ideas"><h4>Stock ideas</h4>
+    <div class="grp" data-g="ideas"><h2>Stock ideas</h2>
       <button class="tab" data-t="hm">Hilega-Milega alerts</button>
       <button class="tab" data-t="hmp">Hilega-Milega paper</button>
       <button class="tab" data-t="hmh">Hilega-Milega daily</button>
       <button class="tab" data-t="shop">RSI shopping list</button>
     </div>
-    <div class="grp" data-g="research"><h4>Research</h4>
+    <div class="grp" data-g="research"><h2>Research</h2>
       <button class="tab" data-t="backtests">Backtests</button>
       <button class="tab" data-t="compare">Backtest comparison</button>
     </div>
@@ -406,6 +410,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
       <p class="muted" id="ld-note">AngelOne account = what AngelOne's positions page shows for today (real money, every product, also anything placed by hand, before charges). Live bots = the sum of what each live bot holds by its own records (booked + open at the last price, before charges). Read every minute from 9:15 to 3:45 pm through the session the 8:10 login saved; the dashboard never logs in itself. Every day is kept: see P&amp;L history below.</p></div>
     <div class="panel" id="ph"><h3>P&amp;L history <span class="muted" id="ph-asof"></span></h3>
       <div class="ph-bar">
+        <button type="button" class="btn" id="ph-more" aria-expanded="false" aria-controls="ph">Chart options</button>
         <div class="seg ph-seg" id="ph-tf" role="group" aria-label="Timeframe"><button type="button" data-v="1m">1m</button><button type="button" data-v="5m">5m</button><button type="button" data-v="15m">15m</button><button type="button" data-v="1h">1h</button><button type="button" data-v="1D">1D</button></div>
         <div class="seg ph-seg" id="ph-range" role="group" aria-label="Date range"><button type="button" data-v="1">Today</button><button type="button" data-v="5">5D</button><button type="button" data-v="30">1M</button><button type="button" data-v="91">3M</button><button type="button" data-v="182">6M</button><button type="button" data-v="365">1Y</button><button type="button" data-v="all">All</button></div>
         <span class="ph-dates"><input type="date" id="ph-from" aria-label="From date"><span class="muted">to</span><input type="date" id="ph-to" aria-label="To date"></span>
@@ -703,6 +708,7 @@ dialog.sw .leg button{border:0;background:none;color:var(--muted);cursor:pointer
     <p class="muted">Backtests use Tradetron 1-minute option data (ETF: daily closes). Past results are not a promise of future returns.</p>
   </section>
 
+  </main>
   <footer class="foot"><span id="foot-l">Strategy Desk</span><span><i>Plan the trade, trade the plan.</i></span></footer>
 </div>
 <script>
@@ -966,7 +972,7 @@ function ruleCard(kind, title, items, wide) {
   const [kl, color] = KIND[kind] || KIND.note;
   const c = el('div', 'rule' + (wide ? ' wide' : '')); c.style.setProperty('--k', color);
   const ri = el('span', 'ri'); ri.innerHTML = svgIcon(kind); c.append(ri);
-  const h = el('h4'); if (title && title !== kl) h.append(el('small', '', kl), document.createTextNode(title)); else h.append(document.createTextNode(kl));
+  const h = el('h4'); h.setAttribute('aria-level', '3'); if (title && title !== kl) h.append(el('small', '', kl), document.createTextNode(title)); else h.append(document.createTextNode(kl));
   c.append(h);
   const ul = el('ul'); (items || []).forEach((x) => ul.append(el('li', '', x))); c.append(ul);
   return c;
@@ -1022,7 +1028,7 @@ function overview(d) {
     tr.addEventListener('click', () => show(row.id)); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') show(row.id); }); };
   const today = new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
   const cal = (d.calendar || []).map((r) => ({...r, status: r.date < today ? 'Past' : r.date === today ? 'Today' : 'Upcoming'}));
-  ROWHOOK['ov-cal'] = (tr, row) => { if (row.status === 'Past') tr.style.opacity = '.55'; if (row.status === 'Today') tr.style.fontWeight = '650'; };
+  ROWHOOK['ov-cal'] = (tr, row) => { if (row.status === 'Past') tr.style.color = 'var(--muted)'; if (row.status === 'Today') tr.style.fontWeight = '650'; };
   table('ov-cal', cal.filter((r) => r.status !== 'Past').concat(cal.filter((r) => r.status === 'Past').reverse()),
     [['date', 'Date'], ['day', 'Day'], ['type', 'Type'], ['what', 'What'], ['bots', 'Bots'], ['status', 'Status']], 'No holidays or event days recorded.');
   table('ov-sched', sched, [['name', 'Strategy'], ['mode', 'Mode'], ['days', 'Trading days'], ['entry', 'Entry time'], ['exit', 'Exit time'], ['holding', 'Holding']], 'No schedule in the playbook file.');
@@ -1181,7 +1187,25 @@ function strip() {
   put('paper-total', d.paper_total);
   $('live-note').textContent = count(bots.length ? lv.length : d.live_count ?? 0, 'live');
   $('paper-note').textContent = count(bots.length ? pp.length : d.paper_count ?? 0, 'paper');
+  health();
   $('acct-note').textContent = isN(last.account) ? (last.account_open ?? 0) + ' open position' + (last.account_open === 1 ? '' : 's') + ' · at ' + last.t : 'no reading yet today';
+}
+// Health: is every live bot reporting? Says what is wrong by name; only rewrites when the words change.
+function health() {
+  const box = $('health'), live = ((LIVE || {}).bots || []).filter((b) => b.live && b.health);
+  let cls = '', text = 'Checking the bots…';
+  if (LIVE_ERR) { cls = 'bad'; text = '⚠ Bot health unknown: the dashboard could not be read (' + LIVE_ERR + ')'; }
+  else if (LIVE && !live.length) { text = 'No bot is live today.'; }
+  else if (live.length) {
+    const bad = live.filter((b) => b.health.state === 'bad'), ok = live.filter((b) => b.health.state === 'ok').length;
+    const off = live.filter((b) => b.health.state === 'off').length, due = live.length - off;   // e.g. Sunshine & Sunset on a Friday
+    if (bad.length) { cls = 'bad'; text = '⚠ ' + bad.length + ' live bot' + (bad.length === 1 ? '' : 's') + ' not reporting: ' + bad.map((b) => b.name + ' (' + b.health.text + ')').join('; ') + '. Check its positions in AngelOne and its log on the VM.'; }
+    else if (ok) { cls = 'ok'; const wait = live.filter((b) => b.health.state === 'wait').length;
+      text = '● ' + (ok === due ? 'All ' + ok + ' live bots are reporting' : ok + ' of ' + due + ' live bots reporting' + (wait ? ', ' + wait + ' not started yet' : '')) + (off ? ' (' + off + ' not running today)' : ''); }
+    else text = live.some((b) => b.health.state === 'wait') ? 'Live bots have not started yet.' : 'No live bot runs today.';
+  }
+  if (box.textContent !== text) box.textContent = text;
+  box.className = 'health ' + cls;
 }
 // Menu: bot pages sit under "Live bots" or "Paper bots" by what each bot runs with today.
 const BOT_TABS = [...document.querySelectorAll('#tabs [data-g="bots"] .tab')];
@@ -1431,7 +1455,7 @@ function render() {
 }
 
 // ---------------------------------------------------------------- live desk: today's line, bots, switches
-let LIVE = null, LIVE_AT = 0;
+let LIVE = null, LIVE_AT = 0, LIVE_ERR = '';
 const LD_SERIES = [
   {k: 'account', name: 'AngelOne account', c: 'var(--accent)'},
   {k: 'live', name: 'Live bots', c: 'var(--orange)', dash: true},
@@ -1440,8 +1464,8 @@ const MIN0 = 9 * 60 + 15, MIN1 = 15 * 60 + 45;
 const tmin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 async function loadLive() {
   try { const r = await fetch('/api/live', {cache: 'no-store'}); const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.status); LIVE = j; LIVE_AT = Date.now(); strip(); regroup(); if (!$('live').hidden) liveDesk(); }
-  catch (err) { $('ld-asof').textContent = '· could not load: ' + err.message; }
+    if (!r.ok) throw new Error(j.error || r.status); LIVE = j; LIVE_AT = Date.now(); LIVE_ERR = ''; strip(); regroup(); if (!$('live').hidden) liveDesk(); }
+  catch (err) { $('ld-asof').textContent = '· could not load: ' + err.message; LIVE_ERR = err.message; health(); }
 }
 function liveDesk() {
   const L = LIVE; if (!L) { loadLive(); return; }
@@ -1459,6 +1483,7 @@ function liveDesk() {
 }
 function liveChart(pts) {
   const box = $('ld-chart'); box.replaceChildren();
+  box.classList.toggle('empty', !pts.length);
   if (!pts.length) { box.append(el('p', 'muted', 'No points yet today. The line starts at 9:15 am on a trading day and adds one point a minute.')); return; }
   if (!box.clientWidth) return;
   const W = Math.max(300, box.clientWidth), H = 260, m = {t: 14, r: 112, b: 24, l: 62};
@@ -1695,16 +1720,16 @@ function mixPanel(L) {
   box.append(pr);
   // the editor
   const t = el('table', 'mixt'), hr = el('tr');
-  ['Strategy', 'Now', 'In the mix', 'Lots when ON', ''].forEach((h) => hr.append(el('th', '', h)));
+  ['Strategy', 'Now', 'In the mix', 'Lots when ON', 'Comes on as'].forEach((h) => hr.append(el('th', '', h)));
   const th = el('thead'); th.append(hr); t.append(th); const tb = el('tbody');
   ids.forEach((id) => {
     const b = B[id] || {}, r = el('tr'), nm = el('td'); const dot = el('span'); dot.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:8px;background:' + ((STRAT[id] || {}).c || 'var(--muted)');
     nm.append(dot, document.createTextNode((STRAT[id] || {}).name || id)); r.append(nm);
     const nw = el('td'); nw.append(modePill(b.live ? 'Live' : 'Paper'), document.createTextNode(' ' + (b.size ?? '—') + ' lot' + (b.size === 1 ? '' : 's') + ((M.paused & bits[id]) ? ' · left out' : ''))); r.append(nw);
-    const cb = el('input'); cb.type = 'checkbox'; cb.checked = (MIXED[id] || 0) > 0; const c1 = el('td'); c1.append(cb); r.append(c1);
-    const li = el('input'); li.type = 'number'; li.min = 1; li.max = M.max_lots || 10; li.step = 1; li.value = MIXED[id] || ''; li.disabled = !cb.checked; li.style.width = '70px';
+    const cb = el('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', 'Include ' + id + ' in the mix'); cb.checked = (MIXED[id] || 0) > 0; const c1 = el('td'); c1.append(cb); r.append(c1);
+    const li = el('input'); li.type = 'number'; li.min = 1; li.max = M.max_lots || 10; li.step = 1; li.value = MIXED[id] || ''; li.disabled = !cb.checked; li.style.width = '70px'; li.setAttribute('aria-label', 'Lots for ' + id);
     const c2 = el('td'); c2.append(li);
-    if (id === 'sb') { const sel = el('select'); [[1, 'NIFTY'], [2, 'BANKNIFTY'], [3, 'NIFTY + BANKNIFTY']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; sel.append(o); });
+    if (id === 'sb') { const sel = el('select'); sel.setAttribute('aria-label', 'SAHI BTST indices'); [[1, 'NIFTY'], [2, 'BANKNIFTY'], [3, 'NIFTY + BANKNIFTY']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; sel.append(o); });
       sel.value = MIXED.sbix || 1; sel.addEventListener('change', () => { MIXED.sbix = Number(sel.value); est(); }); c2.append(document.createTextNode(' '), sel); }
     r.append(c2);
     r.append(el('td', 'muted', (M.live_when_on || []).includes(id) ? 'goes live' : 'keeps its paper/live'));
@@ -1741,7 +1766,7 @@ function mixPanel(L) {
 }
 function botsTable(L) {
   const t = $('ld-bots'), head = el('tr');
-  ['Bot', 'Now', 'Size', 'Today (₹)', 'Open legs', 'Live all-time (₹)', 'Next start', ''].forEach((h, i) => head.append(el('th', [3, 4, 5].includes(i) ? 'n' : '', h)));
+  ['Bot', 'Now', 'Size', 'Today (₹)', 'Open legs', 'Live all-time (₹)', 'Next start', 'Change'].forEach((h, i) => head.append(el('th', [3, 4, 5].includes(i) ? 'n' : '', h)));
   const tb = el('tbody');
   const rows = L.bots.slice().sort((a, b) => (b.live - a.live));
   rows.forEach((b) => {
@@ -1749,6 +1774,7 @@ function botsTable(L) {
     name.append(dot, document.createTextNode(b.name));
     (b.hand || []).forEach((h) => { const n = el('div', 'muted', '✋ ' + h.symbol + ' closed by hand ' + h.time + (h.px ? ' @ ₹' + Number(h.px).toFixed(2) : ''));
       n.style.fontSize = '12px'; n.title = 'Booked from ' + (h.src || 'AngelOne') + '. The bot stopped managing this leg.'; name.append(n); });
+    if (b.health) { const bad = b.health.state === 'bad', n = el('span', 'beat' + (bad ? ' bad' : ''), (bad ? '⚠ ' : b.health.state === 'ok' ? '✓ ' : '') + b.health.text); name.append(n); }
     r.append(name);
     const md = el('td', 'c-now'); md.append(modePill(b.live ? 'Live' : 'Paper')); r.append(md);
     r.append(el('td', 'c-size', sizeText(b, b.size) + (b.id === 'sb' ? ' · ' + sbText(b.indices) : '')));
@@ -2201,6 +2227,16 @@ TABS.addEventListener('keydown', (e) => {
   const all = [...TABS.querySelectorAll('.tab')], i = all.indexOf(document.activeElement); if (i < 0) return;
   e.preventDefault(); all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].focus();
 });
+// Long explanations sit behind "ⓘ About this".
+document.querySelectorAll('section p.muted').forEach((p) => {
+  if (p.textContent.trim().length < 140) return;
+  const d = el('details', 'info'); d.append(el('summary', '', 'ⓘ About this')); p.replaceWith(d); d.append(p);
+});
+// Wide tables scroll sideways: make those boxes reachable with the keyboard.
+document.querySelectorAll('.tw,.steps').forEach((w) => { w.tabIndex = 0; });
+new MutationObserver(() => document.querySelectorAll('.tw:not([tabindex]),.steps:not([tabindex])').forEach((w) => { w.tabIndex = 0; })).observe(document.body, {childList: true, subtree: true});
+$('ph-more').addEventListener('click', () => { const on = $('ph').classList.toggle('opts'); $('ph-more').setAttribute('aria-expanded', on); if (on) window.dispatchEvent(new Event('resize')); });
+$('skip').addEventListener('click', (e) => { e.preventDefault(); $('strip').tabIndex = -1; $('strip').focus(); });
 show(location.hash && $(location.hash.slice(1)) && $(location.hash.slice(1)).tagName === 'SECTION' ? location.hash.slice(1) : 'live');
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if ($(h) && $(h).tagName === 'SECTION' && $(h).hidden) show(h); });
 let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { ANIM = false; render(); }, 150); });

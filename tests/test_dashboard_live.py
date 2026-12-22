@@ -210,5 +210,29 @@ check("too many bars: newest days kept, flagged", h["truncated"] and h["bars"][-
 ld.MAX_BARS = keep
 check("disk size reported", 0 < h["bytes_on_disk"] < 200000, h["bytes_on_disk"])
 
+# bot health: says "bad" only when it is clear
+mon = dt.datetime(2026, 12, 21, 11, 0, tzinfo=ld.IST)
+def health(now=mon, start="09:12", days=(0, 1, 2, 3, 4), hol=(), running=False, ago=None, legs=0, crashed=False):
+    last = None if ago is None else now - dt.timedelta(minutes=ago)
+    return ld.judge(now, start, days, hol, running, last, legs, crashed)[0]
+check("running process is ok", health(running=True) == "ok")
+check("wrote recently, not running (between cron runs) is ok", health(ago=4) == "ok")
+check("nothing since its start is bad", health() == "bad" and health(ago=24 * 60) == "bad")
+check("before start + grace it is waiting", health(now=mon.replace(hour=9, minute=20)) == "wait")
+check("open legs, process gone and quiet is bad", health(ago=40, legs=2) == "bad")
+check("... but running with open legs is ok", health(running=True, ago=40, legs=2) == "ok")
+check("... and quiet with no open legs is ok (day done)", health(ago=40) == "ok")
+check("crashed last run is bad", health(ago=2, crashed=True) == "bad")
+check("weekend, holiday, off-day: no run", health(now=mon + dt.timedelta(days=5)) == "off"
+      and health(hol=["2026-12-21"]) == "off" and health(days=(1,)) == "off")
+with tempfile.TemporaryDirectory() as tmp:
+    log = os.path.join(tmp, "x.log")
+    open(log, "w").write("Traceback (most recent call last):\n  File\nModuleNotFoundError: No module named 'x'\n")
+    check("log ending in an exception is a crash", ld.ends_in_error(log))
+    open(log, "a").write("09:20 all fine\n")
+    check("... not once a later line follows", not ld.ends_in_error(log))
+    got = ld.bot_health({}, (), mon, tmp)
+    check("every bot has a health entry", set(got) == set(ld.BOT_BY_ID), sorted(got))
+
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

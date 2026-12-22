@@ -1606,6 +1606,12 @@ def live_data():
                      "unpriced": s.get("unpriced"), "live_pnl": s.get("live_pnl"), "paper_pnl": s.get("paper_pnl"),
                      "next": nxt, "indices": r.get("indices"),
                      "hand": [e for e in hand if e.get("id") == bid]})
+    if DEMO:
+        health = {b["id"]: {"state": "ok", "text": "sample data"} for b in bots}
+    else:
+        health = live_desk.bot_health({b["id"]: b["open_legs"] for b in bots}, holidays())
+    for b in bots:
+        b["health"] = health.get(b["id"])
     pts = demo_points() if DEMO else live_desk.read_day(today)
     mix = {**mix_info(), "on": run["mix"]["on"], "next": (saved or {}).get("mix", {}).get("on"),
            "paused": run["mix"].get("paused", 0), "next_paused": (saved or {}).get("mix", {}).get("paused"),
