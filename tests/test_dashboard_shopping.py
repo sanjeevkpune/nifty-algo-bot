@@ -442,6 +442,7 @@ d6.st["master"] = {"Adani Green Energy": {"symbol": "ADANIGREEN"}}
 t10 = dt.datetime(2026, 12, 10, 11, 0, tzinfo=sp.IST)
 strong_an = {**base, "close": 1186.0, "hv20": 0.35, "rsi": 31.0, "day": "2026-12-10", "support": 1130.0, "dma20": 1320.7}
 d6.st["analysis"]["ADANIGREEN"] = {**strong_an, "signs": base["signs"][:2], "score": 4, "verdict": "Early signs"}
+_now10, sp.now_ist = sp.now_ist, lambda: t10     # the idea and the out-of-date check go by "today"
 check("alert: early signs -> no Telegram at the default level (strong)", d6.check_alerts(t10) == [] and not sent)
 d6.st["analysis"]["ADANIGREEN"] = strong_an
 d6.st["oi"]["ADANIGREEN"] = o
@@ -477,6 +478,8 @@ d9.st.update(list=d6.st["list"], master=d6.st["master"])
 d9.st["analysis"]["ADANIGREEN"] = strong_an
 d9.check_alerts(t10)
 check("a failed send is retried next pass (not marked as alerted)", "ADANIGREEN" not in d9.st["alerted"])
+
+sp.now_ist = _now10
 
 # 10. demo snapshot (what the page gets)
 dd = sp.ShopDesk({}, None, "", demo=True)
@@ -715,6 +718,24 @@ check("morning view: not on Saturday", not dm.morning_digest(dt.datetime(2026, 1
 dm2 = sp.ShopDesk({"SHOP_DIGEST_AT": ""}, lambda: FakeGC(), "V2ID")
 dm2.send = lambda t: (_ for _ in ()).throw(AssertionError("sent"))
 check("SHOP_DIGEST_AT empty: off", not dm2.morning_digest(dt.datetime(2026, 12, 10, 9, 5, tzinfo=sp.IST)))
+
+# 13. a missing session is never shown as a current signal (22 Dec 2026: Monday's candle missing on Tuesday)
+_now13 = sp.now_ist
+sp.now_ist = lambda: dt.datetime(2026, 12, 22, 7, 33, tzinfo=sp.IST)
+check("previous_session skips the weekend and holidays",
+      sp.previous_session(dt.date(2026, 12, 28), {"2026-12-25"}) == dt.date(2026, 12, 24))
+dm3 = sp.ShopDesk({}, lambda: FakeGC(), "V2ID")
+dm3.scrip = SCRIP
+dm3.st.update(list=d6.st["list"], master=d6.st["master"], oi={})
+dm3.st["analysis"]["ADANIGREEN"] = {**strong_an, "day": "2026-12-18"}
+idea = next(iter(dm3.ideas().values()))
+check("chart behind the last session: flagged, no strikes",
+      dm3.merged("ADANIGREEN").get("behind") and not idea["legs"] and "out of date" in idea["action"], idea)
+dm3.st["analysis"]["ADANIGREEN"] = {**strong_an, "day": "2026-12-21"}
+check("chart up to the last session: not flagged", not dm3.merged("ADANIGREEN").get("behind"))
+st = sp.mark_trades([{"status": "OPEN", "token": "1", "entry": 10.0, "qty": 5, "side": "SELL"}], {})
+check("open trade without a price is counted as unpriced", st["unpriced"] == 1, st)
+sp.now_ist = _now13
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

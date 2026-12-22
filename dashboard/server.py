@@ -907,6 +907,7 @@ def build(raw, errors):
     ad_live = lambda r: "LIVE" in str(r.get("strategy_version", "")).upper()  # noqa: E731
 
     last_v4 = v4[-1] if v4 else {}
+    v4_live = bool(last_v4) and str(last_v4.get("paper", "TRUE")).upper() == "FALSE"
     strategies = [
         {"id": "etf", "name": "ETF ki Dukan", "broker": "AngelOne", "basis": "realised + unrealised",
          "mode": "Live" if etf_mode == "live" else "Paper",
@@ -932,6 +933,8 @@ def build(raw, errors):
                     "Live" if ad and "LIVE" in str(ad[-1].get("strategy_version", "")).upper() else "Paper",
                     last_day or ""), open_now=open_now, skipped=skipped),
     ]
+    # v4 writes a row on skipped days too: count only the days it traded
+    strategies[1]["trade_days"] = len({str(r.get("date")) for r in v4_traded if paper_flag_live(r) == v4_live})
 
     etf_bt_vals = raw.get("etf_bt", [])
     etf_bt_summary = {}
@@ -1745,6 +1748,9 @@ def holidays():
                 or "holiday" in str(r.get("type", "")).lower()]
     except Exception:
         return []
+
+
+SHOP.holidays = holidays
 
 
 # ---------------------------------------------------------------- web server
