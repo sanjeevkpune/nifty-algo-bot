@@ -31,9 +31,11 @@ Settings (/etc/trade-config/dashboard.env):
   DASH_SAMPLE_SECS    default 60
 """
 import datetime as dt
+import glob
 import gzip
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -294,6 +296,97 @@ def make_point(t, books, account, account_open):
             "live": round(sum(b["today"] for b in live), 2) if live else 0.0,
             "paper": round(sum(b["today"] for b in paper), 2) if paper else 0.0,
             "bots": {k: b["today"] for k, b in books.items()}}
+
+
+# ---------------------------------------------------------------- bot health
+# Read-only: is each bot's process up, and when did it last write its log or state file? id -> (script, log,
+# state files ({d} = yyyymmdd, {iso} = yyyy-mm-dd), first cron start (setup_vm_extras.sh), weekdays it runs).
+_WEEK = (0, 1, 2, 3, 4)
+HEALTH = {
+    "adaptive": ("adaptive_strangle_v2.py", "algo_trade_v2.log", "run_lock_{iso}_*.json", "09:35", _WEEK),
+    "v3": ("lemonn_dual_session_v3_angelone.py", "lemonn_ao_v3.log", "state/lemonn_ao_v3_{d}.json", "09:12", _WEEK),
+    "v4": ("lemonn_nifty_sideways_v4_angelone.py", "lemonn_ao_v4.log", "state/lemonn_ao_v4_{d}.json", "09:08", _WEEK),
+    "sns": ("sns_paper.py", "sunshine_sunset/logs/paper.log", "sunshine_sunset/state/sns_{d}.json", "09:00", (0, 1, 2, 3)),
+    "mha": ("macd_ha_bot.py", "macd_ha/logs/bot.log", "macd_ha/state/macd_ha_state*.json", "09:15", _WEEK),
+    "sb": ("sahi_btst_bot.py", "sahi_btst/logs/bot.log", "sahi_btst/state/sahi_btst_state*.json", "09:07", _WEEK),
+    "s45": ("strangle_45_21_bot.py", "strangle_45_21/logs/bot.log", "strangle_45_21/state/s45_state*.json", "09:00", _WEEK),
+    "orb": ("orb_retest_bot.py", "orb_retest/logs/bot.log", "orb_retest/state/orb_state*.json", "09:10", _WEEK),
+    **{i: ("option_buy_bot.py", "option_buy/logs/bot.log", f"option_buy/state/ob_{i}_state*.json", "09:11", _WEEK)
+       for i in ("ce3", "pe3", "ce5")},
+    "b62": ("btst625_bot.py", "btst625/logs/bot.log", "btst625/state/btst625_state*.json", "09:09", _WEEK),
+    "etf": ("etf_dukan_bot.py", "etf_dukan/logs/cron.log", "etf_dukan/state/*_state.json", "14:45", _WEEK),
+}
+GRACE_MIN = 15                      # the watchdog crons run every 5 or 10 minutes
+SESSION = (dt.time(9, 15), dt.time(15, 30))
+
+
+def judge(now, start, days, holidays, running, last, open_legs, crashed):
+    """One bot's health -> (state, text). state: ok, bad, wait (not started yet) or off (no run today).
+    last = when its log or state was last written (datetime or None). Only says "bad" when it is clear."""
+    if now.weekday() not in days or now.date().isoformat() in holidays:
+        return "off", "no run today"
+    h, m = map(int, start.split(":"))
+    first = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    heard = last if last and last.date() == now.date() and last >= first - dt.timedelta(minutes=5) else None
+    if not running and not heard:
+        if now < first + dt.timedelta(minutes=GRACE_MIN):
+            return "wait", f"starts {start}"
+        return "bad", f"nothing heard since its {start} start"
+    seen = "running" if running else f"last wrote {last:%H:%M}"
+    if not running:
+        if crashed:
+            return "bad", f"stopped with an error at {last:%H:%M}"
+        quiet = (now - heard).total_seconds() > GRACE_MIN * 60
+        if quiet and open_legs and SESSION[0] <= now.time() <= SESSION[1]:
+            return "bad", f"open legs, but not running since {last:%H:%M}"
+    return "ok", seen
+
+
+def running_scripts(proc="/proc"):
+    """File names of the .py scripts that are running now."""
+    out = set()
+    for pid in os.listdir(proc):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc, pid, "cmdline"), "rb") as f:
+                args = f.read().split(b"\0")
+        except OSError:
+            continue
+        if args and os.path.basename(args[0]).startswith(b"python"):
+            out.update(os.path.basename(a).decode(errors="ignore") for a in args[1:] if a.endswith(b".py"))
+    return out
+
+
+def ends_in_error(path):
+    """True when the log's last line is a Python exception (a run that crashed)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - 2000))
+            lines = f.read().decode(errors="ignore").strip().splitlines()
+    except OSError:
+        return False
+    return bool(lines) and re.match(r"[\w.]+(Error|Exception)(:|$)", lines[-1]) is not None
+
+
+def bot_health(open_legs, holidays=(), now=None, repo=REPO):
+    """{id: {"state", "text"}} for every bot. open_legs = {id: number of open legs}."""
+    now = now or now_ist()
+    up = running_scripts()
+    out = {}
+    for bid, (script, log, state, start, days) in HEALTH.items():
+        log = os.path.join(repo, log)
+        pattern = state.format(d=f"{now:%Y%m%d}", iso=now.date().isoformat())
+        times = []
+        for path in [log, *glob.glob(os.path.join(repo, pattern))]:
+            try:
+                times.append(os.path.getmtime(path))
+            except OSError:
+                pass
+        last = dt.datetime.fromtimestamp(max(times), IST) if times else None
+        st, text = judge(now, start, days, holidays, script in up, last, open_legs.get(bid), ends_in_error(log))
+        out[bid] = {"state": st, "text": text}
+    return out
 
 
 class Sampler(threading.Thread):

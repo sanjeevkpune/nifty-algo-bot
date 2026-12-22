@@ -15,6 +15,18 @@ Live and paper P&L are kept apart and both kept for good (user's choice, 3 Dec 2
   **P&L by mode**: one row per bot per day (Today, Live total, Paper total) plus an ALL BOTS row.
 The tables still list every row with its marker.
 
+## Layout
+A summary strip on every page shows today's and all-time money, live and paper apart. Pages are in a grouped menu: a
+sidebar on wide screens, a bottom bar (Today, P&L, Strategies, Research) below 1200px. Bot pages move between "Live
+bots" and "Paper bots" by what each bot runs with today. To add a page, put its `.tab` button in the right group.
+
+## Bot health line
+Under the summary strip: whether every live bot is reporting, and which is not (red). Read-only, from the process
+list and each bot's log and state file times (`live_desk.py`, `HEALTH`). A bot is called out only when nothing has
+been heard from it 15 minutes after its cron start, its last run ended in a Python error, or it holds open legs
+during market hours and has been stopped and quiet for 15 minutes. A process that hangs while still running is not
+detected. **When a bot's cron time, log path or state file changes, change `HEALTH` too.**
+
 ## Live desk (first tab, 9 Dec 2026)
 
 - **Today's P&L, minute by minute.** Two lines from 9:15 to 3:45 pm: the **AngelOne account** (what AngelOne's
