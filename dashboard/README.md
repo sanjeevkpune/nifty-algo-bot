@@ -15,6 +15,11 @@ Live and paper P&L are kept apart and both kept for good (user's choice, 3 Dec 2
   **P&L by mode**: one row per bot per day (Today, Live total, Paper total) plus an ALL BOTS row.
 The tables still list every row with its marker.
 
+## Layout
+A summary strip on every page shows today's and all-time money, live and paper apart. Pages are in a grouped menu: a
+sidebar on wide screens, a bottom bar (Today, P&L, Strategies, Research) below 1200px. Bot pages move between "Live
+bots" and "Paper bots" by what each bot runs with today. To add a page, put its `.tab` button in the right group.
+
 ## Live desk (first tab, 9 Dec 2026)
 
 - **Today's P&L, minute by minute.** Two lines from 9:15 to 3:45 pm: the **AngelOne account** (what AngelOne's
