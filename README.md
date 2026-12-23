@@ -492,6 +492,7 @@ use the same AngelOne client. Rules that keep them apart (`angelone_broker.py` f
   type in the V2 tab `Hand exits` (Date closed, Bot, Symbol, Qty, Exit price, Note), or the last price at 15:00. One
   cached position book (`state/ao_books.json`, under a minute old) serves all bots and the Live desk, so this adds
   about 60 `getPosition` calls an hour and no price calls. `HAND_CLOSE=0` in config.env turns it off.
+  From 23 Dec 2026 a LIVE ETF ki Dukan records shares you sell yourself too (see `etf_dukan/README.md`).
   From 17 Dec 2026 ORB Retest is covered too, and a LIVE position a bot still held when it was switched to PAPER
   (SAHI BTST, MACD HA, 45-21: the bot parks it and stops trading it) is still watched, read only. When AngelOne shows
   it gone (closed by you, or expired) it is booked CLOSED in the bot's tab (Mode LIVE) and in `Live P&L`, but only with

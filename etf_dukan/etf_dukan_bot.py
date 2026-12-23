@@ -561,7 +561,17 @@ class Broker:
             print(f"rmsLimit error: {e}")
             return None
 
-    def broker_quantities(self) -> Tuple[Optional[Dict[str, int]], List[str]]:
+    def trade_book(self) -> Optional[List[dict]]:
+        try:
+            res = self.smart.tradeBook()
+            if not (res and res.get("status")):
+                return None
+            return res.get("data") or []
+        except Exception as e:
+            print(f"tradeBook error: {e}")
+            return None
+
+    def broker_quantities(self, collateral: bool = False) -> Tuple[Optional[Dict[str, int]], List[str]]:
         """Holdings (settled + T1) plus today's DELIVERY net position, per universe symbol."""
         raw_notes = []
         q: Dict[str, int] = {}
@@ -576,7 +586,7 @@ class Broker:
                 if not sym:
                     continue
                 n = int(float(r.get("quantity") or 0)) + int(float(r.get("t1quantity") or 0))
-                if RECON_INCLUDE_COLLATERAL:
+                if RECON_INCLUDE_COLLATERAL or collateral:
                     n += int(float(r.get("collateralquantity") or 0))
                 q[sym] = q.get(sym, 0) + n
                 raw_notes.append(f"{sym}: qty {r.get('quantity')} t1 {r.get('t1quantity')} "
@@ -1207,6 +1217,86 @@ class Bot:
             raise SkipDay("reconciliation shortfall and EKD_RECON_STRICT=1:\n" + "\n".join(short))
         return lines
 
+    # --- shares you sold yourself in the AngelOne app ---
+    def sync_hand_sales(self):
+        """A failure here is reported and never stops the day's trading."""
+        try:
+            self._sync_hand_sales()
+        except Exception as e:
+            print(traceback.format_exc())
+            tg(f"⚠️ Could not check for shares sold by hand ({e}). The day goes on; check AngelOne and the sheet.")
+
+    def _sync_hand_sales(self):
+        """LIVE only: record a sale you made by hand, so the lot shows as sold in the records, sheet and dashboard.
+        A sale is booked only when AngelOne holds fewer shares than the bot AND there is proof of it: today's trade
+        book shows a sale that is not one of the bot's orders, or you typed the price in the V2 'Hand exits' tab."""
+        if PAPER_MODE or self.state.get("pending"):
+            return
+        if os.path.dirname(HERE) not in sys.path:
+            sys.path.append(os.path.dirname(HERE))
+        import hand_close as hc
+        if not hc.ENABLED:
+            return
+        held, err = self.broker.broker_quantities(collateral=True)     # pledged shares are still yours
+        if held is None:
+            print("hand sales not checked: " + "; ".join(err))
+            return
+        short = {s: n - held.get(s, 0) for s, n in S.bot_quantities(self.state).items() if n > held.get(s, 0)}
+        if not short:
+            return
+        day = self.today.isoformat()
+        trades = self.broker.trade_book() or []
+        journal = self.state["journal"]
+        own = {o for j in journal if j["date"] == day for o in str(j.get("order_ids") or "").split(",") if o}
+        unknown = []
+        for sym, gone in sorted(short.items()):
+            fills = [t for t in trades if t.get("exchange") == "NSE" and str(t.get("transactiontype", "")).upper() == "SELL"
+                     and str(t.get("producttype", "")).upper() == "DELIVERY"
+                     and str(t.get("orderid")) not in own and self.broker.sym_of(str(t.get("tradingsymbol", ""))) == sym]
+            sold = sum(int(float(t.get("fillsize") or 0)) for t in fills)
+            done = sum(j["qty"] for j in journal if j["date"] == day and j.get("hand") and j["sym"] == sym)
+            qty = min(gone, sold - done)
+            if qty > 0:
+                px = sum(int(float(t.get("fillsize") or 0)) * float(t.get("fillprice") or 0) for t in fills) / sold
+                src = "AngelOne trade book"
+            else:       # sold on an earlier day: its fill is no longer in the trade book
+                since = max((j["date"] for j in journal if j.get("sym") == sym), default=None)
+                px = hc.sheet_exit("etf_dukan", sym, since=since) or hc.sheet_exit("etf_dukan", sym + "-EQ", since=since)
+                qty, src = gone, f"'{hc.TAB}' sheet tab"
+            if not px:
+                if (self.state.get("hand_asked") or {}).get(sym) != day:
+                    self.state.setdefault("hand_asked", {})[sym] = day
+                    save_state(self.state)
+                    unknown.append(f"{sym} x{gone}")
+                continue
+            self._book_hand_sale(sym, qty, round(px, 2), src)
+        if unknown:
+            tg("✋ AngelOne holds fewer shares than the bot's records, and there is no sale of these in today's trade "
+               f"book: {', '.join(unknown)}. If you sold them, type the price in the '{hc.TAB}' tab of the V2 sheet "
+               f"(columns: {', '.join(hc.TAB_HEAD)}; date as {day}) and the bot records it. They are not traded "
+               "until then.")
+
+    def _book_hand_sale(self, sym: str, qty: int, price: float, src: str):
+        """Takes the open position first, then the Core lots (oldest first)."""
+        note = f"CLOSED BY HAND at AngelOne ({src})"
+        parts = []
+        p = self.state["positions"].get(sym)
+        if p:
+            parts.append(("SELL", p["type"], min(qty, p["qty"]), p["qty"], None))
+        left = qty - sum(x[2] for x in parts)
+        for lot in [l for l in self.state["core"] if l["sym"] == sym]:
+            if left > 0:
+                n = min(left, lot["qty"])
+                parts.append(("CORE_SELL", lot["type"], n, lot["qty"], lot["id"]))
+                left -= n
+        self.broker_qty = None
+        for action, kind, n, had, core_id in parts:
+            partial = n < had
+            it = {"action": action, "sym": sym, "type": kind, "qty": n, "keep": 0, "core_id": core_id, "hand": True,
+                  "partial": partial, "date": self.today.isoformat()}
+            self._apply_fill(it, n, price, self.new_tag("H"), "", note + (
+                f". Part sale ({n} of {had}): update the tracker tab by hand" if partial else ""))
+
     def sheet_check(self, phase: str, actions: List[dict], ltp, rsi=None, cash_cap=None, report_only=False):
         """Cross-check the bot's plan with the sheet's Signals tab. Returns (actions to trade, lines)."""
         if SIGNAL_POLICY == "off" or SHEET_MODE == "off" or not GSHEET_ID:
@@ -1383,23 +1473,29 @@ class Bot:
             self.broker_qty[it["sym"]] = self.broker_qty.get(it["sym"], 0) - qty
         if it["action"] == "SELL":
             rec = S.apply_sell(self.state, it["sym"], qty, price, ch, d, it["qty"], it.get("keep", 0), tag, ids)
+            if it.get("hand"):
+                self.state["journal"][-1]["hand"] = True    # not one of the bot's sells for the day's limit
             self.sheet.log([it["date"], tm, MODE, "SELL", it["sym"], it["type"], qty, round(price, 2), round(val, 2),
                             round(ch, 2), round(rec["avg"], 4), round(rec["gain"] * 100, 2), round(rec["net"], 2),
                             rec["kept"], f"{tag} {ids}", note],
+                           None if it.get("partial") else
                            {"op": "sell", "date": it["date"], "time": tm, "sym": it["sym"], "qty": qty,
                             "price": round(price, 2), "core_id": rec["core_id"]})
-            self._ledger(it, "SELL 80%", qty, price, rec, tag)
+            self._ledger(it, "SELL by hand" if it.get("hand") else "SELL 80%", qty, price, rec, tag)
             msg = (f"🔴 SOLD {it['sym']} x{qty} @ ₹{price:,.2f} ({rec['gain'] * 100:+.2f}%) net {inr(rec['net'])}"
                    + (f", kept {rec['kept']} as Core" if rec["kept"] else "") + (f", {rec['left_open']} still open (partial fill)" if rec["left_open"] else ""))
         elif it["action"] == "CORE_SELL":
             rec = S.apply_core_sell(self.state, it["core_id"], qty, price, ch, d, tag, ids)
-            self.sheet.log([it["date"], tm, MODE, "CORE_SELL (3x)", it["sym"], it["type"], qty, round(price, 2), round(val, 2),
+            if it.get("hand"):
+                self.state["journal"][-1]["hand"] = True
+            self.sheet.log([it["date"], tm, MODE, "CORE_SELL" if it.get("hand") else "CORE_SELL (3x)", it["sym"], it["type"], qty, round(price, 2), round(val, 2),
                             round(ch, 2), round(rec["avg"], 4), round(rec["gain"] * 100, 2), round(rec["net"], 2), 0,
                             f"{tag} {ids}", note],
+                           None if it.get("partial") else
                            {"op": "core_sell", "date": it["date"], "sym": it["sym"], "price": round(price, 2),
                             "sold_row": rec.get("sold_row")})
-            self._ledger(it, "CORE 3x SELL", qty, price, rec, tag)
-            msg = f"🏆 CORE 3x SOLD {it['sym']} x{qty} @ ₹{price:,.2f} ({rec['gain'] * 100:+.0f}%) net {inr(rec['net'])}"
+            self._ledger(it, "CORE SELL by hand" if it.get("hand") else "CORE 3x SELL", qty, price, rec, tag)
+            msg = f"🏆 CORE {'' if it.get('hand') else '3x '}SOLD {it['sym']} x{qty} @ ₹{price:,.2f} ({rec['gain'] * 100:+.0f}%) net {inr(rec['net'])}"
         else:
             rec = S.apply_buy(self.state, it["sym"], it["type"], qty, price, ch, d, it["action"], tag, ids, it.get("rsi"))
             self.sheet.log([it["date"], tm, MODE, it["action"], it["sym"], it["type"], qty, round(price, 2), round(val, 2),
@@ -1495,6 +1591,7 @@ class Bot:
             open_ok, open_msg = self.broker.market_open_today()
             if not open_ok:
                 raise SkipDay(f"market closed today ({open_msg})")
+            self.sync_hand_sales()
             recon = self.reconcile()
             self.load_history(alert=False)
             # ---- 2:50 pm dry-run plan
@@ -1512,6 +1609,7 @@ class Bot:
             self._write_lock(status="planned")
             # ---- 3:00 pm sells
             wait_until(at_ist(self.today, SELL_TIME), self)
+            self.sync_hand_sales()                    # anything you sold since the 2:50 plan
             ltp, _ = self.snapshot()
             sells = S.plan_sells(self.state, ltp, RULES, self.today, self.blocked)
             sells, chk = self.sheet_check("S", sells, ltp)
@@ -1827,6 +1925,7 @@ def main():
     sp.add_parser("status")
     sp.add_parser("reconcile")
     sp.add_parser("recover")
+    sp.add_parser("hand-sync", help="record shares you sold by hand in the AngelOne app (cron 3:50 pm)")
     sp.add_parser("flush-sheet")
     ru = sp.add_parser("refresh-universe", help="the 6-monthly ETF + stock list refresh, now")
     ru.add_argument("--dry-run", action="store_true", help="show the new list on Telegram; change nothing")
@@ -1942,6 +2041,18 @@ def main():
         bot.broker.login()
         try:
             bot.refresh_universe(force=a.force, dry_run=a.dry_run)
+        finally:
+            bot.broker.logout()
+    elif a.cmd == "hand-sync":
+        bot.state = load_state()
+        if PAPER_MODE or not bot.state or not S.bot_quantities(bot.state) or not bot.is_trading_day()[0]:
+            return
+        bot.broker.login()
+        try:
+            bot.broker.load_tokens()
+            bot.sync_hand_sales()
+            bot.sheet.flush(bot.state)
+            bot.sheet.backup_state(bot.state)
         finally:
             bot.broker.logout()
     elif a.cmd in ("reconcile", "recover"):

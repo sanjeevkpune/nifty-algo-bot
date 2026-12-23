@@ -146,7 +146,9 @@ echo "5. Crontab lines (2:45 pm IST + watchdog every 5 min 2:50-3:15 pm, Mon-Fri
 CRON_LINE="45 14 * * 1-5 cd ${BOT_DIR} && /usr/bin/flock -n /tmp/etf_dukan.lock /usr/bin/python3 etf_dukan_bot.py run >> ${BOT_DIR}/logs/cron.log 2>&1 # EKD-ETF-DUKAN"
 WD_LINE="50-55/5 14 * * 1-5 cd ${BOT_DIR} && /usr/bin/flock -n /tmp/etf_dukan.lock /usr/bin/python3 etf_dukan_bot.py run --watchdog >> ${BOT_DIR}/logs/cron.log 2>&1 # EKD-ETF-DUKAN"
 WD_LINE2="0-15/5 15 * * 1-5 cd ${BOT_DIR} && /usr/bin/flock -n /tmp/etf_dukan.lock /usr/bin/python3 etf_dukan_bot.py run --watchdog >> ${BOT_DIR}/logs/cron.log 2>&1 # EKD-ETF-DUKAN"
-( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# EKD-ETF-DUKAN" ; echo "${CRON_LINE}" ; echo "${WD_LINE}" ; echo "${WD_LINE2}" ) \
+# Live only (the command does nothing in paper): record shares you sold by hand that day, after the close.
+HS_LINE="50 15 * * 1-5 cd ${BOT_DIR} && /usr/bin/flock -n /tmp/etf_dukan.lock /usr/bin/timeout 600 /usr/bin/python3 etf_dukan_bot.py hand-sync >> ${BOT_DIR}/logs/cron.log 2>&1 # EKD-ETF-DUKAN"
+( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# EKD-ETF-DUKAN" ; echo "${CRON_LINE}" ; echo "${WD_LINE}" ; echo "${WD_LINE2}" ; echo "${HS_LINE}" ) \
     | crontab -u "${USER_NAME}" -
 
 echo "ETF ki Dukan bot ready (mode ${MODE_NAME}, sheet ${SHEET})."

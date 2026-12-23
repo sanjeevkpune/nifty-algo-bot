@@ -71,6 +71,7 @@ SUITES = [
     ("Hilega-Milega daily scan", "hilega_milega/test_hm_daily.py", 120),
     ("ETF ki Dukan universe refresh", "etf_dukan/test_universe_refresh.py", 300),
     ("ETF ki Dukan after a VM restart (watchdog, lock)", "etf_dukan/test_restart.py", 120),
+    ("ETF ki Dukan shares sold by hand", "etf_dukan/test_hand_sales.py", 120),
     ("MACD Heikin-Ashi v2", "macd_ha/test_macd_ha.py", 300),
     ("Positions closed by hand at AngelOne (all live bots)", "tests/test_hand_close.py", 120),
     ("Sheet rows as they happen (resend queue, v3/v4 entry rows, parked LIVE)", "tests/test_sheet_sync.py", 120),

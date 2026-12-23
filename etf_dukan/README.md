@@ -65,7 +65,13 @@ RSI comes from Google's closes, not AngelOne's.
   read, with a 30-second wait for the sheet to recalculate.
 - **Don't type the bot's trades into the sheet.** The sheet's signals depend on its Holdings, Sold and Core rows,
   which the bot now fills (`EKD_SHEET_MODE=tracker`). A trade typed in by hand as well would be counted twice.
-  Trades you make outside the bot go in by hand, and won't be in the bot's records.
+  Trades you make outside the bot go in by hand, and won't be in the bot's records. The exception is **selling the
+  bot's shares yourself** (LIVE only): when AngelOne holds fewer shares than the bot and today's trade book shows the
+  sale, the bot records it (2:45, 3:00 and 3:50 pm) in its records, Bot Log, tracker tabs and `Live P&L`, so don't type
+  it in. It takes the open lot first, then Core. A part sale of a lot goes to Bot Log only and Telegram says so: update
+  the tracker row by hand. If the sale is not in the trade book any more (sold on a day the VM was off), Telegram asks
+  you to type the price in the V2 sheet's `Hand exits` tab, and the symbol is not traded until then. `HAND_CLOSE=0`
+  turns this off. A sold symbol follows the same 7-day no-re-buy rule as a bot sale.
 
 ## Daily flow (one cron start at 2:45 pm)
 

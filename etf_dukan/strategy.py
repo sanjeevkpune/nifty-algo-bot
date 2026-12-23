@@ -197,7 +197,7 @@ def recently_sold(state: dict, today: dt.date, gap_days: int) -> set:
 
 def todays(state: dict, today: dt.date, kinds) -> List[dict]:
     d = today.isoformat()
-    return [j for j in state["journal"] if j["date"] == d and j["kind"] in kinds]
+    return [j for j in state["journal"] if j["date"] == d and j["kind"] in kinds and not j.get("hand")]
 
 
 # ---------------------------------------------------------------------------
