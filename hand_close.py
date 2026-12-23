@@ -81,6 +81,7 @@ CF = {"CARRYFORWARD", "NRML"}
 BOT_NAMES = {"adaptive": "Adaptive Strangle", "lemonn_ao_v3": "Lemonn v3", "lemonn_ao_v4": "Lemonn v4",
              "sns": "Sunshine & Sunset", "macd_ha": "MACD HA", "sahi_btst": "SAHI BTST",
              "strangle_45_21": "45-21 DTE strangle", "orb_retest": "ORB Retest",
+             "etf_dukan": "ETF ki Dukan",
              "ob_ce3": "CE buy 3-min", "ob_pe3": "PE buy 3-min", "ob_ce5": "CE buy 5-min", "btst625": "62.5 BTST"}
 DASH_ID = {"adaptive": "adaptive", "lemonn_ao_v3": "v3", "lemonn_ao_v4": "v4", "sns": "sns", "macd_ha": "mha",
            "sahi_btst": "sb", "strangle_45_21": "s45", "orb_retest": "orb",
@@ -278,9 +279,19 @@ def _trade_fill(trades, leg, close_side):
 _tab_cache = {"at": 0.0, "rows": None}
 
 
-def sheet_exit(bot, symbol, reader=None):
+def _day(text):
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y", "%d %b %Y"):
+        try:
+            return dt.datetime.strptime(str(text).strip(), fmt).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def sheet_exit(bot, symbol, reader=None, since=None):
     """Exit price the user typed in the V2 sheet tab 'Hand exits' for this symbol (and bot, if given), or None.
-    reader() -> list of rows (tests). The tab is read at most every 5 minutes per process."""
+    reader() -> list of rows (tests). The tab is read at most every 5 minutes per process. since (YYYY-MM-DD): only
+    rows dated that day or later, so an old row for a share bought again is never used twice."""
     try:
         if reader:
             rows = reader()
@@ -305,6 +316,8 @@ def sheet_exit(bot, symbol, reader=None):
             if str(r[2]).strip().upper() != str(symbol).upper():
                 continue
             if str(r[1]).strip() and str(r[1]).strip().lower() not in names:
+                continue
+            if since and (_day(r[0]) or "") < since:
                 continue
             px = _f(str(r[4]).replace(",", "").replace("₹", ""))
             if px > 0:
