@@ -33,6 +33,9 @@
 #       buys resume from btst625/state
 #   1o. Crontab line: live_ledger_check.py at 15:48 IST Mon-Fri: every LIVE trade in the bots' own tabs is also in
 #       the V2 tab "Live P&L"; lost rows are added from the own tabs + one Telegram note (tag "# LIVE-LEDGER-CHECK")
+#   1r. m.Stock paper TEST bot (no order code): /etc/trade-config/mstock.env from the VM metadata (chmod 600), read-only
+#       check 09:20 and test straddle 09:30 + watchdog every 10 min to 15:10 IST Mon-Fri (tag "# MSTOCK-TEST"), only once
+#       the four MSTOCK_* GitHub secrets exist
 #   1l. Crontab line: pnl_tracker.py at 15:50 IST Mon-Fri, live and paper P&L per bot to the V2 tab "P&L by mode" (tag "# PNL-BY-MODE")
 #   1q. Crontab line: fill_report.py at 15:52 IST Mon-Fri: every live order's price at order time (fill_log.py, logged by
 #       ao_session for all bots) against its fill from the order book -> V2 tab "Fills" + one Telegram line per bot
@@ -173,6 +176,37 @@ echo "1l. Live and paper P&L of every bot, kept apart, to the V2 sheet tab 'P&L 
 PT_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 pnl_tracker.py >> ${TARGET_DIR}/pnl_tracker.log 2>&1'"
 ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# PNL-BY-MODE" ; \
   echo "50 15 * * 1-5 ${PT_CMD} # PNL-BY-MODE" ) | crontab -u "${USER_NAME}" -
+
+echo "1r. m.Stock test bot (paper only): credentials from the VM metadata, cron lines (tag # MSTOCK-TEST)..."
+# GitHub secrets MSTOCK_API_KEY / MSTOCK_CLIENT_CODE / MSTOCK_PASSWORD / MSTOCK_TOTP_SECRET reach the VM metadata
+# through the "Deploy to VM" workflow. They go to their own file, readable by the bot user only (not config.env).
+# Until all four exist nothing m.Stock-related is scheduled. The test bot has no order code; it never trades.
+MS_META="http://metadata.google.internal/computeMetadata/v1/instance/attributes"
+ms_meta() { curl -sf -H "Metadata-Flavor: Google" "${MS_META}/$1" 2>/dev/null || true; }
+MS_ENV=/etc/trade-config/mstock.env
+MS_KEY=$(ms_meta mstock-api-key); MS_CLIENT=$(ms_meta mstock-client-code)
+MS_PASS=$(ms_meta mstock-password); MS_TOTP=$(ms_meta mstock-totp-secret)
+if [ -n "${MS_KEY}" ] && [ -n "${MS_CLIENT}" ] && [ -n "${MS_PASS}" ] && [ -n "${MS_TOTP}" ]; then
+    mkdir -p /etc/trade-config
+    umask 077
+    printf 'MSTOCK_API_KEY=%s\nMSTOCK_CLIENT_CODE=%s\nMSTOCK_PASSWORD=%s\nMSTOCK_TOTP_SECRET=%s\n' \
+        "${MS_KEY}" "${MS_CLIENT}" "${MS_PASS}" "${MS_TOTP}" > "${MS_ENV}"
+    umask 022
+    chown "${USER_NAME}" "${MS_ENV}" 2>/dev/null || true
+    chmod 600 "${MS_ENV}"
+    mkdir -p "${TARGET_DIR}/mstock_test/logs" "${TARGET_DIR}/mstock_test/state" && chown -R "${USER_NAME}" "${TARGET_DIR}/mstock_test" 2>/dev/null || true
+    MS_CHECK_CMD="cd ${TARGET_DIR} && /usr/bin/timeout 300 /usr/bin/python3 mstock_test/mstock_check.py --telegram >> ${TARGET_DIR}/mstock_test/logs/check.log 2>&1"
+    MS_BOT_CMD="cd ${TARGET_DIR} && /usr/bin/flock -n /tmp/mstock_test.lock /usr/bin/python3 mstock_test/mstock_paper_straddle.py >> ${TARGET_DIR}/mstock_test/logs/bot.log 2>&1"
+    ( crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MSTOCK-TEST" ; \
+      echo "20 9 * * 1-5 ${MS_CHECK_CMD} # MSTOCK-TEST" ; \
+      echo "30 9 * * 1-5 ${MS_BOT_CMD} # MSTOCK-TEST" ; \
+      echo "*/10 10-14 * * 1-5 ${MS_BOT_CMD} # MSTOCK-TEST" ; \
+      echo "0-10/10 15 * * 1-5 ${MS_BOT_CMD} # MSTOCK-TEST" ) | crontab -u "${USER_NAME}" -
+    echo "  m.Stock settings written, test bot scheduled"
+else
+    crontab -u "${USER_NAME}" -l 2>/dev/null | grep -v "# MSTOCK-TEST" | crontab -u "${USER_NAME}" -
+    echo "  m.Stock secrets not set: nothing scheduled"
+fi
 
 echo "1q. Slippage report: price at order time vs fill for every live order, to the V2 sheet tab 'Fills' (15:52 IST Mon-Fri, tag # FILL-REPORT)..."
 FR_CMD="/bin/bash -c 'set -a && source /etc/trade-config/config.env && set +a && cd ${TARGET_DIR} && /usr/bin/timeout 180 /usr/bin/python3 fill_report.py >> ${TARGET_DIR}/fill_report.log 2>&1'"
