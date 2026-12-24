@@ -794,10 +794,22 @@ class Bot:
             p["sl_oid"] = None
         return False
 
-    def cancel_exchange_sl(self, p):
+    def sl_lapsed(self, p, now):
+        """True when the resting SL is from an earlier day: it is a DAY order, so it has ended and AngelOne's order
+        book (today's orders only) no longer lists it. It can't be cancelled and can't sell (21 Dec 2026)."""
+        if p["pick_date"] >= now.date().isoformat():
+            return False
+        book = self.broker.order_book(fresh=True)
+        return book is not None and self.broker.order_info(p["sl_oid"]) is None
+
+    def cancel_exchange_sl(self, p, now):
         """Cancel the resting SL before another exit. False if it filled meanwhile (then the position is closed)."""
         oid = p.get("sl_oid")
         if not oid:
+            return True
+        if self.sl_lapsed(p, now):
+            log(f"exchange SL {oid} for {p['symbol']} ended with its day")
+            p["sl_oid"] = None
             return True
         info = self.broker.cancel_confirm(oid, "STOPLOSS")
         st = self.broker.status_of(info)
@@ -820,7 +832,7 @@ class Bot:
             px = self.fill(p["exch"], p["token"], "SELL") or ltp or p.get("last")
             self.closed(p, px, reason, now)
             return
-        if not self.cancel_exchange_sl(p):
+        if not self.cancel_exchange_sl(p, now):
             return
         held = self.broker.cf_positions(p["exch"])
         own = p["qty"] - int(p.get("qty_sold") or 0)
@@ -830,6 +842,8 @@ class Bot:
                 p["note"] = f"AngelOne showed {max(0, mine)}/{own} before the exit"
                 own = max(0, mine)
         if own <= 0:
+            if self.book_sheet_exit(p):
+                return
             self.closed(p, ltp or p.get("last"), reason + " (not in AngelOne positions)", now)
             self.say(f"⚠️ {TAG}: {p['symbol']} was not in AngelOne's positions at exit; marked closed. CHECK ANGELONE.",
                      loud=True)
@@ -842,6 +856,20 @@ class Bot:
                 p["qty_sold"] = int(p.get("qty_sold") or 0) + got
             return
         self.closed(p, px or ltp or p.get("last"), reason, now)
+
+    def book_sheet_exit(self, p):
+        """A buy no longer at AngelOne, with its fill typed in the 'Hand exits' tab: book it at that price and date."""
+        try:
+            import hand_close as hc
+        except Exception:
+            return False
+        px, day = hc.sheet_exit(BOT_NAME, p["symbol"], since=p["pick_date"], with_day=True) or (None, None)
+        if not day:
+            return False
+        p["note"] = "; ".join(x for x in (p.get("note"), f"closed by hand @ {px:.2f} ('{hc.TAB}' sheet tab)") if x)
+        p["hand_closed"] = True
+        self.closed(p, px, hc.REASON, at(dt.date.fromisoformat(day), "15:30"))     # the tab has no exit time
+        return True
 
     def closed(self, p, px, reason, now=None):
         now = now or now_ist()
@@ -859,7 +887,7 @@ class Bot:
             try:
                 import live_ledger   # LIVE trades also go to the 'Live P&L' tab (paper never does)
                 live_ledger.record(BOT_NAME, f"{p['index']} {p['opt']} buy {p['symbol']}", p["qty"], gross, ch, reason,
-                                   ref=f"{BOT_ID}-{p['id']}")
+                                   ref=f"{BOT_ID}-{p['id']}", when=now)
             except Exception as e:
                 log(f"live ledger: {e}")
 
@@ -906,7 +934,7 @@ class Bot:
             if f["action"] != "closed":
                 continue
             p = next((x for x in opn if x["id"] == f["key"]), None)
-            if not p or not self.cancel_exchange_sl(p):     # SL filled (booked as SL) or could not be cancelled
+            if not p or not self.cancel_exchange_sl(p, now):     # SL filled (booked as SL) or could not be cancelled
                 continue
             px = round(f["px"] or p.get("last") or p["entry"], 2)
             f["px"] = px

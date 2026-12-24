@@ -17,6 +17,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 TMP = tempfile.mkdtemp(prefix="sb_test_")
@@ -430,6 +431,30 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(sm.net[p["token"]], 130)
         self.assertEqual(sm.orders[p["sl_oid"]]["status"], "cancelled")
         self.assertTrue(all(x["producttype"] == "CARRYFORWARD" for x in sm.params))
+
+    def test_sl_from_an_earlier_day_does_not_block_the_exit(self):
+        sm = FakeSmart()
+        bot, p = PaperDayTests._one_position(self, sm)
+        del sm.orders[p["sl_oid"]]                          # next day: AngelOne's order book has only today's orders
+        bot.step(t(D2, "09:16"))
+        bot.step(t(D2, "10:30"))
+        self.assertEqual(bot.st["closed"][-1]["exit_reason"], "TIME 10:30")
+        self.assertEqual(sm.net[p["token"]], 0)
+
+    def test_sold_elsewhere_is_booked_from_the_hand_exits_tab(self):
+        sm = FakeSmart()
+        bot, p = PaperDayTests._one_position(self, sm)
+        del sm.orders[p["sl_oid"]]
+        sm.net[p["token"]] = 0
+        import hand_close as hc
+        hc._tab_cache.update(at=time.time(), rows=[[D2.isoformat(), "SAHI BTST", p["symbol"], "65", "335.25"]])
+        try:
+            bot.step(t(D2 + dt.timedelta(days=1), "09:16"))
+        finally:
+            hc._tab_cache.update(at=0.0, rows=None)
+        c = bot.st["closed"][-1]
+        self.assertEqual((c["exit"], c["exit_time"][:10]), (335.25, D2.isoformat()))
+        self.assertFalse([x for x in sm.params if x["transactiontype"] == "SELL" and x["variety"] != "STOPLOSS"])
 
     def test_live_refuses_low_funds(self):
         sm = FakeSmart(funds=1000)

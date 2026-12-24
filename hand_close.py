@@ -288,10 +288,10 @@ def _day(text):
     return None
 
 
-def sheet_exit(bot, symbol, reader=None, since=None):
+def sheet_exit(bot, symbol, reader=None, since=None, with_day=False):
     """Exit price the user typed in the V2 sheet tab 'Hand exits' for this symbol (and bot, if given), or None.
     reader() -> list of rows (tests). The tab is read at most every 5 minutes per process. since (YYYY-MM-DD): only
-    rows dated that day or later, so an old row for a share bought again is never used twice."""
+    rows dated that day or later, so an old row for a share bought again is never used twice. with_day: (price, date)."""
     try:
         if reader:
             rows = reader()
@@ -321,7 +321,7 @@ def sheet_exit(bot, symbol, reader=None, since=None):
                 continue
             px = _f(str(r[4]).replace(",", "").replace("₹", ""))
             if px > 0:
-                return round(px, 2)
+                return (round(px, 2), _day(r[0])) if with_day else round(px, 2)
     except Exception as e:
         print(f"hand_close: '{TAB}' tab not read: {e}", flush=True)
     return None
